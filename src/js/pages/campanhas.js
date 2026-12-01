@@ -5,7 +5,7 @@ import {
     formatDateFieldValue, normalizeDisplayDateValue, parseDisplayDate, clienteSearchItem, findClienteByNome,
     normalizeVisit, compareVisitsByDateDesc, formatInputDateFromDisplay, fieldIconSvg
 } from '../utils/format.js';
-import { showToast, setSaving, skeletonList, addScrollTop, openExternal, initializeSearchableInput } from '../utils/dom.js';
+import { showToast, setSaving, skeletonList, addScrollTop, shareWhatsApp, initializeSearchableInput } from '../utils/dom.js';
 import { renderBreadcrumb, ensureStyles, NAV_ICON_SVG } from '../utils/ui.js';
 import { TILE_CORES } from './dashboard.js';
 
@@ -281,7 +281,7 @@ export async function openGerarCampanhaVisitaModal() {
             overlay.querySelector('#cv-link').select();
         });
         overlay.querySelector('#cv-wa').addEventListener('click', () => {
-            openExternal(`https://wa.me/?text=${encodeURIComponent(buildMsg())}`);
+            shareWhatsApp(buildMsg());
         });
         document.dispatchEvent(new CustomEvent('campanha-criada'));
     });
@@ -474,7 +474,7 @@ export async function openGerarCampanhaManutencaoModal() {
             overlay.querySelector('#cm-link').select();
         });
         overlay.querySelector('#cm-wa').addEventListener('click', () => {
-            openExternal(`https://wa.me/?text=${encodeURIComponent(buildMsg())}`);
+            shareWhatsApp(buildMsg());
         });
         document.dispatchEvent(new CustomEvent('campanha-criada'));
     });
@@ -623,7 +623,7 @@ export async function openGerarCampanhaModal(tipo, itemIds, selectedItems) {
             overlay.querySelector('#camp-link').select();
         });
         overlay.querySelector('#camp-wa').addEventListener('click', () => {
-            openExternal(`https://wa.me/?text=${encodeURIComponent(buildMsg())}`);
+            shareWhatsApp(buildMsg());
         });
         document.dispatchEvent(new CustomEvent('campanha-criada'));
     });
@@ -1078,7 +1078,7 @@ export async function renderCampanhasPage() {
         e.stopPropagation();
         const c = campanhaPorId(el.dataset.campWa);
         if (!c) return;
-        openExternal(`https://wa.me/?text=${encodeURIComponent(campanhaMensagem(c, loginNomeParaCampanha(el.dataset.campWa)))}`);
+        shareWhatsApp(campanhaMensagem(c, loginNomeParaCampanha(el.dataset.campWa)));
     }));
     main.querySelectorAll('[data-camp-details]').forEach((btn) => btn.addEventListener('click', async (e) => {
         e.stopPropagation();

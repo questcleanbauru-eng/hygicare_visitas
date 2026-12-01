@@ -1,7 +1,7 @@
 import { state } from '../app.js';
 import { callAPI, saveCache, loadCache, ensureFormData } from '../api.js';
 import { escapeHtml, resolveNotifyOptions, multiCheckFilterFieldHtml, fieldIconSvg, formatDateForInput, formatDateForDisplay, normalizeVisit, visitTypeIcon } from '../utils/format.js';
-import { showToast, setSaving, loadingState, addScrollTop, wireMultiCheckFilter, openExternal } from '../utils/dom.js';
+import { showToast, setSaving, loadingState, addScrollTop, wireMultiCheckFilter, shareWhatsApp } from '../utils/dom.js';
 import { initPullToRefresh, ensureStyles, NAV_ICON_SVG } from '../utils/ui.js';
 import { TILE_CORES } from './dashboard.js';
 
@@ -404,7 +404,7 @@ function fillLembretesContent(mainContent, lembretes) {
             const def = COMODATO_ORIGEM_LINK[btn.dataset.comodatoOrigem];
             if (!def) return;
             const link = `${window.location.origin}/?goto=${def.page}`;
-            openExternal(`https://wa.me/?text=${encodeURIComponent(def.texto + '\n' + link)}`);
+            shareWhatsApp(def.texto + '\n' + link);
         });
     });
     mainContent.querySelectorAll('[data-lembrete-whatsapp]').forEach((btn) => {

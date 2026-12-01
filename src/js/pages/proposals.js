@@ -10,7 +10,7 @@ import {
 import {
     debounce, renderDetailRow, actionIcon, showToast, renderSimpleOptions,
     initializeSearchableInput, showRefreshIndicator, hideRefreshIndicator, skeletonDetail,
-    loadingState, addScrollTop, openExternal, wireYearSelect, setSaving, preventEnterSubmit,
+    loadingState, addScrollTop, shareWhatsApp, wireYearSelect, setSaving, preventEnterSubmit,
     wireMultiCheckFilter, syncMultiCheckFilterLabel
 } from '../utils/dom.js';
 import { initPullToRefresh, renderBreadcrumb, updateProposalsBadge, ensureStyles, initSearchBarAutoHide, NAV_ICON_SVG } from '../utils/ui.js';
@@ -1312,7 +1312,7 @@ export async function renderProposalDetailPage(id) {
     });
     document.getElementById('share-proposal-whatsapp').addEventListener('click', () => {
         const text = `*Proposta - ${proposal.cliente}*\nStatus: ${proposal.status}\nFoco: ${proposal.foco || '-'}\nCidade: ${proposal.cidade || '-'}\nÚltima atualização: ${proposal.atualizacao || '-'}\nObs: ${proposal.obs || '-'}`;
-        openExternal(`https://wa.me/?text=${encodeURIComponent(text)}`);
+        shareWhatsApp(text);
     });
     document.getElementById('delete-proposal')?.addEventListener('click', async (event) => {
         if (!confirm(`Apagar a proposta de "${proposal.cliente || 'cliente'}"? Essa ação não pode ser desfeita.`)) return;

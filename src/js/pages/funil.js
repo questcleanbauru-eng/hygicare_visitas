@@ -11,7 +11,7 @@ import {
 import {
     debounce, renderDetailRow, actionIcon, showToast, renderSimpleOptions,
     showRefreshIndicator, hideRefreshIndicator, skeletonDetail, loadingState, addScrollTop,
-    openExternal, initializeSearchableInput, wireYearSelect, setSaving, preventEnterSubmit,
+    shareWhatsApp, initializeSearchableInput, wireYearSelect, setSaving, preventEnterSubmit,
     wireMultiCheckFilter, syncMultiCheckFilterLabel
 } from '../utils/dom.js';
 import { initPullToRefresh, renderBreadcrumb, updateFunilBadge, ensureStyles, initSearchBarAutoHide, NAV_ICON_SVG } from '../utils/ui.js';
@@ -1920,7 +1920,7 @@ export async function renderFunilDetailPage(id, _revalidated) {
             `Atualização: ${f.atualizacao || f.data || '-'}`,
             f.comentarios ? `Observações: ${f.comentarios}` : ''
         ].filter(Boolean);
-        openExternal(`https://wa.me/?text=${encodeURIComponent(partes.join('\n'))}`);
+        shareWhatsApp(partes.join('\n'));
     });
     document.getElementById('delete-funil')?.addEventListener('click', async (event) => {
         if (!confirm(`Apagar o registro de "${f.cliente || 'cliente'}"? Essa ação não pode ser desfeita.`)) return;

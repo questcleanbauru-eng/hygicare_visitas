@@ -14,7 +14,7 @@ import {
 } from '../utils/format.js';
 import {
     debounce, initializeSearchableInput, renderDetailRow, actionIcon,
-    showToast, showFieldError, clearFieldError, openExternal, skeletonList, skeletonDetail,
+    showToast, showFieldError, clearFieldError, openExternal, shareWhatsApp, skeletonList, skeletonDetail,
     loadingState, showRefreshIndicator, hideRefreshIndicator, addScrollTop, wireYearSelect, setSaving,
     openIcsEvent, preventEnterSubmit, renderSimpleOptions,
     wireMultiCheckFilter, syncMultiCheckFilterLabel
@@ -2927,7 +2927,7 @@ export async function renderVisitDetailPage(id) {
 
     document.getElementById('share-whatsapp').addEventListener('click', () => {
         const message = buildWhatsappMessage(whatsappInfo?.mensagemPadrao, visit);
-        openExternal(`https://wa.me/?text=${encodeURIComponent(message)}`);
+        shareWhatsApp(message);
     });
 
     document.getElementById('visit-map-link')?.addEventListener('click', () => {

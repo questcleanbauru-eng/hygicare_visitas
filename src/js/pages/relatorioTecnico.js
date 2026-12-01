@@ -3,7 +3,7 @@ import { callAPI, saveCache, loadCache, ensureFormData, attemptOrQueue } from '.
 import { escapeHtml, isAdminOrGerenteUser, titleCase, clienteSearchItem, findClienteByNome } from '../utils/format.js';
 import {
     debounce, initializeSearchableInput, showToast, skeletonList, skeletonDetail,
-    addScrollTop, setSaving, openExternal
+    addScrollTop, setSaving, shareWhatsApp
 } from '../utils/dom.js';
 import { renderBreadcrumb, ensureStyles } from '../utils/ui.js';
 import { TILE_CORES } from './dashboard.js';
@@ -459,7 +459,7 @@ async function shareRelatorio(m) {
             return;
         } catch (e) { if (e && e.name === 'AbortError') return; }
     }
-    openExternal(`https://wa.me/?text=${encodeURIComponent(linhas)}`);
+    shareWhatsApp(linhas);
 }
 
 // ── Assinatura por desenho (variante "SPSP - Paulo") ─────────────────────

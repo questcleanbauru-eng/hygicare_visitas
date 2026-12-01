@@ -429,6 +429,21 @@ export function openExternal(url) {
     document.body.removeChild(a);
 }
 
+// No celular, abrir wa.me já cai direto no app do WhatsApp com a mensagem
+// pronta — a melhor experiência possível. No computador, a mesma wa.me abre
+// uma aba nova do WhatsApp Web pedindo pra escanear QR (quem já tem o
+// WhatsApp Web/Desktop aberto não precisa disso) — pedido do Bruno: só
+// copia o texto, pra colar direto na conversa já aberta.
+export function shareWhatsApp(text) {
+    if (isMobileOS()) {
+        openExternal(`https://wa.me/?text=${encodeURIComponent(text)}`);
+        return;
+    }
+    navigator.clipboard.writeText(text)
+        .then(() => showToast('Mensagem copiada! Cole no WhatsApp.'))
+        .catch(() => showToast('Não foi possível copiar.', true));
+}
+
 
 export function showSuccessPopup(message) {
     let overlay = document.getElementById('success-popup-overlay');

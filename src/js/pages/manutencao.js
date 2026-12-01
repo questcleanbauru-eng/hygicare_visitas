@@ -3,7 +3,7 @@ import { callAPI, saveCache, loadCache, ensureFormData, attemptOrQueue } from '.
 import { escapeHtml, isAdminOrGerenteUser, normalizeManutencao, titleCase, clienteSearchItem, findClienteByNome, multiCheckFilterFieldHtml, fieldIconSvg } from '../utils/format.js';
 import {
     debounce, initializeSearchableInput, showToast, actionIcon,
-    skeletonList, skeletonDetail, addScrollTop, setSaving, openExternal,
+    skeletonList, skeletonDetail, addScrollTop, setSaving, shareWhatsApp,
     wireMultiCheckFilter, syncMultiCheckFilterLabel
 } from '../utils/dom.js';
 import { initPullToRefresh, renderBreadcrumb, ensureStyles, NAV_ICON_SVG } from '../utils/ui.js';
@@ -1060,7 +1060,7 @@ function renderCartaDetailPage(mainContent, m) {
     });
     document.getElementById('share-manutencao-whatsapp').addEventListener('click', () => {
         const text = `*Carta de Visita - ${m.cliente}*\nUnidade: ${d.unidadeNome || '-'}\nData: ${d.documentoData || '-'}\nDatas da visita: ${d.datasVisitas.join(', ') || '-'}`;
-        openExternal(`https://wa.me/?text=${encodeURIComponent(text)}`);
+        shareWhatsApp(text);
     });
     document.getElementById('delete-manutencao')?.addEventListener('click', async () => {
         if (!confirm('Apagar esta carta de visita? Essa ação não pode ser desfeita.')) return;
@@ -1250,7 +1250,7 @@ export async function renderManutencaoDetailPage(id) {
     });
     document.getElementById('share-manutencao-whatsapp').addEventListener('click', () => {
         const text = `*${reportTitulo} - ${m.cliente}*\nCidade: ${m.cidade || '-'}\nTécnico: ${m.tecnico || '-'}\nData: ${m.data || '-'}\nObservação: ${m.observacao || '-'}`;
-        openExternal(`https://wa.me/?text=${encodeURIComponent(text)}`);
+        shareWhatsApp(text);
     });
     document.getElementById('approve-manutencao')?.addEventListener('click', async (event) => {
         const btn = event.currentTarget;
