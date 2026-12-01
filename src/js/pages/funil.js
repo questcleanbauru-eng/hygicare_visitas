@@ -1911,8 +1911,16 @@ export async function renderFunilDetailPage(id, _revalidated) {
     });
     document.getElementById('funil-c360')?.addEventListener('click', () => navigateTo('cliente-360', { cliente: f.cliente }));
     document.getElementById('share-funil-whatsapp').addEventListener('click', () => {
-        const text = `*Funil - ${f.cliente}*\nStatus: ${f.status}\nFoco: ${f.foco || '-'}\nCidade: ${f.cidade || '-'}\nVL Mensal: ${formatCurrency(f.vlMensal) || '-'}\nAtualização: ${f.atualizacao || f.data || '-'}`;
-        openExternal(`https://wa.me/?text=${encodeURIComponent(text)}`);
+        const partes = [
+            `*Funil - ${f.cliente}*`,
+            `Status: ${f.status}`,
+            `Foco: ${f.foco || '-'}`,
+            `Cidade: ${f.cidade || '-'}`,
+            `VL Mensal: ${formatCurrency(f.vlMensal) || '-'}`,
+            `Atualização: ${f.atualizacao || f.data || '-'}`,
+            f.comentarios ? `Observações: ${f.comentarios}` : ''
+        ].filter(Boolean);
+        openExternal(`https://wa.me/?text=${encodeURIComponent(partes.join('\n'))}`);
     });
     document.getElementById('delete-funil')?.addEventListener('click', async (event) => {
         if (!confirm(`Apagar o registro de "${f.cliente || 'cliente'}"? Essa ação não pode ser desfeita.`)) return;
