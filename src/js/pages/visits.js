@@ -227,6 +227,21 @@ export function fillVisitsContent(container, visits) {
         ? Array.from(new Set(normalizedVisits.map((v) => v.vendedorGerente).filter(Boolean))).sort()
         : [];
 
+    // Essa função roda de novo sozinha quando um refresh em segundo plano
+    // termina (getVisits() voltando com dado fresco — ver os vários
+    // fillVisitsContent(...) chamados fora de clique nenhum do usuário), e
+    // container.innerHTML reconstrói TUDO do zero, inclusive o campo de
+    // busca. Sem isso, se o refresh chegasse enquanto a pessoa ainda
+    // estava digitando, o campo perdia o foco no meio da digitação — a
+    // letra seguinte não ia pra lugar nenhum, sentia como "trava" depois de
+    // uma letra só. Salva aqui e devolve o foco + cursor pro elemento novo
+    // de mesmo id, bem no fim da função.
+    const _focusedEl = document.activeElement;
+    const _focusedId = (_focusedEl && container.contains(_focusedEl)) ? _focusedEl.id : null;
+    const _focusedSelection = (_focusedId && typeof _focusedEl.selectionStart === 'number')
+        ? { start: _focusedEl.selectionStart, end: _focusedEl.selectionEnd }
+        : null;
+
     container.innerHTML = `
         <div class="search-bar-wrapper">
             <div class="search-bar-input-group">
@@ -885,6 +900,16 @@ export function fillVisitsContent(container, visits) {
     updateYearSelect();
 
     renderFilteredVisits();
+
+    if (_focusedId) {
+        const _newFocusEl = document.getElementById(_focusedId);
+        if (_newFocusEl) {
+            _newFocusEl.focus();
+            if (_focusedSelection && typeof _newFocusEl.setSelectionRange === 'function') {
+                try { _newFocusEl.setSelectionRange(_focusedSelection.start, _focusedSelection.end); } catch (e) {}
+            }
+        }
+    }
 
     // Carrega o Funil em 2º plano só pra marcar os clientes que já estão
     // nele (ícone ✅/⚠️ no card). Re-renderiza a lista quando chegar.

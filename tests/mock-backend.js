@@ -36,7 +36,7 @@ export async function mockBackend(page, overrides = {}) {
     await page.route('**/api/backend', async (route) => {
         const body = JSON.parse(route.request().postData() || '{}');
         const handler = responses[body.action];
-        const resp = handler ? handler(body.payload || {}) : { status: 'error', message: 'unmocked action: ' + body.action };
+        const resp = handler ? await handler(body.payload || {}) : { status: 'error', message: 'unmocked action: ' + body.action };
         await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(resp) });
     });
 }
