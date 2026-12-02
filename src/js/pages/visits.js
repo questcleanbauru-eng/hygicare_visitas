@@ -242,12 +242,19 @@ export function fillVisitsContent(container, visits) {
         ? { start: _focusedEl.selectionStart, end: _focusedEl.selectionEnd }
         : null;
 
+    // "Carregar últimos" (loadDias) limita o que o app busca por padrão —
+    // uma visita mais antiga que isso nunca aparece na busca/filtro sem
+    // avisar que dá pra procurar mais longe. Botão fica ao lado do campo de
+    // busca (não só dentro do resultado vazio) pra já oferecer isso de
+    // cara, antes mesmo de buscar algo que não acha nada.
+    const _scopeIsLimited = state.visitsScope && state.visitsScope !== 'all';
     container.innerHTML = `
         <div class="search-bar-wrapper">
             <div class="search-bar-input-group">
                 <span class="search-bar-icon">🔍</span>
                 <input type="text" id="visit-filter-search" placeholder="Buscar cliente, contato ou cidade..." class="form-input">
             </div>
+            ${_scopeIsLimited ? `<button type="button" class="text-link search-bar-old-btn" id="search-load-all-history">Buscar visitas com mais de ${state.loadDias || 90} dias atrás</button>` : ''}
         </div>
         <div class="card visits-filter-card">
             <div class="visits-filter-header">
@@ -399,32 +406,9 @@ export function fillVisitsContent(container, visits) {
         }
 
         if (filteredVisits.length === 0) {
-            // Por padrão só carrega uma janela recente (loadDias) — uma busca
-            // que bate numa visita mais antiga que isso vem vazia sem
-            // nenhuma pista de que existe mais dado pra procurar. Mesmo
-            // botão "Ver tudo" do estado vazio de cima, só que aqui dentro
-            // do resultado de busca/filtro em vez de só na lista zerada.
-            const scopeIsLimited = state.visitsScope && state.visitsScope !== 'all';
-            visitsListContainer.innerHTML = `
-                <div class="empty-state">
-                    <span class="empty-state-icon">🔍</span>
-                    <p>Nenhuma visita para os filtros selecionados.</p>
-                    ${scopeIsLimited ? `<button type="button" class="secondary-button" id="search-load-all-history">Buscar também em visitas antigas</button>` : ''}
-                </div>`;
-            document.getElementById('search-load-all-history')?.addEventListener('click', async (e) => {
-                const btn = e.currentTarget;
-                setSaving(true, btn, 'Carregando...');
-                const r = await getVisits(0).catch((err) => ({ status: 'error', message: err.message }));
-                if (r.status === 'success') {
-                    state.visits = r.visits || [];
-                    state.visitsScope = 'all';
-                    normalizedVisits = state.visits.map((v) => normalizeVisit(v)).sort((a, b) => compareVisitsByDateDesc(a, b));
-                    renderFilteredVisits();
-                } else {
-                    setSaving(false, btn);
-                    showToast(r.message || 'Não foi possível carregar o histórico completo.', true);
-                }
-            });
+            // Botão de buscar no histórico completo mora ao lado do campo de
+            // busca agora (ver search-bar-wrapper acima) — aqui só avisa.
+            visitsListContainer.innerHTML = `<div class="empty-state"><span class="empty-state-icon">🔍</span><p>Nenhuma visita para os filtros selecionados.</p></div>`;
             return;
         }
 
@@ -824,6 +808,21 @@ export function fillVisitsContent(container, visits) {
         const vendorEl = document.getElementById('visit-filter-vendor');
         if (vendorEl && state.sharedVendorFilter !== undefined) vendorEl.value = state.sharedVendorFilter;
     }
+
+    document.getElementById('search-load-all-history')?.addEventListener('click', async (e) => {
+        const btn = e.currentTarget;
+        setSaving(true, btn, 'Carregando...');
+        const r = await getVisits(0).catch((err) => ({ status: 'error', message: err.message }));
+        if (r.status === 'success') {
+            state.visits = r.visits || [];
+            state.visitsScope = 'all';
+            normalizedVisits = state.visits.map((v) => normalizeVisit(v)).sort((a, b) => compareVisitsByDateDesc(a, b));
+            fillVisitsContent(container, state.visits);
+        } else {
+            setSaving(false, btn);
+            showToast(r.message || 'Não foi possível carregar o histórico completo.', true);
+        }
+    });
 
     const _visitTextFilterIds = new Set(['visit-filter-search']);
     const _debouncedVisitFilter = debounce(renderFilteredVisits, 250);

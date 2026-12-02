@@ -446,7 +446,11 @@ function fillAdminContent(mainContent, data, emailConfig, options = {}) {
                         <input type="checkbox" id="config-permitir-editar-manutencao" style="width:auto;accent-color:var(--primary)" ${isConfigOn(emailConfig.permitir_editar_manutencao_assinada) ? 'checked' : ''}>
                         Permitir editar Relatório de Manutenção depois de assinado (fica pendente de aprovação)
                     </label>
-                    <p class="helper-text" style="text-align:left;margin:0">Admin sempre pode criar/apagar/acessar o Radar e editar qualquer Relatório de Manutenção, mesmo assinado. Nova Visita continua liberada pra todos. As outras opções afetam Proposta, Funil, Radar de Clientes e Relatório de Manutenção.</p>
+                    <label style="display:flex;align-items:center;gap:0.6rem;font-size:0.87rem;font-weight:500;cursor:pointer">
+                        <input type="checkbox" id="config-desativar-radar" style="width:auto;accent-color:var(--primary)" ${isConfigOn(emailConfig.radar_desativado) ? 'checked' : ''}>
+                        Desativar o Radar de Clientes (some pra todo mundo, inclusive admin — nenhuma leitura pesada roda mais)
+                    </label>
+                    <p class="helper-text" style="text-align:left;margin:0">Admin sempre pode criar/apagar/acessar o Radar e editar qualquer Relatório de Manutenção, mesmo assinado — exceto se "Desativar o Radar" acima estiver marcado, que desliga pra todo mundo sem exceção. Nova Visita continua liberada pra todos. As outras opções afetam Proposta, Funil, Radar de Clientes e Relatório de Manutenção.</p>
                     <button type="button" id="save-permissoes" class="primary-button" style="align-self:flex-start">Salvar</button>
                 </div>
             </div>
@@ -1438,11 +1442,13 @@ export function bindAdminEvents(data) {
         const permitirCriar = document.getElementById('config-permitir-criar').checked;
         const permitirRadar = document.getElementById('config-permitir-radar').checked;
         const permitirEditarManutencao = document.getElementById('config-permitir-editar-manutencao').checked;
+        const desativarRadar = document.getElementById('config-desativar-radar').checked;
         const result = await saveEmailConfig({
             permitir_apagar_outros: permitirApagar ? 'true' : 'false',
             permitir_criar_proposta_funil: permitirCriar ? 'true' : 'false',
             permitir_acesso_radar: permitirRadar ? 'true' : 'false',
-            permitir_editar_manutencao_assinada: permitirEditarManutencao ? 'true' : 'false'
+            permitir_editar_manutencao_assinada: permitirEditarManutencao ? 'true' : 'false',
+            radar_desativado: desativarRadar ? 'true' : 'false'
         });
         if (result.status === 'success') {
             showToast('Configuração salva.');

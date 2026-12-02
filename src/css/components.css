@@ -671,6 +671,12 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
     box-sizing: border-box;
 }
 
+.search-bar-old-btn {
+    display: block;
+    margin-top: 0.35rem;
+    font-size: 0.78rem;
+}
+
 .search-bar-icon {
     position: absolute;
     left: 0.75rem;
