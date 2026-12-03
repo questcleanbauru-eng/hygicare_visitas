@@ -17,6 +17,7 @@ function anexoUrl(c) {
 }
 
 function situacaoLabel(c) {
+    if (c.encerrado) return 'Encerrado';
     if (c.vencido) return 'Vencido';
     if (c.venceEmBreve) return 'Vence em breve';
     return 'Ativo';
@@ -71,6 +72,7 @@ export function fillContratosContent(mainContent, contratos) {
                         <option value="vence-breve">Vence em breve</option>
                         <option value="vencido">Vencido</option>
                         <option value="ativo">Ativo</option>
+                        <option value="encerrado">Encerrado</option>
                     </select>
                 </div>
                 ${multiCheckFilterFieldHtml('Cidade', 'ct-cidade', 'Todas')}
@@ -132,7 +134,8 @@ export function fillContratosContent(mainContent, contratos) {
             const matchSituacao = !situacao
                 || (situacao === 'vencido' && c.vencido)
                 || (situacao === 'vence-breve' && c.venceEmBreve)
-                || (situacao === 'ativo' && !c.vencido && !c.venceEmBreve);
+                || (situacao === 'ativo' && !c.encerrado && !c.vencido && !c.venceEmBreve)
+                || (situacao === 'encerrado' && c.encerrado);
             const matchAnexo = !anexoF
                 || (anexoF === 'tem' && !!anexoUrl(c))
                 || (anexoF === 'falta' && !anexoUrl(c));
@@ -584,11 +587,16 @@ export async function renderContratoDetailPage(id) {
             <div class="header-actions-group">
                 ${contrato.cliente ? `<button type="button" class="mini-button mini-button-icon" id="contrato-c360" aria-label="Cliente 360°" title="Ver histórico completo do cliente">${actionIcon('user')}</button>` : ''}
                 <button type="button" class="mini-button" id="edit-contrato">Editar</button>
+                <button type="button" class="mini-button" id="toggle-encerrar-contrato">${contrato.encerrado ? 'Reativar' : 'Encerrar'}</button>
                 ${anexoUrl(contrato) ? `<button type="button" class="mini-button mini-button-icon mini-button-whatsapp" id="ver-anexo-contrato" aria-label="Ver PDF do contrato" title="Ver PDF do contrato">${actionIcon('file')}</button>` : ''}
                 ${state.canDelete ? `<button type="button" class="mini-button mini-button-icon mini-button-danger" id="delete-contrato" aria-label="Apagar" title="Apagar">${actionIcon('trash')}</button>` : ''}
             </div>
         </div>
-        ${contrato.pausado === 'Sim' ? `
+        ${contrato.encerrado ? `
+        <div class="alert-banner alert-banner-ok">
+            <span aria-hidden="true" style="flex-shrink:0">✅</span>
+            Contrato encerrado — não cobra mais vencimento em lugar nenhum do app.
+        </div>` : contrato.pausado === 'Sim' ? `
         <div class="alert-banner">
             <span aria-hidden="true" style="flex-shrink:0">⏸️</span>
             Pausado — em análise pelo admin. Não está cobrando o vendedor sobre vencimento enquanto isso.
@@ -628,6 +636,27 @@ export async function renderContratoDetailPage(id) {
     document.getElementById('back-contratos').addEventListener('click', () => navigateTo('contratos'));
     document.getElementById('contrato-c360')?.addEventListener('click', () => navigateTo('cliente-360', { cliente: contrato.cliente }));
     document.getElementById('edit-contrato').addEventListener('click', () => navigateTo('contrato-edit', { contrato }));
+    document.getElementById('toggle-encerrar-contrato')?.addEventListener('click', async (event) => {
+        const vaiEncerrar = !contrato.encerrado;
+        const msg = vaiEncerrar
+            ? `Encerrar o contrato de "${contrato.cliente || 'cliente'}"? Ele para de cobrar vencimento em qualquer lugar do app (lista, dashboard e aviso por WhatsApp).`
+            : `Reativar o contrato de "${contrato.cliente || 'cliente'}"? Ele volta a contar o vencimento normalmente.`;
+        if (!confirm(msg)) return;
+        const btn = event.currentTarget;
+        setSaving(true, btn, vaiEncerrar ? 'Encerrando...' : 'Reativando...');
+        const novoAtivo = vaiEncerrar ? 'Nao' : 'Sim';
+        const r = await attemptOrQueue('updateContrato', { id: contrato.id, ativo: novoAtivo, user: state.currentUser }, { entity: 'contratos', tempId: String(contrato.id) }).catch(() => null);
+        if (r && (r.status === 'success' || r.status === 'queued')) {
+            saveCache('contratos', null);
+            const idx = (state.contratos || []).findIndex((x) => String(x.id || x.Id) === String(contrato.id));
+            if (idx >= 0) state.contratos[idx] = r.contrato || { ...state.contratos[idx], ativo: novoAtivo, Ativo: novoAtivo };
+            showToast(vaiEncerrar ? 'Contrato encerrado.' : 'Contrato reativado.');
+            renderContratoDetailPage(contrato.id);
+        } else {
+            showToast((r && r.message) || 'Não foi possível atualizar o contrato.', true);
+            setSaving(false, btn);
+        }
+    });
     document.getElementById('ver-anexo-contrato')?.addEventListener('click', () => openExternal(anexoUrl(contrato)));
     document.getElementById('ver-contrato-pdf')?.addEventListener('click', () => openExternal(anexoUrl(contrato)));
     document.getElementById('delete-contrato')?.addEventListener('click', async (event) => {

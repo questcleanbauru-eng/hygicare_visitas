@@ -41,10 +41,16 @@ export async function mockBackend(page, overrides = {}) {
     });
 }
 
-export async function login(page) {
-    await page.goto('/');
+export async function login(page, path = '/') {
+    await page.goto(path);
+    // Tela de login abre no modo PIN por padrão (ver src/js/pages/auth.js) —
+    // precisa alternar pra e-mail+senha antes de preencher os campos.
+    await page.click('#login-use-password');
     await page.fill('#login-email', MOCK_USER.email);
     await page.fill('#login-password', 'x');
     await page.click('#login-button');
+    // Login por senha sem PIN cadastrado ainda oferece criar um — dispensa
+    // pra não bloquear o resto do teste atrás desse overlay.
+    await page.locator('#pin-setup-skip').click({ timeout: 5000 }).catch(() => {});
     await page.waitForSelector('#bottom-nav .nav-btn', { timeout: 5000 });
 }

@@ -77,9 +77,11 @@ export function normalizeContrato(contrato) {
     const enviarAviso = ['nao', 'não', 'no'].includes(rawAviso) ? 'Não' : 'Sim';
     const rawPausado = String(c.Pausado || c.pausado || '').trim().toLowerCase();
     const pausado = ['sim', 'yes'].includes(rawPausado) ? 'Sim' : 'Nao';
+    const ativo = c.Ativo || c.ativo || 'Sim';
+    const encerrado = String(ativo).trim().toLowerCase() === 'nao';
     return {
         id: String(c.Id || c.ID || c.id || ''),
-        ativo: c.Ativo || c.ativo || 'Sim',
+        ativo,
         data: c.Data || c.data || '',
         vendedor: c.Vendedor || c.vendedor || '',
         cliente: c.Cliente || c.cliente || '',
@@ -93,8 +95,11 @@ export function normalizeContrato(contrato) {
         obs: c.Obs || c.obs || '',
         pausado,
         diasRestantes,
-        vencido: diasRestantes !== null && diasRestantes < 0,
-        venceEmBreve: diasRestantes !== null && diasRestantes >= 0 && diasRestantes <= 30,
+        encerrado,
+        // Contrato encerrado não cobra vencimento nunca mais — some de
+        // qualquer lista/alerta de "vencido"/"vence em breve".
+        vencido: !encerrado && diasRestantes !== null && diasRestantes < 0,
+        venceEmBreve: !encerrado && diasRestantes !== null && diasRestantes >= 0 && diasRestantes <= 30,
         _pending: !!c._pending
     };
 }

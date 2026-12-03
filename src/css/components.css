@@ -933,6 +933,14 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
     line-height: 1.4;
 }
 
+/* Variante neutra-positiva — contrato encerrado não é um alerta de atenção,
+   é a confirmação de que parou de cobrar vencimento. */
+.alert-banner.alert-banner-ok {
+    color: var(--success);
+    background: var(--success-bg);
+    border-left-color: var(--success-border);
+}
+
 /* ── Scroll to top button ── */
 
 .scroll-top-btn {
