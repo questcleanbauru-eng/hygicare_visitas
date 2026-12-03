@@ -257,7 +257,10 @@ function fillAdminContent(mainContent, data, emailConfig, options = {}) {
         <div class="admin-tab-panel${activeAdminTab === 'users' ? ' active' : ''} card" id="admin-tab-users" style="padding:1rem">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.85rem">
                 <span style="font-size:0.82rem;color:var(--text-muted-strong)">${data.users.length} usuário(s)</span>
-                <button type="button" class="primary-btn" id="btn-new-user" style="padding:0.4rem 0.85rem;font-size:0.82rem">+ Novo Usuário</button>
+                <div style="display:flex;gap:0.5rem">
+                    <button type="button" class="secondary-button" id="btn-comunicado-geral" style="padding:0.4rem 0.85rem;font-size:0.82rem;width:auto">📢 Comunicado geral</button>
+                    <button type="button" class="primary-btn" id="btn-new-user" style="padding:0.4rem 0.85rem;font-size:0.82rem">+ Novo Usuário</button>
+                </div>
             </div>
             <div class="admin-user-table-wrap">
                 <table class="admin-user-table">
@@ -981,6 +984,8 @@ export function bindAdminEvents(data) {
         }
     });
 
+    document.getElementById('btn-comunicado-geral').addEventListener('click', () => openComunicadoGeralModal(data.users.length));
+
     document.getElementById('btn-new-user').addEventListener('click', () => {
         if (document.querySelector('.uif-modal-overlay')) {
             document.querySelector('.uif-modal-overlay .uif-nome').focus();
@@ -1641,6 +1646,55 @@ function openNotifyUserModal(email, nome) {
         const r = await callAPI('sendPushNotification', { toEmail: email, title, body, user: state.currentUser }).catch((e) => ({ status: 'error', message: e.message }));
         if (r && r.status === 'success') {
             showToast('Notificação enviada.');
+            close();
+        } else {
+            showToast((r && r.message) || 'Não foi possível enviar.', true);
+            setSaving(false, btn);
+        }
+    });
+}
+
+// Botão "📢 Comunicado geral" (Admin → Usuários) — mesma ideia do 🔔 de um
+// usuário só, mas manda pra todos de uma vez (toAll: true no payload). O
+// backend grava um aviso na tela de Notificações de cada um (mesmo se o
+// push não chegar em algum aparelho), por isso pede confirmação antes —
+// não tem como desfazer um comunicado já mandado.
+function openComunicadoGeralModal(totalUsuarios) {
+    const overlay = document.createElement('div');
+    overlay.className = 'modal-overlay';
+    overlay.innerHTML = `
+        <div class="modal-card" style="text-align:left;max-width:420px">
+            <h3 style="margin-top:0">📢 Comunicado geral</h3>
+            <p class="helper-text" style="margin:-0.3rem 0 0.9rem">Manda um aviso pra todos os ${totalUsuarios} usuário(s) ativos de uma vez — aparece na tela de Notificações de cada um, e como push de verdade pra quem já ativou no aparelho.</p>
+            <div class="form-group full-width">
+                <label for="comunicado-title">Título (opcional)</label>
+                <input type="text" id="comunicado-title" placeholder="📢 Aviso do administrador" maxlength="80">
+            </div>
+            <div class="form-group full-width">
+                <label for="comunicado-body">Mensagem</label>
+                <textarea id="comunicado-body" rows="4" placeholder="Ex.: Amanhã é feriado, não haverá expediente." maxlength="300"></textarea>
+            </div>
+            <div class="form-actions full-width" style="display:flex;gap:0.5rem">
+                <button type="button" class="secondary-button" id="comunicado-cancel">Fechar</button>
+                <button type="button" class="primary-button" id="comunicado-send">Enviar pra todos</button>
+            </div>
+        </div>`;
+    document.body.appendChild(overlay);
+    const close = () => overlay.remove();
+    overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) close(); });
+    overlay.querySelector('#comunicado-cancel').addEventListener('click', close);
+    overlay.querySelector('#comunicado-body').focus();
+
+    overlay.querySelector('#comunicado-send').addEventListener('click', async (ev) => {
+        const btn = ev.currentTarget;
+        const body = overlay.querySelector('#comunicado-body').value.trim();
+        if (!body) { showToast('Escreva a mensagem.', true); return; }
+        if (!confirm(`Enviar este comunicado pra todos os ${totalUsuarios} usuário(s)? Não pode ser desfeito depois.`)) return;
+        const title = overlay.querySelector('#comunicado-title').value.trim();
+        setSaving(true, btn, 'Enviando...');
+        const r = await callAPI('sendPushNotification', { toAll: true, title, body, user: state.currentUser }).catch((e) => ({ status: 'error', message: e.message }));
+        if (r && r.status === 'success') {
+            showToast(r.message || 'Comunicado enviado.');
             close();
         } else {
             showToast((r && r.message) || 'Não foi possível enviar.', true);

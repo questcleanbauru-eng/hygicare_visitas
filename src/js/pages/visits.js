@@ -440,7 +440,7 @@ export function fillVisitsContent(container, visits) {
                                 ${state.canCreateProposalFunil && visit.cliente ? (() => {
                                     const _fi = funilItemFor(visit.cliente, visit.potencialCliente);
                                     if (!_fi) {
-                                        return `<button class="visit-funil-btn" type="button" data-visit-funil="${escapeHtml(visit.id)}" data-cliente="${escapeHtml(visit.cliente || '')}" data-cidade="${escapeHtml(visit.cidade || '')}" data-foco="${escapeHtml(visit.potencialCliente || '')}" data-atuacao="${escapeHtml(visit.areaAtuacao || '')}" title="Adicionar ao Funil de Vendas" aria-label="Adicionar ao Funil de Vendas">📊</button>`;
+                                        return `<button class="visit-funil-btn" type="button" data-visit-funil="${escapeHtml(visit.id)}" data-cliente="${escapeHtml(visit.cliente || '')}" data-cidade="${escapeHtml(visit.cidade || '')}" data-foco="${escapeHtml(visit.potencialCliente || '')}" data-atuacao="${escapeHtml(visit.areaAtuacao || '')}" data-vendedor="${escapeHtml(visit.vendedorGerente || '')}" title="Adicionar ao Funil de Vendas" aria-label="Adicionar ao Funil de Vendas">📊</button>`;
                                     }
                                     const _alerta = funilEmAlerta(_fi);
                                     const _st = escapeHtml(String(_fi.status || _fi.Status || ''));
@@ -495,7 +495,7 @@ export function fillVisitsContent(container, visits) {
         visitsListContainer.querySelectorAll('[data-visit-funil]').forEach((btn) => {
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
-                state.funilPrefill = { cliente: btn.dataset.cliente || '', cidade: btn.dataset.cidade || '', foco: btn.dataset.foco || '', atuacao: btn.dataset.atuacao || '' };
+                state.funilPrefill = { cliente: btn.dataset.cliente || '', cidade: btn.dataset.cidade || '', foco: btn.dataset.foco || '', atuacao: btn.dataset.atuacao || '', vendedor: btn.dataset.vendedor || '' };
                 navigateTo('funil-new');
             });
         });
@@ -1857,7 +1857,7 @@ export async function renderCalendarPage(options) {
                                 if (!state.canCreateProposalFunil || !v.cliente) return '';
                                 const _fi = funilItemFor(v.cliente, v.potencialCliente);
                                 if (!_fi) {
-                                    return `<button class="visit-funil-btn" type="button" data-visit-funil="${escapeHtml(v.id)}" data-cliente="${escapeHtml(v.cliente || '')}" data-cidade="${escapeHtml(v.cidade || '')}" data-foco="${escapeHtml(v.potencialCliente || '')}" data-atuacao="${escapeHtml(v.areaAtuacao || '')}" title="Adicionar ao Funil de Vendas" aria-label="Adicionar ao Funil de Vendas">📊</button>`;
+                                    return `<button class="visit-funil-btn" type="button" data-visit-funil="${escapeHtml(v.id)}" data-cliente="${escapeHtml(v.cliente || '')}" data-cidade="${escapeHtml(v.cidade || '')}" data-foco="${escapeHtml(v.potencialCliente || '')}" data-atuacao="${escapeHtml(v.areaAtuacao || '')}" data-vendedor="${escapeHtml(v.vendedorGerente || '')}" title="Adicionar ao Funil de Vendas" aria-label="Adicionar ao Funil de Vendas">📊</button>`;
                                 }
                                 const _alerta = funilEmAlerta(_fi);
                                 const _st = _fi.status || _fi.Status || '';
@@ -1928,7 +1928,7 @@ export async function renderCalendarPage(options) {
                 panel.querySelectorAll('[data-visit-funil]').forEach((btn) => {
                     btn.addEventListener('click', (e) => {
                         e.stopPropagation();
-                        state.funilPrefill = { cliente: btn.dataset.cliente || '', cidade: btn.dataset.cidade || '', foco: btn.dataset.foco || '', atuacao: btn.dataset.atuacao || '' };
+                        state.funilPrefill = { cliente: btn.dataset.cliente || '', cidade: btn.dataset.cidade || '', foco: btn.dataset.foco || '', atuacao: btn.dataset.atuacao || '', vendedor: btn.dataset.vendedor || '' };
                         state.funilCreateReturnTo = { page: 'calendar', options: { openDay: day, openMonth: viewMonth, openYear: viewYear, filter: activeFilter } };
                         navigateTo('funil-new');
                     });
@@ -3264,7 +3264,7 @@ export function showScheduleReturnModal(visit) {
                 setSaving(true, btn, 'Salvando...');
                 const result = await callAPI('createAgendamento', {
                     cliente: visit.cliente, cidade: visit.cidade, dataAgendada: dataVal,
-                    observacao: obsVal, visitaOrigemId: visit.id, user: state.currentUser
+                    observacao: obsVal, visitaOrigemId: visit.id, vendedor: visit.vendedorGerente, user: state.currentUser
                 });
                 if (result && result.status === 'success') {
                     showToast('Retorno agendado com sucesso.');

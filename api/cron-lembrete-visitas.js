@@ -57,6 +57,11 @@ export default async function handler(req, res) {
         const destinatarios = vendedores.filter((row) => {
             if (String(row.Ativo || '').trim().toLowerCase() === 'nao') return false;
             if (!String(row.EmailLogin || '').trim()) return false;
+            // Admin é perfil de escritório, não registra visita em campo —
+            // sem esse filtro, era cutucado todo dia útil igual um vendedor
+            // que esqueceu de lançar (Gerente continua incluído: também sai
+            // a campo e registra visita).
+            if (String(row.Perfil || '').trim().toLowerCase() === 'admin') return false;
             return !comVisitaHoje.has(String(row.NomeVendedor || '').trim().toLowerCase());
         });
 

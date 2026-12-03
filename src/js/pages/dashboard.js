@@ -1,8 +1,8 @@
 import { state, navigateTo } from '../app.js';
 import { callAPI, loadCache, getDashboardData, buildLocalDashboardData, warmListCaches } from '../api.js';
-import { escapeHtml, normalizeVisit, normalizeProposal, calculateDaysFromDisplayDate, visitTypeClass, parseDisplayDate } from '../utils/format.js';
+import { escapeHtml, normalizeVisit, normalizeProposal, calculateDaysFromDisplayDate, visitTypeClass, parseDisplayDate, fieldIconSvg } from '../utils/format.js';
 import { updateHeaderUI, updateProposalsBadge, updateFunilBadge, refreshNotificacoesBadge, checkOverdueNotification, checkClientesPrincipaisNotification, hasInstallPrompt, consumeInstallPrompt, NAV_ICON_SVG, useClassicInicio, setClassicInicio, resetNavCache, renderNavigation } from '../utils/ui.js';
-import { showSuccessPopup, showToast, setSaving } from '../utils/dom.js';
+import { showSuccessPopup, showToast, setSaving, openExternal } from '../utils/dom.js';
 import { isPushSupported, isAppInstalled, isIOS, enablePush } from '../utils/push.js';
 
 // Texto curto de "o que essa tela faz" pro botão (i) de cada card — pedido
@@ -37,6 +37,20 @@ export const TILE_CORES = {
 // "!" vermelho no canto do card = essa tela precisa da atenção do usuário
 // (proposta/funil parado, contrato vencendo, retorno atrasado...).
 const ATENCAO_BADGE = '<span class="atencao-badge" role="img" aria-label="Precisa da sua atenção">!</span>';
+
+// Atalho pra um link externo (não é uma tela do app) — pedido do Bruno pra
+// facilitar o acesso ao formulário de chamado da Tork, sem precisar
+// procurar o link em outro lugar.
+const CHAMADO_TORK_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSdzYfLytac9E2KIiFS0EmyzZi4SQOM3_F9zEkEp9IfbJqXnVw/viewform';
+function acessarExternalTileHtml({ url, label, icon, cor }) {
+    return `
+        <button type="button" class="acessar-tile" data-external-url="${escapeHtml(url)}">
+            <span class="acessar-tile-icon" style="background:${cor}" aria-hidden="true">${icon}</span>
+            <span class="acessar-tile-text">
+                <strong class="acessar-tile-label">${escapeHtml(label)}</strong>
+            </span>
+        </button>`;
+}
 
 function acessarTileHtml({ nav, label, stat, urgent, extraOnClick }) {
     const info = TILE_DESCRICOES[nav] || '';
@@ -107,6 +121,7 @@ function renderAcessarSection(data, user) {
     if (isAdmin) {
         tiles.push(acessarTileHtml({ nav: 'admin', label: 'Admin' }));
     }
+    tiles.push(acessarExternalTileHtml({ url: CHAMADO_TORK_URL, label: 'Solicitar Equipamento Tork', icon: fieldIconSvg('wrench'), cor: '#0f766e' }));
 
     return `
         <div class="section-title-row" style="margin-top:0.2rem">
@@ -501,6 +516,7 @@ export function fillDashboard(mainContent, data, user) {
             ${state.canCreateProposalFunil ? '<button type="button" class="text-link" id="qa-new-proposal">📄 Nova Proposta</button>' : ''}
             ${state.canCreateProposalFunil ? '<button type="button" class="text-link" id="qa-new-funil">📊 Nova Oportunidade</button>' : ''}
             ${user.profile && String(user.profile).toLowerCase() === 'admin' ? '<button type="button" class="text-link" id="qa-resumo-diario">📋 Resumo de ontem</button>' : ''}
+            <button type="button" class="text-link" id="qa-chamado-tork">🧻 Solicitar Equipamento Tork</button>
         </div>
     `;
 
@@ -612,11 +628,15 @@ export function fillDashboard(mainContent, data, user) {
     document.getElementById('qa-new-proposal')?.addEventListener('click', () => navigateTo('proposal-new'));
     document.getElementById('qa-new-funil')?.addEventListener('click',    () => navigateTo('funil-new'));
     document.getElementById('qa-resumo-diario')?.addEventListener('click', () => showResumoDiarioModal());
+    document.getElementById('qa-chamado-tork')?.addEventListener('click', () => openExternal(CHAMADO_TORK_URL));
     mainContent.querySelectorAll('.acessar-tile[data-nav]').forEach((el) => {
         el.addEventListener('click', () => {
             if (el.dataset.navAll) state.navLoadAll = el.dataset.navAll;
             navigateTo(el.dataset.nav);
         });
+    });
+    mainContent.querySelectorAll('.acessar-tile[data-external-url]').forEach((el) => {
+        el.addEventListener('click', () => openExternal(el.dataset.externalUrl));
     });
     mainContent.querySelectorAll('.dash-cp-report-btn').forEach((btn) => {
         btn.addEventListener('click', () => navigateTo('manutencao-new', { prefillCliente: btn.dataset.cliente }));

@@ -1583,7 +1583,8 @@ export async function renderFunilCreatePage() {
         selectNoteHint(fcComentarios);
     }
 
-    // Prefill vindo do "Adicionar ao Funil?" depois de salvar uma Visita.
+    // Prefill vindo do "Adicionar ao Funil?" depois de salvar uma Visita, ou
+    // do ícone 📊 numa visita já existente (Visitas/Agenda).
     if (state.funilPrefill) {
         const pf = state.funilPrefill;
         state.funilPrefill = null;
@@ -1591,6 +1592,13 @@ export async function renderFunilCreatePage() {
         if (pf.cidade) document.getElementById('fc-cidade').value = pf.cidade;
         if (pf.foco) document.getElementById('fc-foco').value = pf.foco;
         if (pf.atuacao) document.getElementById('fc-atuacao').value = pf.atuacao;
+        // Admin adicionando ao Funil a partir da visita de outra pessoa —
+        // já deixa o vendedor certo selecionado, em vez de nascer em nome
+        // de quem clicou e exigir que o admin lembre de trocar na mão.
+        const fcVendedorEl = document.getElementById('fc-vendedor');
+        if (pf.vendedor && fcVendedorEl && Array.from(fcVendedorEl.options).some((o) => o.value === pf.vendedor)) {
+            fcVendedorEl.value = pf.vendedor;
+        }
     }
 
     // "Adicionar ao Funil" clicado num card (Agenda, Visitas, Propostas) fica
@@ -1977,7 +1985,7 @@ function showAgendarRetornoFunilModal(f) {
             const obsVal = overlay.querySelector('#fag-obs').value.trim();
             setSaving(true, btn, 'Salvando...');
             const result = await callAPI('createAgendamento', {
-                cliente: f.cliente, cidade: f.cidade, dataAgendada: dataVal, observacao: obsVal, user: state.currentUser
+                cliente: f.cliente, cidade: f.cidade, dataAgendada: dataVal, observacao: obsVal, vendedor: f.vendedor, user: state.currentUser
             });
             if (result && result.status === 'success') {
                 showToast('Retorno agendado com sucesso.');
