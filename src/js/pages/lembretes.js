@@ -4,6 +4,7 @@ import { escapeHtml, resolveNotifyOptions, multiCheckFilterFieldHtml, fieldIconS
 import { showToast, setSaving, loadingState, addScrollTop, wireMultiCheckFilter, shareWhatsApp } from '../utils/dom.js';
 import { initPullToRefresh, ensureStyles, NAV_ICON_SVG } from '../utils/ui.js';
 import { TILE_CORES } from './dashboard.js';
+import { openComunicadoGeralModal } from './admin.js';
 
 // "Lembretes administrativos" — pedido explícito do Bruno: usar o robô de
 // WhatsApp como agenda/lembrete pra cobrar o time administrativo de algo
@@ -410,7 +411,11 @@ function fillLembretesContent(mainContent, lembretes) {
                     <p class="page-subtitle">Avisos recorrentes pro time administrativo, via WhatsApp</p>
                 </div>
             </div>
-            ${isAdmin ? '<button class="primary-btn" id="btn-new-lembrete" type="button">+ Novo Lembrete</button>' : ''}
+            ${isAdmin ? `
+            <div style="display:flex;gap:0.5rem">
+                <button class="secondary-button" id="btn-comunicado-geral" type="button" style="width:auto">📢 Comunicado geral</button>
+                <button class="primary-btn" id="btn-new-lembrete" type="button">+ Novo Lembrete</button>
+            </div>` : ''}
         </div>
         ${isAdmin ? resumoVisitasCardHtml() : ''}
         ${isAdmin ? lembretesPorPessoaCardHtml(lembretes) : ''}
@@ -436,6 +441,7 @@ function fillLembretesContent(mainContent, lembretes) {
     `;
 
     document.getElementById('btn-new-lembrete')?.addEventListener('click', () => openCreateLembreteModal());
+    document.getElementById('btn-comunicado-geral')?.addEventListener('click', () => openComunicadoGeralModal());
     if (isAdmin) {
         wireResumoVisitasCard(mainContent);
         if (_resumoDeVal) { const el = document.getElementById('resumo-oc-de'); if (el) el.value = _resumoDeVal; }

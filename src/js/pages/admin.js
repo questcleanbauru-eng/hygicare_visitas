@@ -1654,18 +1654,21 @@ function openNotifyUserModal(email, nome) {
     });
 }
 
-// Botão "📢 Comunicado geral" (Admin → Usuários) — mesma ideia do 🔔 de um
-// usuário só, mas manda pra todos de uma vez (toAll: true no payload). O
-// backend grava um aviso na tela de Notificações de cada um (mesmo se o
-// push não chegar em algum aparelho), por isso pede confirmação antes —
-// não tem como desfazer um comunicado já mandado.
-function openComunicadoGeralModal(totalUsuarios) {
+// Botão "📢 Comunicado geral" — mesma ideia do 🔔 de um usuário só, mas
+// manda pra todos de uma vez (toAll: true no payload). O backend grava um
+// aviso na tela de Notificações de cada um (mesmo se o push não chegar em
+// algum aparelho), por isso pede confirmação antes — não tem como desfazer
+// um comunicado já mandado. Usado em Admin → Usuários (com a contagem já
+// carregada) e em Lembretes (sem essa contagem à mão — totalUsuarios fica
+// opcional, e o aviso só menciona "todos os usuários" sem número).
+export function openComunicadoGeralModal(totalUsuarios) {
+    const quantos = totalUsuarios ? `${totalUsuarios} usuário(s) ativos` : 'os usuários ativos';
     const overlay = document.createElement('div');
     overlay.className = 'modal-overlay';
     overlay.innerHTML = `
         <div class="modal-card" style="text-align:left;max-width:420px">
             <h3 style="margin-top:0">📢 Comunicado geral</h3>
-            <p class="helper-text" style="margin:-0.3rem 0 0.9rem">Manda um aviso pra todos os ${totalUsuarios} usuário(s) ativos de uma vez — aparece na tela de Notificações de cada um, e como push de verdade pra quem já ativou no aparelho.</p>
+            <p class="helper-text" style="margin:-0.3rem 0 0.9rem">Manda um aviso pra todos ${quantos} de uma vez — aparece na tela de Notificações de cada um, e como push de verdade pra quem já ativou no aparelho.</p>
             <div class="form-group full-width">
                 <label for="comunicado-title">Título (opcional)</label>
                 <input type="text" id="comunicado-title" placeholder="📢 Aviso do administrador" maxlength="80">
@@ -1689,7 +1692,7 @@ function openComunicadoGeralModal(totalUsuarios) {
         const btn = ev.currentTarget;
         const body = overlay.querySelector('#comunicado-body').value.trim();
         if (!body) { showToast('Escreva a mensagem.', true); return; }
-        if (!confirm(`Enviar este comunicado pra todos os ${totalUsuarios} usuário(s)? Não pode ser desfeito depois.`)) return;
+        if (!confirm(`Enviar este comunicado pra todos ${quantos}? Não pode ser desfeito depois.`)) return;
         const title = overlay.querySelector('#comunicado-title').value.trim();
         setSaving(true, btn, 'Enviando...');
         const r = await callAPI('sendPushNotification', { toAll: true, title, body, user: state.currentUser }).catch((e) => ({ status: 'error', message: e.message }));
