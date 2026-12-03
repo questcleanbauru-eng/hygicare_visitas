@@ -338,10 +338,61 @@ async function wireResumoVisitasCard(mainContent) {
     });
 }
 
+// Agrupa os lembretes Pendentes por destinatário — pra quem cuida de vários
+// lembretes de várias pessoas conseguir copiar e mandar pra cada uma de uma
+// vez, em vez de abrir lembrete por lembrete. Um lembrete com mais de um
+// destinatário aparece na lista de cada um deles (a mensagem é do ponto de
+// vista de quem recebe).
+function agruparPendentesPorPessoa(lembretes) {
+    const porPessoa = new Map();
+    lembretes.filter((l) => l.status === 'Pendente').forEach((l) => {
+        (l.destinatarios || []).forEach((d) => {
+            const nome = String(d || '').trim();
+            if (!nome) return;
+            if (!porPessoa.has(nome)) { porPessoa.set(nome, []); }
+            porPessoa.get(nome).push(l);
+        });
+    });
+    porPessoa.forEach((lista) => lista.sort((a, b) => (parseDisplayDateLocal(a.dataAlvo)?.getTime() || 0) - (parseDisplayDateLocal(b.dataAlvo)?.getTime() || 0)));
+    return new Map([...porPessoa.entries()].sort((a, b) => a[0].localeCompare(b[0], 'pt-BR')));
+}
+
+function textoLembretesPessoa(nome, lista) {
+    const linha = (l) => `- ${l.texto || '-'}${l.dataAlvo ? ` (prazo: ${l.dataAlvo})` : ''}`;
+    return [`*Lembretes — ${nome}*`, '', ...lista.map(linha)].join('\n');
+}
+
+function lembretesPorPessoaCardHtml(lembretes) {
+    const porPessoa = agruparPendentesPorPessoa(lembretes);
+    if (!porPessoa.size) return '';
+    const linhas = [...porPessoa.entries()].map(([nome, lista]) => `
+        <div class="item-top" style="margin-bottom:0.3rem">
+            <span class="item-name">${escapeHtml(nome)} <span class="helper-text">(${lista.length})</span></span>
+            <button type="button" class="text-link" data-lembretes-copiar-pessoa="${escapeHtml(nome)}">${fieldIconSvg('send')} Copiar tudo</button>
+        </div>`).join('');
+    return `
+        <div class="card" style="margin-bottom:0.75rem">
+            <p style="margin:0 0 0.3rem;font-weight:700;display:flex;align-items:center;gap:0.4rem">
+                <span class="item-name-icon" aria-hidden="true">${fieldIconSvg('user')}</span>
+                Lembretes por pessoa
+            </p>
+            <p class="field-helper-text" style="margin:0 0 0.5rem">Copia de uma vez todos os lembretes pendentes de uma pessoa, pra mandar no WhatsApp dela.</p>
+            ${linhas}
+        </div>`;
+}
+
 function fillLembretesContent(mainContent, lembretes) {
     const isAdmin = String(state.currentUser?.profile || '').trim().toLowerCase() === 'admin';
     const userName = String(state.currentUser?.name || '').trim().toLowerCase();
     const podeAgirEm = (l) => isAdmin || (l.destinatarios || []).some((d) => String(d).trim().toLowerCase() === userName);
+
+    // fillLembretesContent reconstroi a tela do zero toda vez que chega um
+    // refresh em 2o plano (ver renderLembretesPage/refreshLembretes/qualquer
+    // ação de lembrete) — sem isso, as datas que o usuário escolheu no card
+    // "Resumo de visitas" voltavam pro padrão (ontem) sozinhas, no meio da
+    // digitação, e o "Copiar resumo" saía usando as datas erradas.
+    const _resumoDeVal = mainContent.querySelector('#resumo-oc-de')?.value;
+    const _resumoAteVal = mainContent.querySelector('#resumo-oc-ate')?.value;
 
     const pendentes = [...lembretes]
         .filter((l) => l.status === 'Pendente')
@@ -362,6 +413,7 @@ function fillLembretesContent(mainContent, lembretes) {
             ${isAdmin ? '<button class="primary-btn" id="btn-new-lembrete" type="button">+ Novo Lembrete</button>' : ''}
         </div>
         ${isAdmin ? resumoVisitasCardHtml() : ''}
+        ${isAdmin ? lembretesPorPessoaCardHtml(lembretes) : ''}
         ${pendentes.length === 0 && historico.length === 0 ? `
             <div class="empty-state">
                 <span class="empty-state-icon">📌</span>
@@ -384,7 +436,21 @@ function fillLembretesContent(mainContent, lembretes) {
     `;
 
     document.getElementById('btn-new-lembrete')?.addEventListener('click', () => openCreateLembreteModal());
-    if (isAdmin) { wireResumoVisitasCard(mainContent); }
+    if (isAdmin) {
+        wireResumoVisitasCard(mainContent);
+        if (_resumoDeVal) { const el = document.getElementById('resumo-oc-de'); if (el) el.value = _resumoDeVal; }
+        if (_resumoAteVal) { const el = document.getElementById('resumo-oc-ate'); if (el) el.value = _resumoAteVal; }
+    }
+
+    mainContent.querySelectorAll('[data-lembretes-copiar-pessoa]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const nome = btn.dataset.lembretesCopiarPessoa;
+            const lista = agruparPendentesPorPessoa(lembretes).get(nome) || [];
+            navigator.clipboard.writeText(textoLembretesPessoa(nome, lista))
+                .then(() => showToast('Mensagem copiada!'))
+                .catch(() => showToast('Não foi possível copiar.', true));
+        });
+    });
 
     document.getElementById('lembretes-historico-toggle')?.addEventListener('click', () => {
         const el = document.getElementById('lembretes-historico');
