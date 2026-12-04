@@ -718,6 +718,17 @@ export async function renderContratoDetailPage(id) {
             <label class="mini-button" for="ct-detail-anexos-file" style="cursor:pointer;margin-top:0.6rem;display:inline-block">📎 Adicionar anexo</label>
             <input type="file" id="ct-detail-anexos-file" accept="application/pdf,.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple hidden>
         </div>
+        ${(contrato.renovacoes && contrato.renovacoes.length) ? `
+        <div class="card detail-card">
+            <p class="detail-label" style="margin-bottom:0.5rem">Histórico de renovações</p>
+            <div class="ct-renov-list">
+                ${contrato.renovacoes.slice().reverse().map((r) => `
+                    <div class="ct-renov-item">
+                        <span class="ct-renov-dates">${escapeHtml(r.de)} → ${escapeHtml(r.para)}</span>
+                        <span class="ct-renov-meta">${escapeHtml([r.data, r.usuario].filter(Boolean).join(' · '))}</span>
+                    </div>`).join('')}
+            </div>
+        </div>` : ''}
     `;
 
     document.getElementById('back-contratos').addEventListener('click', () => navigateTo('contratos'));

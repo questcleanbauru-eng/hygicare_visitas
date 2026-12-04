@@ -278,6 +278,21 @@
 .ct-anexo-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ct-anexo-actions { display: flex; gap: 0.4rem; flex-shrink: 0; }
 
+/* Histórico de renovações (Contratos) — lista só-leitura, mais recente
+   primeiro, data antiga -> nova + quando/quem renovou. */
+.ct-renov-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.6rem;
+    padding: 0.4rem 0;
+    border-bottom: 1px solid var(--line);
+    font-size: 0.85rem;
+}
+.ct-renov-item:last-child { border-bottom: none; }
+.ct-renov-dates { font-weight: 600; }
+.ct-renov-meta { color: var(--text-muted); font-size: 0.78rem; flex-shrink: 0; }
+
 /* Barra de ações de detalhe — ícones simples lado a lado em vez de
    botões com fundo colorido cada um. Nomes literais do mockup
    (.toolbar .ic, não .action-toolbar/.action-icon). */

@@ -92,6 +92,7 @@ export function normalizeContrato(contrato) {
         fim,
         anexo: c.Anexo || c.anexo || '',
         anexos: Array.isArray(c.anexos) ? c.anexos.filter((a) => a && a.url) : [],
+        renovacoes: Array.isArray(c.renovacoes) ? c.renovacoes.filter((r) => r && r.de && r.para) : [],
         enviarAviso,
         obs: c.Obs || c.obs || '',
         pausado,
