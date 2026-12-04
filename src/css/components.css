@@ -260,6 +260,24 @@
 .ct-pause-btn.is-paused { color: #0f766e; }
 .ct-pause-btn.is-paused:hover { background: #ccfbf1; }
 
+/* Lista de "outros anexos" (Contratos) — um aditivo/comprovante por linha,
+   nome + ações, mesmo espírito da grade de Fotos de Manutenção mas em
+   lista (documento, não thumbnail de imagem). */
+.ct-anexos-empty { margin: 0; }
+.ct-anexo-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    padding: 0.5rem 0.6rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    margin-bottom: 0.4rem;
+    font-size: 0.85rem;
+}
+.ct-anexo-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ct-anexo-actions { display: flex; gap: 0.4rem; flex-shrink: 0; }
+
 /* Barra de ações de detalhe — ícones simples lado a lado em vez de
    botões com fundo colorido cada um. Nomes literais do mockup
    (.toolbar .ic, não .action-toolbar/.action-icon). */

@@ -23,6 +23,64 @@ function situacaoLabel(c) {
     return 'Ativo';
 }
 
+const ANEXO_MIME_RE = /^(application\/pdf|application\/msword|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document)$/;
+
+// "Outros anexos" (aditivos, comprovantes...) — complementa o campo Anexo
+// (singular, o contrato principal). Lista re-renderizada por completo a
+// cada mudança; quem chama decide o que fazer ao remover (só tirar do
+// array local, ou já persistir — ver renderContratoDetailPage).
+function renderAnexosBlock(wrapEl, anexos, { onRemove } = {}) {
+    if (!wrapEl) return;
+    wrapEl.innerHTML = anexos.length
+        ? anexos.map((a, i) => `
+            <div class="ct-anexo-item">
+                <span class="ct-anexo-name">📎 ${escapeHtml(a.nome || 'Anexo')}</span>
+                <div class="ct-anexo-actions">
+                    <button type="button" class="mini-button" data-anexo-ver="${i}">Ver</button>
+                    <button type="button" class="mini-button mini-button-danger" data-anexo-del="${i}">Remover</button>
+                </div>
+            </div>`).join('')
+        : `<p class="helper-text ct-anexos-empty">Nenhum anexo extra ainda.</p>`;
+    wrapEl.querySelectorAll('[data-anexo-ver]').forEach((btn) => {
+        btn.addEventListener('click', () => openExternal(anexos[Number(btn.dataset.anexoVer)]?.url));
+    });
+    wrapEl.querySelectorAll('[data-anexo-del]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+            const i = Number(btn.dataset.anexoDel);
+            const item = anexos[i];
+            if (!item || !onRemove) return;
+            if (!confirm(`Remover "${item.nome || 'anexo'}"?`)) return;
+            await onRemove(i, item);
+        });
+    });
+}
+
+// Sobe um ou mais arquivos pro Drive (mesma pasta do anexo principal) e
+// chama onEach({nome, url}) pra cada um que der certo — quem chama decide
+// se guarda só localmente (forms) ou já persiste na hora (detalhe).
+async function uploadContratoAnexos(files, { cliente, onEach }) {
+    for (const file of files) {
+        if (!ANEXO_MIME_RE.test(file.type)) { showToast(`"${file.name}": selecione um PDF ou Word.`, true); continue; }
+        if (file.size > 4 * 1024 * 1024) { showToast(`"${file.name}": arquivo muito grande (máx. ~4 MB).`, true); continue; }
+        try {
+            const dataUrl = await new Promise((resolve, reject) => {
+                const fr = new FileReader();
+                fr.onload = () => resolve(fr.result);
+                fr.onerror = () => reject(new Error('Falha ao ler o arquivo.'));
+                fr.readAsDataURL(file);
+            });
+            const r = await callAPI('uploadContratoPdf', { pdf: dataUrl, cliente, user: state.currentUser });
+            if (r && r.status === 'success' && r.anexo) {
+                await onEach({ nome: file.name, url: r.anexo });
+            } else {
+                showToast((r && r.message) || `Não foi possível enviar "${file.name}".`, true);
+            }
+        } catch (e) {
+            showToast(e.message || `Falha ao enviar "${file.name}".`, true);
+        }
+    }
+}
+
 export function fillContratosContent(mainContent, contratos) {
     const normalized = (contratos || []).map(normalizeContrato);
     const isAdmGer = isAdminOrGerenteUser();
@@ -367,6 +425,13 @@ export function fillContratosContent(mainContent, contratos) {
                     </div>
                     <input type="url" id="qe-ct-anexo" value="${escapeHtml(c.anexo || '')}" placeholder="…ou cole aqui um link do Drive" style="margin-top:0.4rem">
                 </div>
+                <div class="form-group full-width">
+                    <label>Outros anexos</label>
+                    <div id="qe-ct-anexos-list"></div>
+                    <label class="mini-button" for="qe-ct-anexos-file" style="cursor:pointer;margin-top:0.4rem;display:inline-block">📎 Adicionar anexo</label>
+                    <input type="file" id="qe-ct-anexos-file" accept="application/pdf,.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple hidden>
+                    <p class="helper-text" style="margin-top:0.35rem">Pra aditivos, comprovantes etc. — o contrato principal continua no campo acima.</p>
+                </div>
             </form>
             </div>`;
 
@@ -422,6 +487,21 @@ export function fillContratosContent(mainContent, contratos) {
             } catch (e) { anexoStatus.textContent = 'Nenhum anexo ainda'; showToast(e.message || 'Falha ao enviar o arquivo.', true); }
         });
 
+        const qeAnexosList = Array.isArray(c.anexos) ? c.anexos.slice() : [];
+        const qeAnexosWrap = document.getElementById('qe-ct-anexos-list');
+        const renderQeAnexos = () => renderAnexosBlock(qeAnexosWrap, qeAnexosList, {
+            onRemove: (i) => { qeAnexosList.splice(i, 1); renderQeAnexos(); }
+        });
+        renderQeAnexos();
+        document.getElementById('qe-ct-anexos-file').addEventListener('change', async (ev) => {
+            const files = Array.from(ev.target.files || []);
+            ev.target.value = '';
+            await uploadContratoAnexos(files, {
+                cliente: document.getElementById('qe-ct-cliente').value.trim(),
+                onEach: (item) => { qeAnexosList.push(item); renderQeAnexos(); }
+            });
+        });
+
         document.getElementById('qe-ct-form').addEventListener('submit', async (ev) => {
             ev.preventDefault();
             const btn = document.getElementById('qe-ct-save');
@@ -438,6 +518,7 @@ export function fillContratosContent(mainContent, contratos) {
                 enviarAviso: document.querySelector('input[name="qe-ct-aviso"]:checked')?.value || 'Sim',
                 obs: document.getElementById('qe-ct-obs').value.trim(),
                 anexo: document.getElementById('qe-ct-anexo').value.trim(),
+                anexos: qeAnexosList,
                 user: state.currentUser
             };
             if (!payload.cliente) { showToast('Informe o cliente.', true); return; }
@@ -631,6 +712,12 @@ export async function renderContratoDetailPage(id) {
             </div>
             ${renderDetailRow('Obs', contrato.obs || '-')}
         </div>
+        <div class="card detail-card">
+            <p class="detail-label" style="margin-bottom:0.5rem">Outros anexos</p>
+            <div id="ct-detail-anexos-list"></div>
+            <label class="mini-button" for="ct-detail-anexos-file" style="cursor:pointer;margin-top:0.6rem;display:inline-block">📎 Adicionar anexo</label>
+            <input type="file" id="ct-detail-anexos-file" accept="application/pdf,.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple hidden>
+        </div>
     `;
 
     document.getElementById('back-contratos').addEventListener('click', () => navigateTo('contratos'));
@@ -659,6 +746,33 @@ export async function renderContratoDetailPage(id) {
     });
     document.getElementById('ver-anexo-contrato')?.addEventListener('click', () => openExternal(anexoUrl(contrato)));
     document.getElementById('ver-contrato-pdf')?.addEventListener('click', () => openExternal(anexoUrl(contrato)));
+
+    // Lista de "outros anexos" do detalhe persiste na hora (sem precisar
+    // entrar em Editar) — mesmo princípio do toggle Encerrar/Pausar acima.
+    const detailAnexosList = Array.isArray(contrato.anexos) ? contrato.anexos.slice() : [];
+    const detailAnexosWrap = document.getElementById('ct-detail-anexos-list');
+    const persistDetailAnexos = async () => {
+        const r = await attemptOrQueue('updateContrato', { id: contrato.id, anexos: detailAnexosList, user: state.currentUser }, { entity: 'contratos', tempId: String(contrato.id) }).catch(() => null);
+        if (r && (r.status === 'success' || r.status === 'queued')) {
+            saveCache('contratos', null);
+            const idx = (state.contratos || []).findIndex((x) => String(x.id || x.Id) === String(contrato.id));
+            if (idx >= 0) state.contratos[idx] = r.contrato || { ...state.contratos[idx], anexos: detailAnexosList };
+        } else {
+            showToast((r && r.message) || 'Não foi possível salvar o anexo.', true);
+        }
+    };
+    const renderDetailAnexos = () => renderAnexosBlock(detailAnexosWrap, detailAnexosList, {
+        onRemove: async (i) => { detailAnexosList.splice(i, 1); renderDetailAnexos(); await persistDetailAnexos(); }
+    });
+    renderDetailAnexos();
+    document.getElementById('ct-detail-anexos-file').addEventListener('change', async (ev) => {
+        const files = Array.from(ev.target.files || []);
+        ev.target.value = '';
+        await uploadContratoAnexos(files, {
+            cliente: contrato.cliente,
+            onEach: async (item) => { detailAnexosList.push(item); renderDetailAnexos(); await persistDetailAnexos(); }
+        });
+    });
     document.getElementById('delete-contrato')?.addEventListener('click', async (event) => {
         if (!confirm(`Apagar o contrato de "${contrato.cliente || 'cliente'}"? Essa ação não pode ser desfeita.`)) return;
         const btn = event.currentTarget;
@@ -783,6 +897,13 @@ export async function renderContratoFormPage(contrato) {
                 <input type="url" id="ctf-anexo" value="${escapeHtml(normalized.anexo || '')}" placeholder="…ou cole aqui um link do Drive" style="margin-top:0.4rem">
                 <p class="helper-text" style="margin-top:0.35rem">O PDF vai pra pasta "Contratos App" no Drive e pode ser consultado pelo app.</p>
             </div>
+            <div class="form-group full-width">
+                <label>Outros anexos</label>
+                <div id="ctf-anexos-list"></div>
+                <label class="mini-button" for="ctf-anexos-file" style="cursor:pointer;margin-top:0.4rem;display:inline-block">📎 Adicionar anexo</label>
+                <input type="file" id="ctf-anexos-file" accept="application/pdf,.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple hidden>
+                <p class="helper-text" style="margin-top:0.35rem">Pra aditivos, comprovantes etc. — o contrato principal continua no campo acima.</p>
+            </div>
             <div class="form-actions full-width">
                 <button type="button" class="secondary-button" id="cancel-contrato-form">Cancelar</button>
                 <button type="submit" id="save-contrato-form">${isEdit ? 'Salvar Alterações' : 'Salvar Contrato'}</button>
@@ -848,6 +969,21 @@ export async function renderContratoFormPage(contrato) {
         }
     });
 
+    const ctfAnexosList = Array.isArray(normalized.anexos) ? normalized.anexos.slice() : [];
+    const ctfAnexosWrap = document.getElementById('ctf-anexos-list');
+    const renderCtfAnexos = () => renderAnexosBlock(ctfAnexosWrap, ctfAnexosList, {
+        onRemove: (i) => { ctfAnexosList.splice(i, 1); renderCtfAnexos(); }
+    });
+    renderCtfAnexos();
+    document.getElementById('ctf-anexos-file').addEventListener('change', async (ev) => {
+        const files = Array.from(ev.target.files || []);
+        ev.target.value = '';
+        await uploadContratoAnexos(files, {
+            cliente: document.getElementById('ctf-cliente').value.trim(),
+            onEach: (item) => { ctfAnexosList.push(item); renderCtfAnexos(); }
+        });
+    });
+
     document.getElementById('contrato-form').addEventListener('submit', async (event) => {
         event.preventDefault();
         const btn = document.getElementById('save-contrato-form');
@@ -865,6 +1001,7 @@ export async function renderContratoFormPage(contrato) {
             pausado: document.querySelector('input[name="ctf-pausado"]:checked')?.value || 'Nao',
             obs: document.getElementById('ctf-obs').value.trim(),
             anexo: document.getElementById('ctf-anexo').value.trim(),
+            anexos: ctfAnexosList,
             user: state.currentUser
         };
         if (isEdit) {

@@ -91,6 +91,7 @@ export function normalizeContrato(contrato) {
         inicio,
         fim,
         anexo: c.Anexo || c.anexo || '',
+        anexos: Array.isArray(c.anexos) ? c.anexos.filter((a) => a && a.url) : [],
         enviarAviso,
         obs: c.Obs || c.obs || '',
         pausado,
