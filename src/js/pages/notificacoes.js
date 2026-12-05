@@ -1,6 +1,6 @@
 import { state, navigateTo } from '../app.js';
-import { callAPI, ensureFormData, getDashboardData } from '../api.js';
-import { escapeHtml, isAdminOrGerenteUser, getInitials, fieldIconSvg } from '../utils/format.js';
+import { callAPI, ensureFormData, getDashboardData, saveCache } from '../api.js';
+import { escapeHtml, isAdminOrGerenteUser, getInitials, fieldIconSvg, parseDisplayDate } from '../utils/format.js';
 import { showToast, setSaving, skeletonList, addScrollTop, initializeSearchableInput } from '../utils/dom.js';
 import { renderBreadcrumb, updateNotificacoesBadge, NAV_ICON_SVG } from '../utils/ui.js';
 import { TILE_CORES } from './dashboard.js';
@@ -43,9 +43,14 @@ export async function renderNotificacoesPage() {
     // sequenciada depois das outras duas, em vez de tudo num Promise.all só,
     // pra não empilhar 3 leituras pesadas ao mesmo tempo na planilha (isso
     // já chegou a estourar a cota de requisições do Sheets).
-    const [notifResult, dashResult] = await Promise.all([
+    // Central de pendências: retornos (Agenda) + lembretes, das mesmas
+    // consultas e com o mesmo escopo de permissão das telas Agenda e
+    // Lembretes — nada é copiado nem duplicado, só reunido aqui.
+    const [notifResult, dashResult, agResult, lemResult] = await Promise.all([
         callAPI('getNotificacoes', { user: state.currentUser }).catch((e) => ({ status: 'error', message: e.message })),
-        getDashboardData().catch(() => null)
+        getDashboardData().catch(() => null),
+        callAPI('getAgendamentos', { user: state.currentUser }).catch(() => null),
+        callAPI('getLembretesAdmin', { user: state.currentUser }).catch(() => null)
     ]);
     const pendResult = isGestor
         ? await callAPI('getPendenciasPorVendedor', { user: state.currentUser }).catch(() => null)
@@ -177,13 +182,179 @@ export async function renderNotificacoesPage() {
         });
     };
 
+    // ── Central de pendências: Vencidas / Hoje / Próximas / Avisos ──────
+    const hoje0 = new Date(); hoje0.setHours(0, 0, 0, 0);
+    const pendFalhas = [];
+    if (!agResult || agResult.status !== 'success') pendFalhas.push('os retornos');
+    if (!lemResult || lemResult.status !== 'success') pendFalhas.push('os lembretes');
+    const eu = String(state.currentUser?.name || '').trim().toLowerCase();
+    let pendItens = [
+        ...(((agResult && agResult.agendamentos) || []).filter((a) => a.status === 'Pendente').map((a) => ({
+            kind: 'retorno', id: String(a.id), titulo: a.cliente || 'Cliente', cidade: a.cidade || '',
+            pessoa: a.vendedor || a.criadoPorNome || '', data: a.dataAgendada || '', obs: a.observacao || '',
+            campanha: !!a.campanhaOrigemId, cliente: a.cliente || ''
+        }))),
+        ...(((lemResult && lemResult.lembretes) || []).filter((l) => l.status === 'Pendente').map((l) => ({
+            kind: 'lembrete', id: String(l.id), titulo: l.texto || 'Lembrete', cidade: '',
+            pessoa: (l.destinatarios || []).join(', '), data: l.dataAlvo || '', obs: '',
+            recorrente: !!(l.recorrencia && l.recorrencia !== 'nenhuma'),
+            meu: (l.destinatarios || []).some((d) => String(d).trim().toLowerCase() === eu)
+        })))
+    ].map((i) => {
+        // parseDisplayDate devolve meio-dia — zera a hora pra comparar dias.
+        const d = parseDisplayDate(i.data);
+        if (d) d.setHours(0, 0, 0, 0);
+        return { ...i, _d: d };
+    }).filter((i) => i._d);
+    // Admin/gerente veem a equipe (mesmo escopo de hoje); "Só os meus"
+    // filtra pelo próprio nome.
+    let soMeus = false;
+    const ehMeu = (i) => (i.kind === 'lembrete' ? i.meu : String(i.pessoa || '').trim().toLowerCase() === eu || !i.pessoa);
+    const grupos = () => {
+        const base = soMeus ? pendItens.filter(ehMeu) : pendItens;
+        const ord = (a, b) => a._d - b._d || String(a.titulo).localeCompare(String(b.titulo), 'pt-BR');
+        return {
+            vencidas: base.filter((i) => i._d < hoje0).sort(ord),
+            hoje: base.filter((i) => i._d.getTime() === hoje0.getTime()).sort(ord),
+            proximas: base.filter((i) => i._d > hoje0).sort(ord)
+        };
+    };
+    let avisosCount = notificacoesVisiveis.length;
+    const g0 = grupos();
+    let pendTab = state.pendTab || (g0.vencidas.length ? 'vencidas' : g0.hoje.length ? 'hoje' : g0.proximas.length ? 'proximas' : 'avisos');
+    const PEND_COR = { retorno: '#a855f7', lembrete: TILE_CORES.lembretes };
+    const amanhaIso = () => { const d = new Date(); d.setDate(d.getDate() + 1); return d.toISOString().slice(0, 10); };
+    const pendCardHtml = (i, vencida) => `
+        <div class="card pend-item${vencida ? ' is-vencida' : ''}" data-pend-kind="${i.kind}" data-pend-id="${escapeHtml(i.id)}" style="--pend-cor:${vencida ? '#dc2626' : PEND_COR[i.kind]}">
+            <div class="pend-top">
+                <div class="pend-title">
+                    <span class="pend-kind" style="color:${PEND_COR[i.kind]}">${i.kind === 'retorno' ? (i.campanha ? '🔗 Prazo de campanha' : '📍 Retorno') : `⏰ Lembrete${i.recorrente ? ' (repete)' : ''}`}</span>
+                    <strong>${escapeHtml(i.titulo)}</strong>
+                </div>
+                ${vencida ? '<span class="status-tag erro">Vencido</span>' : ''}
+            </div>
+            <p class="pend-meta">${escapeHtml(['📅 ' + i.data, i.cidade, i.pessoa ? '👤 ' + i.pessoa : '', i.obs].filter(Boolean).join(' · '))}</p>
+            <div class="pend-actions">
+                <button type="button" class="mini-button" data-pend-concluir>✅ Concluir</button>
+                <button type="button" class="mini-button" data-pend-adiar>⏩ Adiar</button>
+                <button type="button" class="text-link" data-pend-cal>📅 Ver no calendário</button>
+            </div>
+            <div class="pend-adiar-row" hidden>
+                <label class="sr-only" for="pend-data-${escapeHtml(i.kind + i.id)}">Nova data</label>
+                <input type="date" id="pend-data-${escapeHtml(i.kind + i.id)}" value="${amanhaIso()}" min="${new Date().toISOString().slice(0, 10)}">
+                <button type="button" class="mini-button" data-pend-salvar-data>Salvar</button>
+                <button type="button" class="text-link" data-pend-cancelar-data>Cancelar</button>
+            </div>
+        </div>`;
+
+    function renderPendTabs() {
+        const g = grupos();
+        const tabsEl = document.getElementById('pend-tabs');
+        const panel = document.getElementById('pend-panel');
+        const avisosEl = document.getElementById('pend-avisos');
+        if (!tabsEl || !panel) return;
+        const abas = [
+            { key: 'vencidas', label: 'Vencidas', n: g.vencidas.length, danger: true },
+            { key: 'hoje', label: 'Hoje', n: g.hoje.length },
+            { key: 'proximas', label: 'Próximas', n: g.proximas.length },
+            { key: 'avisos', label: 'Avisos', n: avisosCount }
+        ];
+        tabsEl.innerHTML = abas.map((a) => `
+            <button type="button" class="pend-tab${pendTab === a.key ? ' is-active' : ''}${a.danger && a.n ? ' is-danger' : ''}" role="tab" aria-selected="${pendTab === a.key}" data-pend-tab="${a.key}" aria-label="${a.label}: ${a.n}">
+                <strong>${a.n}</strong><span>${a.label}</span>
+            </button>`).join('');
+        tabsEl.querySelectorAll('[data-pend-tab]').forEach((b) => b.addEventListener('click', () => {
+            pendTab = b.dataset.pendTab; state.pendTab = pendTab; renderPendTabs();
+        }));
+        if (avisosEl) avisosEl.hidden = pendTab !== 'avisos';
+        if (pendTab === 'avisos') { panel.innerHTML = ''; return; }
+        const lista = g[pendTab];
+        const vazio = { vencidas: 'Nada vencido. 🎉', hoje: 'Nada para hoje.', proximas: 'Nenhuma pendência daqui pra frente.' }[pendTab];
+        const alsoHtml = pendTab === 'vencidas' && (d.overdueProposals || d.overdueFunil)
+            ? `<div class="pend-also">Também em atraso: ${[
+                d.overdueProposals ? `<button type="button" class="text-link" data-pend-page="proposals">${d.overdueProposals} proposta${d.overdueProposals > 1 ? 's' : ''} →</button>` : '',
+                d.overdueFunil ? `<button type="button" class="text-link" data-pend-page="funil">${d.overdueFunil} no Funil sem atualização →</button>` : ''
+            ].filter(Boolean).join(' · ')}</div>` : '';
+        panel.innerHTML = `
+            ${isGestor ? `<label class="pend-so-meus"><input type="checkbox" id="pend-so-meus" ${soMeus ? 'checked' : ''}> Só os meus</label>` : ''}
+            ${alsoHtml}
+            ${lista.length ? lista.map((i) => pendCardHtml(i, pendTab === 'vencidas')).join('') : `<div class="empty-state"><p>${vazio}</p></div>`}
+            <p class="helper-text pend-rodape">Criar e editar lembretes continua na tela <button type="button" class="text-link" data-pend-page="lembretes">Lembretes</button>.</p>`;
+        document.getElementById('pend-so-meus')?.addEventListener('change', (e) => { soMeus = e.target.checked; renderPendTabs(); });
+        panel.querySelectorAll('[data-pend-page]').forEach((b) => b.addEventListener('click', () => navigateTo(b.dataset.pendPage)));
+        panel.querySelectorAll('[data-pend-id]').forEach(wirePendCard);
+    }
+
+    function acharItem(card) {
+        return pendItens.find((x) => x.kind === card.dataset.pendKind && x.id === card.dataset.pendId);
+    }
+    function wirePendCard(card) {
+        const item = acharItem(card);
+        if (!item) return;
+        const adiarRow = card.querySelector('.pend-adiar-row');
+        card.querySelector('[data-pend-cal]').addEventListener('click', () => {
+            navigateTo('calendar', { openDay: item._d.getDate(), openMonth: item._d.getMonth(), openYear: item._d.getFullYear() });
+        });
+        card.querySelector('[data-pend-adiar]').addEventListener('click', () => { adiarRow.hidden = !adiarRow.hidden; });
+        card.querySelector('[data-pend-cancelar-data]').addEventListener('click', () => { adiarRow.hidden = true; });
+        card.querySelector('[data-pend-salvar-data]').addEventListener('click', async (ev) => {
+            const iso = adiarRow.querySelector('input[type="date"]').value;
+            if (!iso) { showToast('Escolha a nova data.', true); return; }
+            const btn = ev.currentTarget;
+            setSaving(true, btn, 'Salvando...');
+            const r = item.kind === 'retorno'
+                ? await callAPI('updateAgendamento', { id: item.id, dataAgendada: iso, user: state.currentUser }).catch((e) => ({ status: 'error', message: e.message }))
+                : await callAPI('updateLembreteAdmin', { id: item.id, dataAlvo: iso, user: state.currentUser }).catch((e) => ({ status: 'error', message: e.message }));
+            if (!r || r.status !== 'success') { setSaving(false, btn); showToast((r && r.message) || 'Não foi possível adiar.', true); return; }
+            const [y, m, dd] = iso.split('-').map(Number);
+            item._d = new Date(y, m - 1, dd);
+            item.data = `${String(dd).padStart(2, '0')}/${String(m).padStart(2, '0')}/${y}`;
+            sincronizarCaches(item, { data: item.data });
+            showToast(`Adiado para ${item.data}.`);
+            renderPendTabs();
+        });
+        card.querySelector('[data-pend-concluir]').addEventListener('click', async (ev) => {
+            const btn = ev.currentTarget;
+            setSaving(true, btn, 'Concluindo...');
+            const r = item.kind === 'retorno'
+                ? await callAPI('updateAgendamento', { id: item.id, status: 'Concluido', user: state.currentUser }).catch((e) => ({ status: 'error', message: e.message }))
+                : await callAPI('updateLembreteAdmin', { id: item.id, status: 'Concluido', user: state.currentUser }).catch((e) => ({ status: 'error', message: e.message }));
+            if (!r || r.status !== 'success') { setSaving(false, btn); showToast((r && r.message) || 'Não foi possível concluir.', true); return; }
+            pendItens = pendItens.filter((x) => x !== item);
+            sincronizarCaches(item, { concluido: true });
+            renderPendTabs();
+            if (item.kind === 'retorno') {
+                // Mesmo convite do fluxo da Agenda ("registrar a visita?"),
+                // como botão no aviso em vez de confirm() nativo.
+                showToast('Retorno concluído.', false, () => navigateTo('visit-new', { prefill: { Cliente: item.cliente, Cidade: item.cidade } }));
+                const tb = document.getElementById('app-toast')?.querySelector('.toast-undo-btn');
+                if (tb) tb.textContent = 'Registrar visita';
+            } else {
+                showToast(item.recorrente ? 'Lembrete concluído — a próxima ocorrência entra no lugar.' : 'Lembrete concluído.');
+                if (item.recorrente) setTimeout(() => navigateTo('notificacoes'), 1200);
+            }
+        });
+    }
+    // Mantém Agenda/Lembretes/Início coerentes com o que mudou aqui, sem
+    // esperar o próximo carregamento.
+    function sincronizarCaches(item, { data, concluido }) {
+        if (item.kind === 'retorno') {
+            const a = (state.agendamentos || []).find((x) => String(x.id) === item.id);
+            if (a) { if (concluido) a.status = 'Concluido'; if (data) a.dataAgendada = data; }
+        } else {
+            saveCache('lembretesAdmin', null);
+        }
+        saveCache('dashboard', null);
+    }
+
     main.innerHTML = `
         ${renderBreadcrumb([{ label: 'Início', page: 'dashboard' }, { label: 'Notificações' }])}
         <div class="page-header">
             <div class="page-header-title-group">
                 <span class="page-header-icon" style="background:${TILE_CORES.notificacoes}" aria-hidden="true">${NAV_ICON_SVG.notificacoes}</span>
                 <div>
-                    <h2>Notificações ${totalPendenciasAtivas ? `<span class="notif-header-badge">${totalPendenciasAtivas} pendência${totalPendenciasAtivas > 1 ? 's' : ''} ativa${totalPendenciasAtivas > 1 ? 's' : ''}</span>` : ''}</h2>
+                    <h2>Notificações</h2>
+                    <p class="page-subtitle">Central de pendências e avisos</p>
                 </div>
             </div>
             <div class="page-header-actions">
@@ -192,11 +363,16 @@ export async function renderNotificacoesPage() {
             </div>
         </div>
 
+        <div class="pend-tabs" role="tablist" aria-label="Pendências" id="pend-tabs"></div>
+        ${pendFalhas.length ? `<p class="helper-text pend-falha">⚠️ Não foi possível carregar ${escapeHtml(pendFalhas.join(' e '))} agora — os números das abas podem estar incompletos. Puxe para atualizar.</p>` : ''}
+        <div id="pend-panel" role="tabpanel"></div>
+
+        <div id="pend-avisos" hidden>
         ${minhasPendencias.length ? `
         <h3 class="dash-section-heading">SUAS PENDÊNCIAS</h3>
         <div class="notif-summary-grid">${minhasPendencias.map(summaryCardHtml).join('')}</div>` : ''}
 
-        <h3 class="dash-section-heading" style="margin-top:0.9rem">HISTÓRICO <span class="helper-text" style="text-transform:none;font-weight:500">(${notificacoesVisiveis.length})</span></h3>
+        <h3 class="dash-section-heading" style="margin-top:0.9rem">HISTÓRICO <span class="helper-text" style="text-transform:none;font-weight:500" id="notif-hist-count">(${notificacoesVisiveis.length})</span></h3>
         ${notificacoesVisiveis.length === 0
             ? '<div class="empty-state"><span class="empty-state-icon">🔔</span><p>Nenhuma notificação pendente. As lidas ficam arquivadas.</p></div>'
             : `<div class="camp-cards">${notificacoesVisiveis.map(notifRow).join('')}</div>`}
@@ -214,7 +390,9 @@ export async function renderNotificacoesPage() {
         <div class="notif-vendor-list" id="notif-vendor-list"></div>
         ` : '<p class="helper-text">Nenhum vendedor/gerente pra mostrar.</p>'}
         ` : ''}
+        </div>
     `;
+    renderPendTabs();
 
     if (isGestor && vendedoresPend.length) {
         renderVendorList();
@@ -248,6 +426,13 @@ export async function renderNotificacoesPage() {
                 callAPI('marcarNotificacaoLida', { id, user: state.currentUser }).catch(() => {});
             }
             btn.closest('[data-notif-id]')?.remove();
+            const restantes = document.querySelectorAll('#pend-avisos [data-notif-id]').length;
+            avisosCount = restantes;
+            const histCount = document.getElementById('notif-hist-count');
+            if (histCount) histCount.textContent = `(${restantes})`;
+            const tabAvisos = document.querySelector('[data-pend-tab="avisos"] strong');
+            if (tabAvisos) tabAvisos.textContent = String(restantes);
+            updateNotificacoesBadge(restantes);
         });
     });
 

@@ -1242,7 +1242,7 @@ export async function renderCalendarPage(options) {
     const fdCalendar = await ensureFormData().then((r) => r.data).catch(() => null);
     const notifyOptionsAg = resolveNotifyOptions((fdCalendar && fdCalendar.vendedores) || [], state.currentUser);
 
-    const visits       = state.visits.map(normalizeVisit);
+    let visits         = state.visits.map(normalizeVisit);
     const proposals    = (state.proposals || []).map(normalizeProposal);
     const funil        = (state.funil || []);
     const agendamentos = (state.agendamentos || []).filter((a) => a.status === 'Pendente');
@@ -1258,6 +1258,61 @@ export async function renderCalendarPage(options) {
     const PROPOSAL_COLOR = '#0ea5e9';
     const FUNIL_COLOR    = '#22c55e';
     const AGENDAMENTO_COLOR = '#a855f7';
+    // Marcações do calendário por TIPO DE EVENTO (uma cor por origem) — o
+    // tipo da visita continua à vista na lista do dia (etiqueta colorida,
+    // typeColorMap) e no filtro "Tipo da Visita".
+    const VISITA_COLOR   = TILE_CORES.visits;      // azul da tela Visitas
+    const MANUT_COLOR    = TILE_CORES.manutencao;  // laranja da tela Manutenção
+    const VENCIDO_COLOR  = '#dc2626';
+
+    // Manutenção (relatórios de Manutenção + Rel. SPSP), pela data do
+    // relatório — mesmas consultas e mesmo escopo de permissão da tela
+    // Manutenção. Vem em 2º plano: a Agenda abre sem esperar e redesenha
+    // quando chegar.
+    let manutencoes = [];
+    const carregarManutencoes = async () => {
+        const [mr, tr] = await Promise.all([
+            callAPI('getManutencoes', { user: state.currentUser }).catch(() => null),
+            callAPI('getRelatoriosTecnicos', { user: state.currentUser }).catch(() => null)
+        ]);
+        const dataSo = (v) => String(v || '').trim().split(/[ T]/)[0];
+        const a = ((mr && mr.status === 'success' && (mr.manutencoes || mr.itens || mr.data)) || []).map((m) => ({
+            id: String(m.Id || m.ID || m.id || ''), cliente: m.Cliente || m.cliente || '', cidade: m.Cidade || m.cidade || '',
+            tecnico: m.Tecnico || m.tecnico || '', data: dataSo(m.Data || m.data), tipo: m.TipoRelatorio || m.tipoRelatorio || '', _rota: 'manutencao-detail'
+        }));
+        const b = ((tr && tr.status === 'success' && tr.relatorios) || []).map((t) => ({
+            id: String(t.id || t.Id || ''), cliente: t.cliente || t.Cliente || '', cidade: t.cidade || t.Cidade || '',
+            tecnico: t.tecnico || t.Tecnico || '', data: dataSo(t.dataVisita || t.DataVisita || t.data || t.Data), tipo: 'spsp', _rota: 'relatorio-tecnico-detail'
+        }));
+        manutencoes = [...a, ...b].filter((m) => parseDisplayDate(m.data));
+    };
+    const manutTipoLabel = (m) => (m.tipo === 'spsp' ? 'Rel. SPSP' : m.tipo === 'geral' ? 'Relatório Geral' : m.tipo === 'biopet' ? 'Relatório BIOPET' : m.tipo === 'carta' ? 'Carta de Visita' : 'Relatório de Aferição');
+
+    // Meses fora da janela já baixada (Carregar últimos N dias): busca o
+    // histórico completo uma vez só, quando a pessoa navega pra lá.
+    let historicoCompleto = state.visitsScope === 'all';
+    let carregandoHistorico = false;
+    const janelaDias = Number(state.loadDias) || 90;
+    const garantirHistorico = () => {
+        if (historicoCompleto || carregandoHistorico) return false;
+        const corte = new Date(); corte.setHours(0, 0, 0, 0); corte.setDate(corte.getDate() - janelaDias);
+        const fimDoMes = new Date(viewYear, viewMonth + 1, 0);
+        if (fimDoMes >= corte) return false;
+        carregandoHistorico = true;
+        callAPI('getVisits', { user: state.currentUser, dias: 0 }).then((r) => {
+            if (r && r.status === 'success') {
+                visits = (r.visits || []).map(normalizeVisit);
+                historicoCompleto = true;
+                Array.from(new Set(visits.map((v) => v.tipoVisita).filter(Boolean))).forEach((t) => {
+                    if (!typeColorMap[t]) { types.push(t); typeColorMap[t] = VISIT_COLORS[(types.length - 1) % VISIT_COLORS.length]; }
+                });
+            } else {
+                showToast('Não foi possível carregar as visitas mais antigas.', true);
+            }
+        }).catch(() => showToast('Não foi possível carregar as visitas mais antigas.', true))
+          .finally(() => { carregandoHistorico = false; if (state.currentPage === 'calendar') render(); });
+        return true;
+    };
 
     // Modo seleção (bulk) dos retornos — "Selecionar" nas seções de Retornos
     // atrasados/do mês deixa marcar vários e concluir todos de uma vez, sem
@@ -1687,7 +1742,7 @@ export async function renderCalendarPage(options) {
         // agendamentosParaGrade, mais abaixo em render()) — Visitas/Propostas/
         // Funil não têm retorno agendado, então a seção some; "Campanha" é um
         // recorte de Retornos, só os gerados por prazo de campanha.
-        const showRetornos = activeFilter === 'todos' || activeFilter === 'retornos' || activeFilter === 'campanha';
+        const showRetornos = isOn('retornos') || isOn('campanha');
         if (!showRetornos) {
             sectionEl.style.display = 'none';
             sectionEl.innerHTML = '';
@@ -1704,7 +1759,7 @@ export async function renderCalendarPage(options) {
         // pro novo mês, sem precisar de nenhum outro fio.
         const pending = (state.agendamentos || [])
             .filter((a) => a.status === 'Pendente')
-            .filter((a) => activeFilter !== 'campanha' || a.campanhaOrigemId)
+            .filter((a) => (a.campanhaOrigemId ? isOn('campanha') : isOn('retornos')))
             .filter((a) => {
                 const d = parseDisplayDate(a.dataAgendada);
                 return d && d.getFullYear() === viewYear && d.getMonth() === viewMonth;
@@ -1754,7 +1809,19 @@ export async function renderCalendarPage(options) {
     // 'todos' | 'visitas' | 'propostas' | 'funil' | 'retornos' — "Próximos
     // retornos" na Home já abre aqui filtrado, em vez de cair sempre em
     // "Todos" e o usuário precisar clicar no chip de novo.
-    let activeFilter = (options && options.filter) || 'todos';
+    // Filtros rápidos por tipo de evento (liga/desliga, vários ao mesmo
+    // tempo). options.filter pode vir no formato antigo ('todos',
+    // 'retornos'...) — atalhos do Início — ou como lista (volta do detalhe).
+    const CAL_KINDS = ['visitas', 'propostas', 'funil', 'retornos', 'campanha', 'manutencao'];
+    const kindsFromFilter = (f) => {
+        if (Array.isArray(f)) return f.filter((k) => CAL_KINDS.includes(k));
+        if (!f || f === 'todos') return CAL_KINDS.slice();
+        if (f === 'retornos') return ['retornos', 'campanha'];
+        return CAL_KINDS.includes(f) ? [f] : CAL_KINDS.slice();
+    };
+    const shownKinds = new Set(kindsFromFilter(options && options.filter));
+    const isOn = (k) => shownKinds.has(k);
+    const filtroAtual = () => Array.from(shownKinds);
     // Legenda nasce oculta toda vez que a Agenda é aberta (ela já tem
     // muitos tipos numa lista longa) — quem quiser vê-la, clica pra abrir;
     // fica assim (aberta/fechada) enquanto navega entre meses/filtros na
@@ -1782,16 +1849,21 @@ export async function renderCalendarPage(options) {
         const funilByDay       = {};
         const agendamentosByDay = {};
 
-        const showVisitas   = activeFilter === 'todos' || activeFilter === 'visitas';
-        const showPropostas = activeFilter === 'todos' || activeFilter === 'propostas';
-        const showFunil     = activeFilter === 'todos' || activeFilter === 'funil';
-        const showRetornos  = activeFilter === 'todos' || activeFilter === 'retornos' || activeFilter === 'campanha';
-        // "Campanha" é um subconjunto de Retornos — só os agendamentos
-        // gerados automaticamente por prazo de campanha (ver
-        // campanhas.js/createAgendamentoInterno), não todo retorno.
-        const agendamentosParaGrade = activeFilter === 'campanha'
-            ? agendamentos.filter((a) => a.campanhaOrigemId)
-            : agendamentos;
+        const showVisitas   = isOn('visitas');
+        const showPropostas = isOn('propostas');
+        const showFunil     = isOn('funil');
+        const showManut     = isOn('manutencao');
+        const showRetornos  = isOn('retornos') || isOn('campanha');
+        // "Campanha" = retornos gerados por prazo de campanha (ver
+        // campanhas.js/createAgendamentoInterno); "Retornos" = os demais.
+        const agendamentosParaGrade = agendamentos.filter((a) => (a.campanhaOrigemId ? isOn('campanha') : isOn('retornos')));
+        const buscandoHistorico = garantirHistorico() || carregandoHistorico;
+        const manutByDay = {};
+        if (showManut) manutencoes.forEach((m) => {
+            const d = parseDisplayDate(m.data);
+            if (!d || d.getFullYear() !== viewYear || d.getMonth() !== viewMonth) { return; }
+            (manutByDay[d.getDate()] = manutByDay[d.getDate()] || []).push(m);
+        });
 
         // Retornos vencidos de OUTRO mês que não o exibido — sem isso, um
         // retorno atrasado de setembro fica invisível ao abrir a Agenda em
@@ -1847,49 +1919,54 @@ export async function renderCalendarPage(options) {
             const dayProposals    = proposalsByDay[d]    || [];
             const dayFunil        = funilByDay[d]        || [];
             const dayAgendamentos = agendamentosByDay[d] || [];
-            const hasAny = dayVisits.length || dayProposals.length || dayFunil.length || dayAgendamentos.length;
+            const dayManut        = manutByDay[d]        || [];
+            const total = dayVisits.length + dayProposals.length + dayFunil.length + dayAgendamentos.length + dayManut.length;
             const isToday = new Date(viewYear, viewMonth, d).toDateString() === todayStr;
+            const diaPassou = new Date(viewYear, viewMonth, d) < hojeZero;
+            const temVencido = diaPassou && dayAgendamentos.length > 0;
 
-            const allDots = [
-                ...dayVisits.slice(0, 2).map((v) => `<span class="cal-dot" style="background:${typeColorMap[v.tipoVisita] || '#3b82f6'}" title="Visita: ${escapeHtml(v.cliente)}"></span>`),
-                ...dayProposals.slice(0, 1).map(() => `<span class="cal-dot" style="background:${PROPOSAL_COLOR}" title="Proposta"></span>`),
-                ...dayFunil.slice(0, 1).map(() => `<span class="cal-dot" style="background:${FUNIL_COLOR}" title="Funil"></span>`),
-                ...dayAgendamentos.slice(0, 1).map((a) => `<span class="cal-dot-agendamento" style="color:${AGENDAMENTO_COLOR}" title="${a.campanhaOrigemId ? 'Prazo de campanha' : 'Retorno agendado'}: ${escapeHtml(a.cliente)}" aria-hidden="true">${a.campanhaOrigemId ? fieldIconSvg('link') : fieldIconSvg('pin')}</span>`)
-            ];
-            const totalExtra = dayVisits.length + dayProposals.length + dayFunil.length + dayAgendamentos.length - allDots.length;
-            const more = totalExtra > 0 ? `<span class="cal-more">+${totalExtra}</span>` : '';
+            // Uma bolinha por TIPO de evento presente no dia (até 3, na
+            // ordem: retorno vencido, retorno, visita, proposta, funil,
+            // manutenção) + "+N" com o resto dos registros do dia.
+            const marcas = [
+                temVencido && { cor: VENCIDO_COLOR, nome: 'Retorno vencido', vencido: true },
+                !temVencido && dayAgendamentos.length && { cor: AGENDAMENTO_COLOR, nome: 'Retorno' },
+                dayVisits.length && { cor: VISITA_COLOR, nome: 'Visita' },
+                dayProposals.length && { cor: PROPOSAL_COLOR, nome: 'Proposta' },
+                dayFunil.length && { cor: FUNIL_COLOR, nome: 'Funil' },
+                dayManut.length && { cor: MANUT_COLOR, nome: 'Manutenção' }
+            ].filter(Boolean);
+            const dots = marcas.slice(0, 3).map((m) => `<span class="cal-dot cal-dot-kind${m.vencido ? ' is-vencido' : ''}" style="background:${m.cor}"></span>`).join('');
+            const extra = total - Math.min(3, marcas.length);
+            const more = extra > 0 ? `<span class="cal-more">+${extra}</span>` : '';
+            const dataLabel = new Date(viewYear, viewMonth, d).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' });
+            const ariaLabel = `${dataLabel}: ${total ? `${total} registro${total === 1 ? '' : 's'} (${marcas.map((m) => m.nome).join(', ')})` : 'sem registros'}`;
 
             cells.push(`
-                <button type="button" class="cal-cell ${isToday ? 'cal-today' : ''} ${hasAny ? 'cal-has-visits' : ''}" data-day="${d}">
+                <button type="button" class="cal-cell ${isToday ? 'cal-today' : ''} ${total ? 'cal-has-visits' : ''} ${temVencido ? 'cal-has-vencido' : ''}" data-day="${d}" aria-label="${escapeHtml(ariaLabel)}">
                     <span class="cal-day-num">${d}</span>
-                    <div class="cal-dots">${allDots.join('')}${more}</div>
+                    <div class="cal-dots">${dots}${more}</div>
                 </button>`);
         }
 
-        // Legenda só com o que existe NESSE mês — types/typeColorMap
-        // continuam globais (cor de cada tipo tem que ser sempre a mesma,
-        // mês a mês), só a lista exibida é filtrada. Ordena pela ordem
-        // global (não alfabética), pra não pular de posição mês a mês.
-        const typesThisMonth = types.filter((t) =>
-            Object.values(visitsByDay).some((dayVisits) => dayVisits.some((v) => v.tipoVisita === t)));
-
+        // Legenda fixa embaixo do calendário: uma cor por tipo de evento.
         const legendHtml = [
-            ...(showVisitas ? typesThisMonth.map((t) => `<span class="cal-legend-item"><span class="cal-legend-dot" style="background:${typeColorMap[t]}"></span>${escapeHtml(t)}</span>`) : []),
-            ...(showPropostas ? [`<span class="cal-legend-item"><span class="cal-legend-dot" style="background:${PROPOSAL_COLOR}"></span>Proposta</span>`] : []),
-            ...(showFunil ? [`<span class="cal-legend-item"><span class="cal-legend-dot" style="background:${FUNIL_COLOR}"></span>Funil</span>`] : []),
-            ...(showRetornos ? [`<span class="cal-legend-item"><span class="cal-legend-dot-agendamento" style="color:${AGENDAMENTO_COLOR}" aria-hidden="true">${activeFilter === 'campanha' ? fieldIconSvg('link') : fieldIconSvg('pin')}</span>${activeFilter === 'campanha' ? 'Prazo de campanha' : 'Retorno agendado'}</span>`] : [])
-        ].join('');
+            ['Visita', VISITA_COLOR], ['Proposta', PROPOSAL_COLOR], ['Funil', FUNIL_COLOR],
+            ['Retorno', AGENDAMENTO_COLOR], ['Retorno vencido', VENCIDO_COLOR, true], ['Manutenção', MANUT_COLOR]
+        ].map(([nome, cor, venc]) => `<span class="cal-legend-item"><span class="cal-legend-dot${venc ? ' is-vencido' : ''}" style="background:${cor}"></span>${nome}</span>`).join('');
 
+        // Filtros rápidos (liga/desliga): escondem/mostram no calendário e
+        // na lista do dia, sem mexer em dado nenhum.
         const filterOptions = [
-            { key: 'todos', label: 'Todos' },
-            { key: 'visitas', label: 'Visitas' },
-            { key: 'propostas', label: 'Propostas' },
-            { key: 'funil', label: 'Funil' },
-            { key: 'retornos', label: 'Retornos' },
-            { key: 'campanha', label: 'Campanha' }
+            { key: 'visitas', label: 'Visitas', cor: VISITA_COLOR },
+            { key: 'propostas', label: 'Propostas', cor: PROPOSAL_COLOR },
+            { key: 'funil', label: 'Funil', cor: FUNIL_COLOR },
+            { key: 'retornos', label: 'Retornos', cor: AGENDAMENTO_COLOR },
+            { key: 'campanha', label: 'Campanha', cor: AGENDAMENTO_COLOR },
+            { key: 'manutencao', label: 'Manutenção', cor: MANUT_COLOR }
         ];
         const filterChipsHtml = filterOptions.map((opt) =>
-            `<button type="button" class="pill${activeFilter === opt.key ? ' active' : ''}" data-cal-filter="${opt.key}">${opt.label}</button>`
+            `<button type="button" class="cal-kind-chip${isOn(opt.key) ? ' is-on' : ''}" data-cal-kind="${opt.key}" aria-pressed="${isOn(opt.key)}" style="--kind:${opt.cor}"><span class="cal-kind-sw" aria-hidden="true"></span>${opt.label}</button>`
         ).join('');
         // Botão à parte dos chips de filtro (não é exclusivo com eles, é um
         // show/hide) — só aparece quando tem algo atrasado de outro mês pra
@@ -1913,11 +1990,11 @@ export async function renderCalendarPage(options) {
             <div class="page-header">
                 <div class="page-header-title-group">
                     <span class="page-header-icon" style="background:${TILE_CORES.calendar}" aria-hidden="true">${NAV_ICON_SVG.calendar}</span>
-                    <div><h2>Agenda</h2><p class="page-subtitle">Visitas, Propostas, Funil e Retornos</p></div>
+                    <div><h2>Agenda</h2><p class="page-subtitle">Visitas, Propostas, Funil, Retornos e Manutenção</p></div>
                 </div>
                 <button type="button" class="primary-btn" id="cal-new-agendamento">+ Agendar</button>
             </div>
-            <div class="pill-row">${filterChipsHtml}${atrasadosToggleHtml}</div>
+            <div class="cal-kind-row" role="group" aria-label="Mostrar no calendário">${filterChipsHtml}${atrasadosToggleHtml}</div>
             ${tipoFilterHtml}
             <div id="ag-sel-bar-container"></div>
             ${atrasadosVisible && atrasadosOutroMes.length ? `
@@ -1928,6 +2005,7 @@ export async function renderCalendarPage(options) {
                 </div>
                 <div class="visits-list">${atrasadosOutroMes.map((a) => agendamentoCardHtml(a, { showDate: true, selectMode: selecaoAtiva })).join('')}</div>
             </div>` : ''}
+            <div class="cal-layout">
             <div class="card cal-card">
                 <div class="cal-nav">
                     <button type="button" class="mini-button" id="cal-prev">&#8592;</button>
@@ -1944,12 +2022,11 @@ export async function renderCalendarPage(options) {
                     <div class="cal-header-cell">Sab</div>
                     ${cells.join('')}
                 </div>
-                <div class="cal-legend-toggle-row">
-                    <button type="button" class="text-link" id="cal-legend-toggle">${legendVisible ? 'Ocultar legenda' : 'Mostrar legenda'}</button>
-                </div>
-                ${legendVisible ? `<div class="cal-legend">${legendHtml}</div>` : ''}
+                ${buscandoHistorico ? '<p class="helper-text" style="text-align:center;margin:0.5rem 0 0">Carregando visitas desse mês…</p>' : ''}
+                <div class="cal-legend cal-legend-fixa">${legendHtml}</div>
             </div>
-            <div id="cal-day-panel"></div>
+            <div id="cal-day-panel"><p class="helper-text cal-day-hint">Toque num dia para ver os compromissos.</p></div>
+            </div>
             <div class="card" id="cal-agendamentos-section" style="margin-top:0.75rem"></div>
         `;
 
@@ -1973,10 +2050,6 @@ export async function renderCalendarPage(options) {
         });
         renderSelBar();
 
-        document.getElementById('cal-legend-toggle').addEventListener('click', () => {
-            legendVisible = !legendVisible;
-            render();
-        });
         document.getElementById('cal-prev').addEventListener('click', () => {
             viewMonth--;
             if (viewMonth < 0) { viewMonth = 11; viewYear--; }
@@ -1990,10 +2063,13 @@ export async function renderCalendarPage(options) {
         document.getElementById('cal-new-agendamento')?.addEventListener('click', () => {
             showCreateAgendamentoModal(() => renderCalendarPage());
         });
-        mainContent.querySelectorAll('[data-cal-filter]').forEach((btn) => {
+        mainContent.querySelectorAll('[data-cal-kind]').forEach((btn) => {
             btn.addEventListener('click', () => {
-                activeFilter = btn.dataset.calFilter;
+                const k = btn.dataset.calKind;
+                if (shownKinds.has(k)) shownKinds.delete(k); else shownKinds.add(k);
+                const diaAberto = mainContent.querySelector('[data-day].is-selected-day')?.dataset.day;
                 render();
+                if (diaAberto) mainContent.querySelector(`[data-day="${diaAberto}"]`)?.click();
             });
         });
         document.getElementById('cal-tipo-filter')?.addEventListener('change', (e) => {
@@ -2002,6 +2078,7 @@ export async function renderCalendarPage(options) {
         });
 
         mainContent.querySelectorAll('[data-day]').forEach((btn) => {
+            btn.addEventListener('pointerup', () => { btn.dataset.userClick = '1'; });
             btn.addEventListener('click', () => {
                 mainContent.querySelectorAll('[data-day].is-selected-day').forEach((c) => c.classList.remove('is-selected-day'));
                 btn.classList.add('is-selected-day');
@@ -2010,22 +2087,33 @@ export async function renderCalendarPage(options) {
                 const dayProposals    = proposalsByDay[day]    || [];
                 const dayFunil        = funilByDay[day]        || [];
                 const dayAgendamentos = agendamentosByDay[day] || [];
+                const dayManut        = manutByDay[day]        || [];
                 const panel = document.getElementById('cal-day-panel');
                 if (!panel) { return; }
-                if (!dayVisits.length && !dayProposals.length && !dayFunil.length && !dayAgendamentos.length) {
-                    panel.innerHTML = `<p class="helper-text" style="text-align:center;padding:1rem">Sem registros neste dia.</p>`;
+                const dateLabel = new Date(viewYear, viewMonth, day).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+                const dateLabelCap = dateLabel.charAt(0).toUpperCase() + dateLabel.slice(1);
+                if (!dayVisits.length && !dayProposals.length && !dayFunil.length && !dayAgendamentos.length && !dayManut.length) {
+                    panel.innerHTML = `<div class="visit-month-header cal-day-header"><h3>${escapeHtml(dateLabelCap)}</h3></div>
+                        <p class="helper-text" style="text-align:center;padding:1rem">Sem registros neste dia${shownKinds.size < CAL_KINDS.length ? ' (com os filtros atuais)' : ''}.</p>`;
                     return;
                 }
-                const dateLabel = new Date(viewYear, viewMonth, day).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
-                const total = dayVisits.length + dayProposals.length + dayFunil.length + dayAgendamentos.length;
+                const total = dayVisits.length + dayProposals.length + dayFunil.length + dayAgendamentos.length + dayManut.length;
+                const diaPassou = new Date(viewYear, viewMonth, day) < hojeZero;
+                // Lista do dia agrupada por tipo de evento, cada grupo com a
+                // cor da legenda. Visitas por horário.
+                const grupo = (titulo, cor, n, html) => n ? `
+                    <section class="cal-day-group">
+                        <p class="cal-day-group-title"><span class="cal-legend-dot" style="background:${cor}" aria-hidden="true"></span>${titulo} (${n})</p>
+                        <div class="visits-list">${html}</div>
+                    </section>` : '';
+                const visitasOrdenadas = dayVisits.slice().sort((a, b) => String(a.horario || '99:99').localeCompare(String(b.horario || '99:99')));
                 panel.innerHTML = `
-                    <div class="visit-month-header" style="margin-top:1rem">
-                        <h3>${escapeHtml(dateLabel.charAt(0).toUpperCase() + dateLabel.slice(1))}</h3>
+                    <div class="visit-month-header cal-day-header">
+                        <h3>${escapeHtml(dateLabelCap)}</h3>
                         <span>${total} registro(s)</span>
                     </div>
-                    <div class="visits-list">
-                        ${dayAgendamentos.map((a) => agendamentoCardHtml(a)).join('')}
-                        ${dayVisits.map((v) => {
+                    ${grupo(diaPassou ? 'Retornos vencidos' : 'Retornos', diaPassou ? VENCIDO_COLOR : AGENDAMENTO_COLOR, dayAgendamentos.length, dayAgendamentos.map((a) => agendamentoCardHtml(a, { showDate: diaPassou })).join(''))}
+                    ${grupo('Visitas', VISITA_COLOR, visitasOrdenadas.length, visitasOrdenadas.map((v) => {
                             const funilBtnHtml = (() => {
                                 if (!state.canCreateProposalFunil || !v.cliente) return '';
                                 const _fi = funilItemFor(v.cliente, v.potencialCliente);
@@ -2055,8 +2143,8 @@ export async function renderCalendarPage(options) {
                             </button>
                             ${funilBtnHtml || sinalizarBtnHtml || obsBtnHtml ? `<div class="visit-card-actions">${funilBtnHtml}${sinalizarBtnHtml}${obsBtnHtml}</div>` : ''}
                         </div>`;
-                        }).join('')}
-                        ${dayProposals.map((p) => `
+                        }).join(''))}
+                    ${grupo('Propostas', PROPOSAL_COLOR, dayProposals.length, dayProposals.map((p) => `
                         <button type="button" class="visit-card" data-proposal-id="${escapeHtml(p.id)}" style="border-left:4px solid ${PROPOSAL_COLOR}">
                             <div class="visit-card-header">
                                 <strong><span aria-hidden="true">${proposalStatusIcon(p.status)}</span> ${escapeHtml(p.cliente || '-')}</strong>
@@ -2066,10 +2154,11 @@ export async function renderCalendarPage(options) {
                                 <span class="tag" style="background:${PROPOSAL_COLOR}20;color:${PROPOSAL_COLOR}">Proposta</span>
                                 ${p.foco ? `<span>${escapeHtml(p.foco)}</span>` : ''}
                                 <span class="status-pill">${escapeHtml(p.status || '-')}</span>
+                                ${p.cidade ? `<span>· ${escapeHtml(p.cidade)}</span>` : ''}
                                 ${isAdminOrGerenteUser() && p.vendedor ? `<span>· ${escapeHtml(p.vendedor)}</span>` : ''}
                             </div>
-                        </button>`).join('')}
-                        ${dayFunil.map((f) => `
+                        </button>`).join(''))}
+                    ${grupo('Funil', FUNIL_COLOR, dayFunil.length, dayFunil.map((f) => `
                         <button type="button" class="visit-card" data-funil-id="${escapeHtml(f.id)}" style="border-left:4px solid ${FUNIL_COLOR}">
                             <div class="visit-card-header">
                                 <strong><span aria-hidden="true">${funilStatusIcon(f.status)}</span> ${escapeHtml(f.cliente || '-')}</strong>
@@ -2079,16 +2168,35 @@ export async function renderCalendarPage(options) {
                                 <span class="tag" style="background:${FUNIL_COLOR}20;color:#16a34a">Funil</span>
                                 ${f.foco ? `<span>${escapeHtml(f.foco)}</span>` : ''}
                                 <span class="status-pill">${escapeHtml(f.status || '-')}</span>
+                                ${f.cidade ? `<span>· ${escapeHtml(f.cidade)}</span>` : ''}
                                 ${isAdminOrGerenteUser() && f.vendedor ? `<span>· ${escapeHtml(f.vendedor)}</span>` : ''}
                             </div>
-                        </button>`).join('')}
-                    </div>
+                        </button>`).join(''))}
+                    ${grupo('Manutenção', MANUT_COLOR, dayManut.length, dayManut.map((m) => `
+                        <button type="button" class="visit-card" data-manut-rota="${escapeHtml(m._rota)}" data-manut-id="${escapeHtml(m.id)}" style="border-left:4px solid ${MANUT_COLOR}">
+                            <div class="visit-card-header">
+                                <strong>${escapeHtml(m.cliente || '-')}</strong>
+                                <span class="visit-date">${escapeHtml(m.data || '')}</span>
+                            </div>
+                            <div class="visit-card-body">
+                                <span class="tag" style="background:${MANUT_COLOR}20;color:#c2410c">${escapeHtml(manutTipoLabel(m))}</span>
+                                ${m.cidade ? `<span>${escapeHtml(m.cidade)}</span>` : ''}
+                                ${m.tecnico ? `<span>· ${escapeHtml(m.tecnico)}</span>` : ''}
+                            </div>
+                        </button>`).join(''))}
                 `;
+                panel.querySelectorAll('[data-manut-id]').forEach((b) => {
+                    b.addEventListener('click', () => navigateTo(b.dataset.manutRota, { id: b.dataset.manutId }));
+                });
+                if (window.matchMedia('(max-width: 1099px)').matches && btn.dataset.userClick === '1') {
+                    panel.scrollIntoView({ block: 'start', behavior: 'smooth' });
+                }
+                btn.dataset.userClick = '';
                 // Guarda o dia selecionado pra "Voltar" no detalhe (visita/
                 // proposta/funil) reabrir a Agenda aqui de novo, em vez de
                 // cair sempre na lista/mês atual (ver renderVisitDetailPage,
                 // proposals.js e funil.js).
-                const setAgendaReturn = () => { state.agendaReturnTo = { day, month: viewMonth, year: viewYear, filter: activeFilter }; };
+                const setAgendaReturn = () => { state.agendaReturnTo = { day, month: viewMonth, year: viewYear, filter: filtroAtual() }; };
                 panel.querySelectorAll('[data-visit-id]').forEach((b) => {
                     b.addEventListener('click', () => { setAgendaReturn(); navigateTo('visit-detail', { id: b.dataset.visitId }); });
                 });
@@ -2102,7 +2210,7 @@ export async function renderCalendarPage(options) {
                     btn.addEventListener('click', (e) => {
                         e.stopPropagation();
                         state.funilPrefill = { cliente: btn.dataset.cliente || '', cidade: btn.dataset.cidade || '', foco: btn.dataset.foco || '', atuacao: btn.dataset.atuacao || '', vendedor: btn.dataset.vendedor || '' };
-                        state.funilCreateReturnTo = { page: 'calendar', options: { openDay: day, openMonth: viewMonth, openYear: viewYear, filter: activeFilter } };
+                        state.funilCreateReturnTo = { page: 'calendar', options: { openDay: day, openMonth: viewMonth, openYear: viewYear, filter: filtroAtual() } };
                         navigateTo('funil-new');
                     });
                 });
@@ -2138,13 +2246,19 @@ export async function renderCalendarPage(options) {
             mainContent.querySelector(`[data-day="${openDay}"]`)?.click();
         } else {
             const todayNum = new Date().getDate();
-            if ((visitsByDay[todayNum] || agendamentosByDay[todayNum]) && viewYear === new Date().getFullYear() && viewMonth === new Date().getMonth()) {
+            if (viewYear === new Date().getFullYear() && viewMonth === new Date().getMonth()) {
                 mainContent.querySelector(`[data-day="${todayNum}"]`)?.click();
             }
         }
     };
 
     render();
+    carregarManutencoes().then(() => {
+        if (!manutencoes.length || state.currentPage !== 'calendar') return;
+        const diaAberto = mainContent.querySelector('[data-day].is-selected-day')?.dataset.day;
+        render();
+        if (diaAberto) mainContent.querySelector(`[data-day="${diaAberto}"]`)?.click();
+    });
 }
 
 

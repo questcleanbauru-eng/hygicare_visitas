@@ -823,3 +823,71 @@
     border-color: var(--danger-border);
     box-shadow: none;
 }
+
+/* ── Agenda: marcações por tipo de evento, filtros rápidos, lista do dia ── */
+.cal-kind-row { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.2rem 0 0.6rem; }
+.cal-kind-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 38px;
+    padding: 0 0.8rem;
+    border-radius: 999px;
+    border: 1.5px solid var(--border);
+    background: var(--bg-sunken, #f8fafc);
+    color: var(--text-muted);
+    font: inherit;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+.cal-kind-chip .cal-kind-sw { width: 10px; height: 10px; border-radius: 50%; background: var(--kind); opacity: 0.35; flex-shrink: 0; }
+.cal-kind-chip.is-on { border-color: var(--kind); background: var(--surface); color: var(--text); }
+.cal-kind-chip.is-on .cal-kind-sw { opacity: 1; }
+.cal-kind-chip:not(.is-on) { text-decoration: line-through; }
+
+.cal-dot.cal-dot-kind { width: 8px; height: 8px; }
+.cal-dot.is-vencido,
+.cal-legend-dot.is-vencido { box-shadow: 0 0 0 2px #fecaca; }
+.cal-cell.cal-has-vencido { border-color: #fca5a5; background: #fef2f2; }
+.cal-cell.cal-has-vencido .cal-day-num { color: #b91c1c; font-weight: 700; }
+.cal-cell.cal-has-vencido.is-selected-day .cal-day-num { color: #fff; }
+
+.cal-legend.cal-legend-fixa {
+    padding-top: 0.6rem;
+    border-top: 1px solid var(--border);
+    font-size: 0.76rem;
+}
+
+.cal-day-header { margin-top: 1rem; }
+.cal-day-hint { text-align: center; padding: 1rem; }
+.cal-day-group { margin-bottom: 0.6rem; }
+.cal-day-group-title {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0.4rem 0 0.35rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-muted-strong);
+}
+
+/* Computador: calendário e lista do dia lado a lado. */
+@media (min-width: 1100px) {
+    .cal-layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+        gap: 1rem;
+        align-items: start;
+    }
+    .cal-layout #cal-day-panel .cal-day-header:first-child { margin-top: 0; }
+}
+/* Dia selecionado (fundo azul): contorno branco nas bolinhas pra azul/roxo
+   continuarem visíveis. */
+.cal-cell.is-selected-day .cal-dot { box-shadow: 0 0 0 1.5px #fff; }
+.cal-dots { gap: 2px; }
+/* Lista do dia ao lado do calendário: uma coluna só (a grade de várias
+   colunas da lista de Visitas apertava os cartões). */
+#cal-day-panel .visits-list { display: flex; flex-direction: column; gap: 0.4rem; }
