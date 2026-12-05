@@ -502,6 +502,7 @@ export function fillVisitsContent(container, visits) {
                                         ${visit.sinalizadaVinculo ? '<span class="visit-flag-badge" title="Sinalizada para vincular a Proposta/Funil" aria-label="Sinalizada para vincular">🚩</span>' : ''}
                                     </div>
                                     <div class="item-meta">${[visit.dataVisita, visit.cidade, visit.horario].filter(Boolean).map(escapeHtml).join(' · ') || '-'}</div>
+                                    ${visit.observacao ? `<div class="visit-obs-preview">${escapeHtml(String(visit.observacao).replace(/\s+/g, ' ').trim())}</div>` : ''}
                                     <div class="item-bottom">
                                         <span class="status-tag ${visitTypeCategory(visit.tipoVisita)}">${escapeHtml(visit.tipoVisita || '-')}</span>
                                         ${canVendorTools && visit.vendedorGerente ? `<span class="item-seller">${escapeHtml(visit.vendedorGerente)}</span>` : ''}
@@ -2140,9 +2141,37 @@ export async function renderCalendarPage(options) {
 }
 
 
-// opcoes.prospeccaoInicial: 'Sim' abre a Nova Visita já com Prospecção
-// marcada (botão "Nova prospecção" do Início). Sem ele, segue como sempre:
-// nenhuma opção marcada até o usuário escolher.
+// opcoes.prospeccaoInicial: 'Sim' ou 'Nao' abre a Nova Visita já com essa
+// resposta marcada (botões "Nova prospecção" / "Registrar visita" do
+// Início). Sem ele, segue como sempre: nenhuma opção marcada até o usuário
+// escolher.
+
+// Janela do próprio app pra "sair sem salvar?" do formulário de Visita — o
+// confirm() nativo pode não aparecer em app instalado/navegador embutido
+// (ver state.confirmDiscard em navigateTo). Resolve true = descartar e sair.
+function confirmDiscardVisitForm() {
+    return new Promise((resolve) => {
+        const overlay = document.createElement('div');
+        overlay.className = 'modal-overlay';
+        overlay.innerHTML = `
+            <div class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="discard-visit-title" style="max-width:360px;text-align:left">
+                <h3 id="discard-visit-title" style="margin-top:0">Sair sem salvar?</h3>
+                <p class="helper-text" style="text-align:left">Você preencheu dados nesta visita. Se sair agora, o que não foi salvo será descartado.</p>
+                <div class="form-actions full-width">
+                    <button type="button" class="secondary-button" id="discard-visit-stay">Continuar editando</button>
+                    <button type="button" class="primary-button" id="discard-visit-leave">Descartar e sair</button>
+                </div>
+            </div>`;
+        document.body.appendChild(overlay);
+        const done = (value) => { overlay.remove(); document.removeEventListener('keydown', onKey); resolve(value); };
+        const onKey = (e) => { if (e.key === 'Escape') done(false); };
+        document.addEventListener('keydown', onKey);
+        overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) done(false); });
+        overlay.querySelector('#discard-visit-stay').addEventListener('click', () => done(false));
+        overlay.querySelector('#discard-visit-leave').addEventListener('click', () => done(true));
+        overlay.querySelector('#discard-visit-stay').focus();
+    });
+}
 export async function renderVisitFormPage(visit = null, radarClienteId = null, routeContext = null, opcoes = {}) {
     ensureStyles('visits');
     const mainContent = document.getElementById('main-content');
@@ -2214,6 +2243,11 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
             const raw = JSON.parse(localStorage.getItem(visitDraftKey) || 'null');
             if (raw && raw.savedAt && (Date.now() - raw.savedAt) < VISIT_DRAFT_MAX_AGE_MS && raw.fields) {
                 const f = raw.fields;
+                // Botão do Início que já diz o modo ("Registrar visita" = Não,
+                // "Nova prospecção" = Sim): rascunho do outro modo não é
+                // restaurado por cima (fica guardado; volta pelo outro botão).
+                const modoPedido = opcoes && opcoes.prospeccaoInicial;
+                if (modoPedido && f.prospeccao && f.prospeccao !== modoPedido) return null;
                 if (f.cliente || f.observacao || f.contato || (Array.isArray(f.tiposVisita) && f.tiposVisita.length)) {
                     return raw;
                 }
@@ -2384,8 +2418,8 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
     // Em modo edição, "Voltar"/"Cancelar" retornam pro detalhe no lugar (sem
     // navegar) — igual ao "Editar" fez pra chegar aqui. Em modo criação não
     // existe detalhe pra voltar, então navega normalmente pra lista.
-    const exitVisitEdit = () => {
-        if (state.formDirty && !confirm('Você tem alterações não salvas. Deseja sair mesmo assim?')) return;
+    const exitVisitEdit = async () => {
+        if (state.formDirty && !(await confirmDiscardVisitForm())) return;
         state.formDirty = false;
         state.inPlaceEditActive = false;
         clearDocumentClickListeners();
@@ -2573,8 +2607,36 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
     };
 
     // Track dirty state so navigateTo can warn before abandoning
-    document.getElementById('visit-form').addEventListener('input', () => { state.formDirty = true; });
-    document.getElementById('visit-form').addEventListener('change', () => { state.formDirty = true; });
+    // "Alteração relevante" = algum campo diferente de como o formulário
+    // abriu (data/hora/vendedor já preenchidos sozinhos, rascunho
+    // restaurado, Prospecção pré-marcada). Só escolher Sim/Não na
+    // Prospecção não conta — sem nada digitado, sair não perde nada, então
+    // Voltar/Cancelar/Início saem direto. Com dado novo, aparece a janela
+    // "Sair sem salvar?" (confirmDiscardVisitForm), inclusive pelo menu.
+    const visitFormEl = document.getElementById('visit-form');
+    const snapshotVisitForm = () => [...visitFormEl.elements]
+        .filter((el) => (el.name || el.id) && el.name !== 'prospeccao' && el.type !== 'button' && el.type !== 'submit')
+        .map((el) => (el.type === 'checkbox' || el.type === 'radio') ? `${el.name || el.id}=${el.value}:${el.checked}` : `${el.name || el.id}=${el.value}`)
+        .join('|') + '|tipos=' + (typeof selectedVisitTypes !== 'undefined' ? selectedVisitTypes.join(',') : '');
+    let visitFormInitial = null;
+    const refreshVisitDirty = () => {
+        if (visitFormInitial === null) return;
+        state.formDirty = snapshotVisitForm() !== visitFormInitial;
+    };
+    visitFormEl.addEventListener('input', refreshVisitDirty);
+    visitFormEl.addEventListener('change', refreshVisitDirty);
+    // Tipo da Visita (pílulas) e afins mudam campo escondido sem disparar
+    // input/change — confere de novo logo depois de qualquer clique.
+    visitFormEl.addEventListener('click', () => setTimeout(refreshVisitDirty, 0));
+    // "Descartar e sair" descarta de verdade: em Nova Visita apaga também o
+    // rascunho guardado, senão ele voltaria na próxima abertura.
+    state.confirmDiscard = () => confirmDiscardVisitForm().then((sair) => {
+        if (sair && !isEdit) { try { localStorage.removeItem(visitDraftKey); } catch (e) { /* sem localStorage */ } }
+        return sair;
+    });
+    // Depois de todo o preenchimento inicial síncrono desta função
+    // (rascunho, prefill, Prospecção pré-marcada) — é o "como abriu".
+    setTimeout(() => { if (document.getElementById('visit-form') === visitFormEl) { visitFormInitial = snapshotVisitForm(); state.formDirty = false; } }, 0);
 
     initObservacaoField();
 
@@ -2734,8 +2796,8 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
         // "Nova prospecção" (Início): marca Sim e já revela os campos de
         // prospecção (cidade, área, potencial). Se um rascunho foi
         // restaurado acima com Sim/Não já escolhido, o rascunho manda.
-        if (opcoes && opcoes.prospeccaoInicial === 'Sim' && !document.querySelector('input[name="prospeccao"]:checked')) {
-            const simRadio = document.querySelector('input[name="prospeccao"][value="Sim"]');
+        if (opcoes && (opcoes.prospeccaoInicial === 'Sim' || opcoes.prospeccaoInicial === 'Nao') && !document.querySelector('input[name="prospeccao"]:checked')) {
+            const simRadio = document.querySelector(`input[name="prospeccao"][value="${opcoes.prospeccaoInicial}"]`);
             if (simRadio) {
                 simRadio.checked = true;
                 document.getElementById('visit-form').classList.remove('prospeccao-pendente');

@@ -666,9 +666,9 @@ export function fillDashboard(mainContent, data, user) {
         ]
     }));
     // Mesmo formulário do "+ Nova Visita" da tela Visitas: "Registrar
-    // visita" abre como sempre (Prospecção sem resposta); "Nova prospecção"
-    // abre com Prospecção = Sim já marcada.
-    document.getElementById('seudia-registrar-visita')?.addEventListener('click', () => navigateTo('visit-new'));
+    // visita" abre com Prospecção = Não (cliente da carteira, formulário
+    // normal já visível); "Nova prospecção" abre com Prospecção = Sim.
+    document.getElementById('seudia-registrar-visita')?.addEventListener('click', () => navigateTo('visit-new', { prospeccaoInicial: 'Nao' }));
     document.getElementById('seudia-nova-prospeccao')?.addEventListener('click', () => navigateTo('visit-new', { prospeccaoInicial: 'Sim' }));
     document.getElementById('seudia-vencidas')?.addEventListener('click', () => navigateTo('calendar', { filter: 'retornos', abrirAtrasados: true }));
     document.getElementById('seudia-retornos')?.addEventListener('click', () => openInicioSheet({

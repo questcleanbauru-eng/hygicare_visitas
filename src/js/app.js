@@ -281,10 +281,19 @@ export async function navigateTo(page, options = {}, _fromPop = false) {
     // detalhe. Sem isso, sair pelo menu inferior durante a edição não
     // avisa sobre alterações não salvas.
     if (state.formDirty && (_FORM_PAGES.has(state.currentPage) || state.inPlaceEditActive) && !_fromPop && page !== state.currentPage) {
-        if (!confirm('Você tem alterações não salvas. Deseja sair mesmo assim?')) {
+        // Tela que oferece a própria janela de confirmação (state.
+        // confirmDiscard, hoje só o formulário de Visita) usa ela — o
+        // confirm() nativo pode ser ignorado em silêncio em app instalado/
+        // navegador embutido, e aí a pessoa ficava presa no formulário sem
+        // aviso nenhum. As outras telas seguem com o confirm() de sempre.
+        const ok = typeof state.confirmDiscard === 'function'
+            ? await state.confirmDiscard()
+            : confirm('Você tem alterações não salvas. Deseja sair mesmo assim?');
+        if (!ok) {
             return;
         }
     }
+    state.confirmDiscard = null;
     const _prevPage = state.currentPage;
     // Quem rola de verdade é #main-content (um <main> interno com
     // overflow próprio), não window/body — window.scrollY fica sempre 0
