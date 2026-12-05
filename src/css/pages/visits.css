@@ -679,3 +679,94 @@
 .ag-select-row.is-selected { outline: 2px solid var(--primary); background: var(--primary-light); }
 .ag-select-checkbox { width: auto; min-height: 0; margin-top: 0.2rem; accent-color: var(--primary); flex-shrink: 0; }
 .ag-select-body { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; flex: 1; }
+
+/* ── Lista de Visitas: filtros enxutos, contador, "Carregar mais" ──────
+   Mesmo card/inputs de sempre; só a arrumação mudou: 4 filtros principais
+   + "Mais filtros" recolhido, etiquetas dos filtros ativos (visíveis mesmo
+   com o painel fechado) e a linha "Mostrando X de Y" com o Exportar. */
+.vf2-body[hidden],
+.vf2-more[hidden],
+.vf2-chips[hidden] { display: none; }
+.visits-filter-card.vf2 .visits-filter-header { margin-bottom: 0; }
+.vf2-body { margin-top: 0.65rem; }
+.visits-filter-grid.vf2-main { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem 0.6rem; }
+@media (min-width: 900px) {
+    .visits-filter-grid.vf2-main,
+    .visits-filter-grid.vf2-more { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.vf2-more-btn { display: inline-flex; align-items: center; min-height: 40px; margin-top: 0.35rem; font-size: 0.8rem; }
+.visits-filter-grid.vf2-more {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem 0.6rem;
+    margin-top: 0.35rem;
+    padding-top: 0.7rem;
+    border-top: 1px dashed var(--line);
+}
+.vf2-more-sub {
+    grid-column: 1 / -1;
+    margin: 0.2rem 0 -0.2rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--text-muted-strong);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+.vf2-old-link { grid-column: 1 / -1; justify-self: start; font-size: 0.78rem; min-height: 36px; }
+.vf2-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-top: 0.6rem; }
+.vf2-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    max-width: 100%;
+    min-height: 34px;
+    padding: 0 0.3rem 0 0.7rem;
+    border-radius: 999px;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    color: #1d4ed8;
+    font-size: 0.76rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+.vf2-chip button {
+    flex-shrink: 0;
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: inherit;
+    font-size: 0.85rem;
+    cursor: pointer;
+}
+.vf2-chip button:hover { background: #dbeafe; }
+.vf2-chips .text-link { min-height: 34px; font-size: 0.78rem; }
+
+.vl-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin: 0 0 0.6rem;
+    font-size: 0.8rem;
+    color: var(--text-muted-strong);
+}
+.vl-toolbar strong { color: var(--ink); }
+.vl-export { display: inline-flex; align-items: center; gap: 0.3rem; min-height: 40px; white-space: nowrap; }
+
+.vl-more-wrap { display: flex; flex-direction: column; align-items: center; gap: 0.35rem; margin: 0.4rem 0 1.4rem; }
+.vl-more-wrap .secondary-button { width: auto; min-width: 240px; min-height: 44px; }
+.vl-more-wrap span { font-size: 0.75rem; color: var(--text-muted); }
+
+/* Cartão: só 3 ações à vista (Funil, Retorno, "⋯") — menos espaço à
+   direita do que os 5 ícones de antes; sem a setinha "›" (o "⋯" ficava
+   em cima dela). */
+.visit-card-wrap .visit-card.item-row { padding-right: 7.4rem; }
+.visit-card-wrap .visit-card::after { display: none; }
+.visit-card-actions .visit-agenda-toggle,
+.visit-card-actions .visit-funil-btn { width: 38px; height: 38px; }
+.visit-more-btn { font-size: 1.15rem; font-weight: 700; letter-spacing: 0.02em; }
+.visit-card-wrap:has(.visit-agenda-menu.is-open) { z-index: 20; }
+.visit-card-actions .visit-agenda-menu button { min-height: 40px; font-size: 0.8rem; }
+.visit-agenda-menu .visit-sinalizar-btn { opacity: 1; border-radius: 0; justify-content: flex-start; color: var(--text); padding: 0.45rem 0.7rem; }
+.visit-flag-badge { font-size: 0.8rem; flex-shrink: 0; }

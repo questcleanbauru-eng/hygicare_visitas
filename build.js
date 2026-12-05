@@ -45,7 +45,7 @@ function toDistUrl(absOutPath) {
     return './' + path.relative(DIST, absOutPath).split(path.sep).join('/');
 }
 
-// Version shown in Admin → Saúde so it's obvious a deploy actually landed.
+// Version shown in the header (and Admin → Saúde) so it's obvious a deploy actually landed.
 // The build number comes from version.json (bumped via `npm run version:bump`
 // before a commit meant to be deployed) — deliberate, not auto-derived from
 // git history, since Vercel's shallow clone makes commit counts unreliable.
@@ -142,8 +142,12 @@ function writeIndexHtml(urls, cssManifest, buildInfo) {
             `<link rel="stylesheet" href="${urls['css/funil']}">`
         ].join('\n    '))
         .replace('<link rel="manifest" href="manifest.json">', '<link rel="manifest" href="./manifest.webmanifest">')
-        // Versão (v###) saiu do cabeçalho comum — agora aparece só em
-        // Admin → Saúde (lida de window.__APP_VERSION__, injetado abaixo).
+        // Versão (v###) no cabeçalho — ajuda a conferir rápido se o deploy
+        // novo chegou (também aparece em Admin → Saúde).
+        .replace('<span class="header-brand-name">App de Visitas</span>', [
+            '<span class="header-brand-name">App de Visitas</span>',
+            `<span class="header-version-tag" title="Build ${buildInfo.label} · commit ${buildInfo.short}">v${buildInfo.build}</span>`
+        ].join('\n                    '))
         .replace('<script src="script.js?v=45" defer></script>', [
             `<link rel="modulepreload" href="${urls.app}">`,
             `<script>window.__ASSET_MANIFEST__ = ${JSON.stringify(cssManifest)}; window.__APP_VERSION__ = ${JSON.stringify(buildInfo)};</script>`,

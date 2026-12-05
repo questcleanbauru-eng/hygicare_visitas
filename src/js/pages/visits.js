@@ -155,6 +155,10 @@ let _visitsRenderFiltered = null;
 // abrir OUTRA visita sem ter vindo da Agenda não pode herdar esse valor.
 let _visitDetailAgendaReturn = null;
 
+// Quantos cartões a lista de Visitas desenha por vez (ver "Carregar mais"
+// em fillVisitsContent).
+const VISITS_PAGE_SIZE = 50;
+
 export function fillVisitsContent(container, visits) {
     let normalizedVisits = (visits || [])
         .map((visit) => normalizeVisit(visit))
@@ -248,64 +252,79 @@ export function fillVisitsContent(container, visits) {
     // busca (não só dentro do resultado vazio) pra já oferecer isso de
     // cara, antes mesmo de buscar algo que não acha nada.
     const _scopeIsLimited = state.visitsScope && state.visitsScope !== 'all';
+    // Filtros: 4 principais (Período, Vendedor, Tipo, Cidade) + "Mais
+    // filtros" recolhido com o resto (tempo e cliente/visita) — nenhum
+    // filtro saiu, só a arrumação. O painel inteiro continua com o botão
+    // Mostrar/Ocultar (fechado no celular por padrão, como sempre foi); os
+    // filtros ativos aparecem como etiquetas mesmo com o painel fechado.
     container.innerHTML = `
         <div class="search-bar-wrapper">
             <div class="search-bar-input-group">
                 <span class="search-bar-icon">🔍</span>
-                <input type="text" id="visit-filter-search" placeholder="Buscar cliente, contato ou cidade..." class="form-input">
+                <input type="text" id="visit-filter-search" placeholder="Buscar cliente, contato ou cidade..." class="form-input" aria-label="Buscar visitas por cliente, contato ou cidade">
             </div>
-            ${_scopeIsLimited ? `<button type="button" class="text-link search-bar-old-btn" id="search-load-all-history">Buscar visitas com mais de ${state.loadDias || 90} dias atrás</button>` : ''}
         </div>
-        <div class="card visits-filter-card">
-            <div class="visits-filter-header">
-                <div><strong>Filtros</strong></div>
+        <div class="card visits-filter-card vf2">
+            <div class="visits-filter-header vf2-head">
+                <div><strong id="visit-filters-title">Filtros</strong></div>
                 <div class="visits-filter-header-actions">
-                    ${canVendorTools ? `<button type="button" class="text-link" id="visits-csv-btn" title="Baixar Excel/CSV das visitas filtradas">📥 Excel</button>` : ''}
-                    <button type="button" class="text-link" id="visit-filters-clear">Limpar</button>
                     <button type="button" class="mini-button visits-filter-toggle" id="visit-filters-toggle" aria-expanded="true" aria-controls="visit-filters-panel">Ocultar</button>
                 </div>
             </div>
-            <div class="visits-filter-grid" id="visit-filters-panel">
-                <div class="form-group">
-                    <label for="visit-filter-period">${filterLabelHtml('Período')}</label>
-                    <select id="visit-filter-period">
-                        <option value="">Todos</option>
-                        <option value="mes-atual">Mês atual</option>
-                        <option value="ultimos-3m">Últimos 3 meses</option>
-                    </select>
+            <div class="vf2-body" id="visit-filters-panel">
+                <div class="visits-filter-grid vf2-main">
+                    <div class="form-group">
+                        <label for="visit-filter-period">${filterLabelHtml('Período')}</label>
+                        <select id="visit-filter-period">
+                            <option value="">Todos</option>
+                            <option value="mes-atual">Mês atual</option>
+                            <option value="ultimos-3m">Últimos 3 meses</option>
+                        </select>
+                    </div>
+                    ${canVendorTools && availableVendors.length > 0 ? multiCheckFilterFieldHtml('Vendedor', 'visit-filter-vendor') : ''}
+                    ${multiCheckFilterFieldHtml('Tipo da Visita', 'visit-filter-type')}
+                    ${multiCheckFilterFieldHtml('Cidade', 'visit-filter-city', 'Todas')}
                 </div>
-                ${multiCheckFilterFieldHtml('Tipo da Visita', 'visit-filter-type')}
-                ${multiCheckFilterFieldHtml('Cidade', 'visit-filter-city', 'Todas')}
-                <div class="form-group">
-                    <label for="visit-filter-prospeccao">${filterLabelHtml('Prospecção')}</label>
-                    <select id="visit-filter-prospeccao">
-                        <option value="">Todas</option>
-                        <option value="Sim">Sim</option>
-                        <option value="Nao">Não</option>
-                    </select>
+                <button type="button" class="text-link vf2-more-btn" id="visit-filters-more" aria-expanded="false" aria-controls="visit-filters-more-panel">+ Mais filtros (prospecção, área, datas...)</button>
+                <div class="visits-filter-grid vf2-more" id="visit-filters-more-panel" hidden>
+                    <p class="vf2-more-sub">Tempo</p>
+                    ${scopeYearFilterFieldsHtml({ scopeSelectId: 'visit-scope-select', yearSelectId: 'visit-year-select', loadDias: state.loadDias, scopeAll: state.visitsScope === 'all' })}
+                    <div class="form-group">
+                        <label for="visit-filter-date-from">${filterLabelHtml('Data inicial')}</label>
+                        <input type="date" id="visit-filter-date-from">
+                    </div>
+                    <div class="form-group">
+                        <label for="visit-filter-date-to">${filterLabelHtml('Data final')}</label>
+                        <input type="date" id="visit-filter-date-to">
+                    </div>
+                    ${_scopeIsLimited ? `<button type="button" class="text-link vf2-old-link" id="search-load-all-history">Buscar visitas com mais de ${state.loadDias || 90} dias atrás</button>` : ''}
+                    <p class="vf2-more-sub">Cliente e visita</p>
+                    <div class="form-group">
+                        <label for="visit-filter-prospeccao">${filterLabelHtml('Prospecção')}</label>
+                        <select id="visit-filter-prospeccao">
+                            <option value="">Todas</option>
+                            <option value="Sim">Sim</option>
+                            <option value="Nao">Não</option>
+                        </select>
+                    </div>
+                    ${multiCheckFilterFieldHtml('Área de Atuação', 'visit-filter-area', 'Todas')}
+                    ${multiCheckFilterFieldHtml('Potencial do Cliente', 'visit-filter-potencial', 'Todos')}
+                    ${multiCheckFilterFieldHtml('Veículo', 'visit-filter-veiculo', 'Todos')}
+                    <div class="form-group">
+                        <label for="visit-filter-despesas">${filterLabelHtml('Teve Despesas')}</label>
+                        <select id="visit-filter-despesas">
+                            <option value="">Todas</option>
+                            <option value="Sim">Sim</option>
+                            <option value="Nao">Não</option>
+                        </select>
+                    </div>
                 </div>
-                ${multiCheckFilterFieldHtml('Área de Atuação', 'visit-filter-area', 'Todas')}
-                ${multiCheckFilterFieldHtml('Potencial do Cliente', 'visit-filter-potencial', 'Todos')}
-                ${multiCheckFilterFieldHtml('Veículo', 'visit-filter-veiculo', 'Todos')}
-                <div class="form-group">
-                    <label for="visit-filter-despesas">${filterLabelHtml('Teve Despesas')}</label>
-                    <select id="visit-filter-despesas">
-                        <option value="">Todas</option>
-                        <option value="Sim">Sim</option>
-                        <option value="Nao">Não</option>
-                    </select>
-                </div>
-                ${canVendorTools && availableVendors.length > 0 ? multiCheckFilterFieldHtml('Vendedor', 'visit-filter-vendor') : ''}
-                <div class="form-group">
-                    <label for="visit-filter-date-from">${filterLabelHtml('Data inicial')}</label>
-                    <input type="date" id="visit-filter-date-from">
-                </div>
-                <div class="form-group">
-                    <label for="visit-filter-date-to">${filterLabelHtml('Data final')}</label>
-                    <input type="date" id="visit-filter-date-to">
-                </div>
-                ${scopeYearFilterFieldsHtml({ scopeSelectId: 'visit-scope-select', yearSelectId: 'visit-year-select', loadDias: state.loadDias, scopeAll: state.visitsScope === 'all' })}
             </div>
+            <div class="vf2-chips" id="visit-filter-chips" hidden></div>
+        </div>
+        <div class="vl-toolbar" id="visits-toolbar">
+            <span id="visits-count-label" aria-live="polite"></span>
+            ${canVendorTools ? `<button type="button" class="text-link vl-export" id="visits-csv-btn" title="Baixar Excel das visitas filtradas (todas, não só as que estão na tela)">📥 Exportar</button>` : ''}
         </div>
         <div id="visits-list-container"></div>
     `;
@@ -314,20 +333,35 @@ export function fillVisitsContent(container, visits) {
     const filtersPanel = document.getElementById('visit-filters-panel');
     const isMobileViewport = window.matchMedia('(max-width: 640px)').matches;
 
+    // Aberto/fechado lembrado enquanto a pessoa está no app (state) — um
+    // refresh em 2º plano reconstrói esta tela e não pode fechar de novo o
+    // painel que ela acabou de abrir. Sem escolha ainda: fechado no celular.
     const setFiltersCollapsed = (collapsed) => {
         if (!filtersPanel || !filtersToggleButton) {
             return;
         }
-
-        filtersPanel.classList.toggle('collapsed', collapsed);
+        filtersPanel.hidden = collapsed;
         filtersToggleButton.setAttribute('aria-expanded', String(!collapsed));
         filtersToggleButton.textContent = collapsed ? 'Mostrar' : 'Ocultar';
     };
-
-    setFiltersCollapsed(isMobileViewport);
-
+    setFiltersCollapsed(typeof state.visitFiltersOpen === 'boolean' ? !state.visitFiltersOpen : isMobileViewport);
     filtersToggleButton?.addEventListener('click', () => {
-        setFiltersCollapsed(!filtersPanel.classList.contains('collapsed'));
+        const collapsed = !filtersPanel.hidden;
+        state.visitFiltersOpen = !collapsed;
+        setFiltersCollapsed(collapsed);
+    });
+
+    const moreButton = document.getElementById('visit-filters-more');
+    const morePanel = document.getElementById('visit-filters-more-panel');
+    const setMoreOpen = (open) => {
+        if (!moreButton || !morePanel) return;
+        morePanel.hidden = !open;
+        moreButton.setAttribute('aria-expanded', String(open));
+        moreButton.textContent = open ? '− Menos filtros' : '+ Mais filtros (prospecção, área, datas...)';
+    };
+    moreButton?.addEventListener('click', () => {
+        state.visitMoreFiltersOpen = morePanel.hidden;
+        setMoreOpen(morePanel.hidden);
     });
 
     wireMultiCheckFilter({ triggerId: 'visit-filter-type-trigger', inputId: 'visit-filter-type', menuId: 'visit-filter-type-menu', options: availableTypes });
@@ -405,19 +439,56 @@ export function fillVisitsContent(container, visits) {
             return;
         }
 
+        renderVisitFilterChips({ searchValue, periodValue, dateFromValue, dateToValue });
+
+        // Carregamento parcial: a lista desenha no máximo VISITS_PAGE_SIZE
+        // cartões por vez ("Carregar mais" soma mais um bloco). Os dados em
+        // si continuam todos em memória (getVisits já traz o recorte inteiro
+        // — busca/filtro seguem no aparelho, como antes); o que muda é só
+        // quantos cartões/botões vão pro DOM. Qualquer mudança de busca/
+        // filtro (assinatura diferente) volta pro primeiro bloco; refresh em
+        // 2º plano ou voltar do detalhe (mesma assinatura) mantém o que já
+        // estava aberto.
+        const filterSig = JSON.stringify([searchValue, typeValue, cityValue, prospectionValue, areaValue, potencialValue,
+            veiculoValue, despesasValue, periodValue, vendorValue, dateFromValue, dateToValue, state.visitsYearFilter || null]);
+        if (state.visitsFilterSig !== filterSig || !state.visitsShownCount) {
+            state.visitsFilterSig = filterSig;
+            state.visitsShownCount = VISITS_PAGE_SIZE;
+        }
+        const shownCount = Math.min(state.visitsShownCount, filteredVisits.length);
+        const shownVisits = filteredVisits.slice(0, shownCount);
+        const countLabel = document.getElementById('visits-count-label');
+        if (countLabel) {
+            countLabel.innerHTML = filteredVisits.length
+                ? `Mostrando <strong>${shownCount}</strong> de <strong>${filteredVisits.length}</strong> visita${filteredVisits.length === 1 ? '' : 's'}`
+                : '';
+        }
+
         if (filteredVisits.length === 0) {
-            // Botão de buscar no histórico completo mora ao lado do campo de
-            // busca agora (ver search-bar-wrapper acima) — aqui só avisa.
-            visitsListContainer.innerHTML = `<div class="empty-state"><span class="empty-state-icon">🔍</span><p>Nenhuma visita para os filtros selecionados.</p></div>`;
+            const temFiltro = Boolean(searchValue) || visitFiltersAtivos().length > 0;
+            const semDados = normalizedVisits.length === 0;
+            visitsListContainer.classList.remove('qe-layout');
+            visitsListContainer.innerHTML = `<div class="empty-state"><span class="empty-state-icon">🔍</span>
+                <p>${semDados ? 'Nenhuma visita neste período.' : searchValue ? `Nenhuma visita encontrada para "${escapeHtml(searchValue)}".` : 'Nenhuma visita para os filtros selecionados.'}</p>
+                ${temFiltro ? '<button type="button" class="secondary-button" id="visits-empty-clear" style="width:auto">Limpar busca e filtros</button>' : ''}
+                ${state.visitsScope && state.visitsScope !== 'all' ? `<button type="button" class="text-link" id="visits-empty-history" style="margin-top:0.4rem">Buscar também nas visitas com mais de ${state.loadDias || 90} dias</button>` : ''}
+            </div>`;
+            document.getElementById('visits-empty-clear')?.addEventListener('click', () => {
+                const searchEl = document.getElementById('visit-filter-search');
+                if (searchEl) { searchEl.value = ''; state.visitFilters['visit-filter-search'] = ''; }
+                clearAllVisitFilters();
+            });
+            document.getElementById('visits-empty-history')?.addEventListener('click', () => document.getElementById('search-load-all-history')?.click());
             return;
         }
 
-        const visitsByMonth = groupVisitsByMonth(filteredVisits);
+        const totalsByMonth = groupVisitsByMonth(filteredVisits);
+        const visitsByMonth = groupVisitsByMonth(shownVisits);
         const groupsHtml = Object.keys(visitsByMonth).sort((firstKey, secondKey) => secondKey.localeCompare(firstKey)).map((monthKey) => `
             <section class="visit-month-group">
                 <div class="visit-month-header">
                     <h3>${escapeHtml(formatMonthKey(monthKey))}</h3>
-                    <span>${escapeHtml(String(visitsByMonth[monthKey].length))} visita(s)</span>
+                    <span>${escapeHtml(String((totalsByMonth[monthKey] || visitsByMonth[monthKey]).length))} visita(s)</span>
                 </div>
                 <div class="visits-list">
                     ${visitsByMonth[monthKey].map((visit) => `
@@ -428,6 +499,7 @@ export function fillVisitsContent(container, visits) {
                                     <div class="item-top">
                                         <span class="item-name">${escapeHtml(visit.cliente || 'Cliente não informado')}</span>
                                         ${visit._pending ? '<span class="pending-badge" title="Aguardando conexão para enviar">⏳ Pendente</span>' : ''}
+                                        ${visit.sinalizadaVinculo ? '<span class="visit-flag-badge" title="Sinalizada para vincular a Proposta/Funil" aria-label="Sinalizada para vincular">🚩</span>' : ''}
                                     </div>
                                     <div class="item-meta">${[visit.dataVisita, visit.cidade, visit.horario].filter(Boolean).map(escapeHtml).join(' · ') || '-'}</div>
                                     <div class="item-bottom">
@@ -446,18 +518,16 @@ export function fillVisitsContent(container, visits) {
                                     const _st = escapeHtml(String(_fi.status || _fi.Status || ''));
                                     return `<button class="visit-funil-btn is-in-funil${_alerta ? ' is-alert' : ''}" type="button" data-funil-id="${escapeHtml(String(_fi.id || _fi.Id || ''))}" title="No Funil${_st ? ' (' + _st + ')' : ''} — abrir" aria-label="Cliente já está no Funil de Vendas">${_alerta ? '⚠️' : '✅'}</button>`;
                                 })() : ''}
-                                ${state.canCreateProposalFunil ? `<button class="visit-sinalizar-btn${visit.sinalizadaVinculo ? ' is-flagged' : ''}" type="button" data-sinalizar-id="${escapeHtml(visit.id)}" title="${visit.sinalizadaVinculo ? 'Sinalizada — some da lista de pendências do Início quando você desmarcar' : 'Sinalizar: preciso incluir essa visita em Proposta/Funil depois'}" aria-label="Sinalizar para vincular depois">🚩</button>` : ''}
-                                ${obsButtonHtml(visit)}
+                                <button class="visit-agenda-toggle" type="button" data-agenda-retorno="${escapeHtml(visit.id)}" title="Agendar retorno" aria-label="Agendar retorno para ${escapeHtml(visit.cliente || 'este cliente')}">${fieldIconSvg('calendar')}</button>
                                 <div class="visit-agenda-menu-wrap">
-                                    <button class="visit-agenda-toggle" type="button" data-agenda-toggle="${escapeHtml(visit.id)}" title="Agendar retorno ou criar lembrete" aria-label="Agendar retorno ou criar lembrete">${fieldIconSvg('calendar')}</button>
-                                    <div class="visit-agenda-menu">
-                                        <button type="button" data-agenda-retorno="${escapeHtml(visit.id)}">📅 Agendar retorno</button>
-                                        ${String(state.currentUser?.profile || '').toLowerCase() === 'admin' ? `<button type="button" data-agenda-lembrete="${escapeHtml(visit.id)}">⏰ Criar lembrete</button>` : ''}
+                                    <button class="visit-agenda-toggle visit-more-btn" type="button" data-agenda-toggle="${escapeHtml(visit.id)}" title="Mais ações" aria-label="Mais ações da visita" aria-haspopup="true">⋯</button>
+                                    <div class="visit-agenda-menu" role="menu">
+                                        ${state.canCreateProposalFunil ? `<button type="button" role="menuitem" class="visit-sinalizar-btn${visit.sinalizadaVinculo ? ' is-flagged' : ''}" data-sinalizar-id="${escapeHtml(visit.id)}">${visit.sinalizadaVinculo ? '🚩 Remover sinalização' : '🚩 Sinalizar p/ vincular'}</button>` : ''}
+                                        ${visit.observacao ? `<button type="button" role="menuitem" data-obs-id="${escapeHtml(visit.id)}">🗒️ Ver observação</button>` : ''}
+                                        <button type="button" role="menuitem" data-share-id="${escapeHtml(visit.id)}">🔗 Compartilhar</button>
+                                        ${String(state.currentUser?.profile || '').toLowerCase() === 'admin' ? `<button type="button" role="menuitem" data-agenda-lembrete="${escapeHtml(visit.id)}">⏰ Criar lembrete</button>` : ''}
                                     </div>
                                 </div>
-                                <button class="visit-share-btn" type="button" data-share-id="${escapeHtml(visit.id)}" title="Compartilhar" aria-label="Compartilhar visita">
-                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
-                                </button>
                             </div>
                         </div>
                     `).join('')}
@@ -465,18 +535,41 @@ export function fillVisitsContent(container, visits) {
             </section>
         `).join('');
 
+        const restantes = filteredVisits.length - shownCount;
+        const loadMoreHtml = restantes > 0 ? `
+            <div class="vl-more-wrap">
+                <button type="button" class="secondary-button" id="visits-load-more">Carregar mais visitas</button>
+                <span>Próximas ${Math.min(VISITS_PAGE_SIZE, restantes)} de ${restantes} restante${restantes === 1 ? '' : 's'}</span>
+            </div>` : '';
+
         if (qeActive()) {
             visitsListContainer.classList.add('qe-layout');
             visitsListContainer.innerHTML = `
-                <div class="qe-list">${groupsHtml}</div>
+                <div class="qe-list">${groupsHtml}${loadMoreHtml}</div>
                 <div class="qe-panel" id="qe-panel">
                     <p class="helper-text" style="padding:1.25rem;text-align:left">Clique numa visita da lista para anotar aqui — o painel fica fixo, é só ir clicando de uma pra outra.</p>
                 </div>`;
         } else {
             qeSelectedId = null;
             visitsListContainer.classList.remove('qe-layout');
-            visitsListContainer.innerHTML = groupsHtml;
+            visitsListContainer.innerHTML = groupsHtml + loadMoreHtml;
         }
+
+        document.getElementById('visits-load-more')?.addEventListener('click', () => {
+            const firstNewIndex = shownCount;
+            state.visitsShownCount = shownCount + VISITS_PAGE_SIZE;
+            renderFilteredVisits().then(() => {
+                // Foco no primeiro cartão novo (teclado/leitor de tela) sem
+                // pular a rolagem — a lista só cresceu pra baixo.
+                const cards = document.querySelectorAll('#visits-list-container .visit-card');
+                cards[firstNewIndex]?.focus({ preventScroll: true });
+            });
+        });
+        // Menu "⋯": qualquer item escolhido fecha o menu (os itens param a
+        // propagação do clique, então a escuta é na fase de captura).
+        visitsListContainer.querySelectorAll('.visit-agenda-menu').forEach((menu) => {
+            menu.addEventListener('click', () => menu.classList.remove('is-open'), true);
+        });
 
         visitsListContainer.querySelectorAll('[data-visit-id]').forEach((button) => {
             button.addEventListener('click', () => {
@@ -526,7 +619,15 @@ export function fillVisitsContent(container, visits) {
                 const nv = normalizedVisits.find((v) => String(v.id) === String(id));
                 if (nv) nv.sinalizadaVinculo = sinalizadaVinculo;
                 btn.classList.toggle('is-flagged', !!sinalizadaVinculo);
-                btn.title = sinalizadaVinculo ? 'Sinalizada — some da lista de pendências do Início quando você desmarcar' : 'Sinalizar: preciso incluir essa visita em Proposta/Funil depois';
+                btn.textContent = sinalizadaVinculo ? '🚩 Remover sinalização' : '🚩 Sinalizar p/ vincular';
+                // Selo 🚩 no cartão (no lugar do antigo botão sempre visível).
+                const cardTop = btn.closest('.visit-card-wrap')?.querySelector('.item-top');
+                const badge = cardTop?.querySelector('.visit-flag-badge');
+                if (sinalizadaVinculo && cardTop && !badge) {
+                    cardTop.insertAdjacentHTML('beforeend', '<span class="visit-flag-badge" title="Sinalizada para vincular a Proposta/Funil" aria-label="Sinalizada para vincular">🚩</span>');
+                } else if (!sinalizadaVinculo && badge) {
+                    badge.remove();
+                }
                 showToast(sinalizadaVinculo ? 'Visita sinalizada — vai aparecer na lista de pendências do Início.' : 'Sinalização removida.');
             });
         });
@@ -853,9 +954,13 @@ export function fillVisitsContent(container, visits) {
     };
     syncVisitMultiCheckLabels();
 
-    document.getElementById('visit-filters-clear')?.addEventListener('click', () => {
-        _visitFilterIds.forEach((id) => { const el = document.getElementById(id); if (el) { el.value = ''; } });
-        state.visitFilters = {};
+    // "Limpar todos" (etiquetas de filtro ativo) e "Limpar busca e filtros"
+    // (lista vazia). A busca só é limpa pelo botão da lista vazia — a
+    // etiqueta não mostra busca, ela já está à vista no campo.
+    function clearAllVisitFilters() {
+        _visitFilterIds.filter((id) => id !== 'visit-filter-search').forEach((id) => { const el = document.getElementById(id); if (el) { el.value = ''; } });
+        const searchKeep = state.visitFilters && state.visitFilters['visit-filter-search'];
+        state.visitFilters = searchKeep ? { 'visit-filter-search': searchKeep } : {};
         state.sharedVendorFilter = '';
         syncVisitMultiCheckLabels();
         state.visitsYearFilter = null;
@@ -863,7 +968,64 @@ export function fillVisitsContent(container, visits) {
         if (scopeSelect && scopeSelect.value !== '90') { scopeSelect.value = '90'; applyVisitsScopeChange('90'); }
         renderFilteredVisits();
         updateYearSelect();
-    });
+    }
+
+    // Filtros ativos (tudo menos a busca) — alimenta as etiquetas, o
+    // "Filtros (N ativos)" do título e o "Mais filtros" já aberto quando
+    // algum filtro de lá estiver ligado.
+    const VISIT_FILTER_LABELS = {
+        'visit-filter-period': 'Período', 'visit-filter-vendor': 'Vendedor', 'visit-filter-type': 'Tipo',
+        'visit-filter-city': 'Cidade', 'visit-filter-prospeccao': 'Prospecção', 'visit-filter-area': 'Área',
+        'visit-filter-potencial': 'Potencial', 'visit-filter-veiculo': 'Veículo', 'visit-filter-despesas': 'Despesas',
+        'visit-filter-date-from': 'De', 'visit-filter-date-to': 'Até'
+    };
+    const MORE_FILTER_IDS = ['visit-filter-prospeccao', 'visit-filter-area', 'visit-filter-potencial', 'visit-filter-veiculo',
+        'visit-filter-despesas', 'visit-filter-date-from', 'visit-filter-date-to'];
+    function visitFiltersAtivos() {
+        const ativos = [];
+        Object.keys(VISIT_FILTER_LABELS).forEach((id) => {
+            const el = document.getElementById(id);
+            if (!el || !el.value) return;
+            let texto = el.value;
+            if (el.tagName === 'SELECT') texto = el.options[el.selectedIndex]?.text || el.value;
+            else if (el.type === 'date') texto = el.value.split('-').reverse().join('/');
+            else texto = el.value.split(',').filter(Boolean).join(', ');
+            ativos.push({ id, label: VISIT_FILTER_LABELS[id], texto });
+        });
+        if (state.visitsYearFilter) ativos.push({ id: 'year', label: 'Ano', texto: String(state.visitsYearFilter) });
+        return ativos;
+    }
+    function renderVisitFilterChips() {
+        const box = document.getElementById('visit-filter-chips');
+        const title = document.getElementById('visit-filters-title');
+        if (!box) return;
+        const ativos = visitFiltersAtivos();
+        if (title) title.textContent = ativos.length ? `Filtros (${ativos.length} ativo${ativos.length === 1 ? '' : 's'})` : 'Filtros';
+        box.hidden = !ativos.length;
+        box.innerHTML = ativos.map((f) => `
+            <span class="vf2-chip">${escapeHtml(f.label)}: ${escapeHtml(f.texto)}
+                <button type="button" data-chip-remove="${escapeHtml(f.id)}" aria-label="Remover filtro ${escapeHtml(f.label)}">✕</button>
+            </span>`).join('') + (ativos.length ? '<button type="button" class="text-link" id="visit-filters-clear">Limpar todos</button>' : '');
+        box.querySelectorAll('[data-chip-remove]').forEach((btn) => btn.addEventListener('click', () => {
+            const id = btn.dataset.chipRemove;
+            if (id === 'year') {
+                state.visitsYearFilter = null;
+                updateYearSelect();
+            } else {
+                const el = document.getElementById(id);
+                if (el) el.value = '';
+                state.visitFilters[id] = '';
+                if (id === 'visit-filter-vendor') state.sharedVendorFilter = '';
+                syncVisitMultiCheckLabels();
+            }
+            renderFilteredVisits();
+        }));
+        document.getElementById('visit-filters-clear')?.addEventListener('click', clearAllVisitFilters);
+    }
+
+    setMoreOpen(typeof state.visitMoreFiltersOpen === 'boolean'
+        ? state.visitMoreFiltersOpen
+        : MORE_FILTER_IDS.some((id) => document.getElementById(id)?.value));
 
     // Exposto pro toggle "Edição rápida" que fica no cabeçalho da página
     // (renderVisitsPage) — de lá não dá pra chamar esta closure direto.
