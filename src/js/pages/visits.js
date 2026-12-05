@@ -2009,25 +2009,35 @@ export async function renderCalendarPage(options) {
             { key: 'manutencao', label: 'Manutenção', cor: MANUT_COLOR }
         ];
         const filterChipsHtml = filterOptions.map((opt) =>
-            `<button type="button" class="cal-kind-chip${isOn(opt.key) ? ' is-on' : ''}" data-cal-kind="${opt.key}" aria-pressed="${isOn(opt.key)}" style="--kind:${opt.cor}"><span class="cal-kind-sw" aria-hidden="true"></span>${opt.label}</button>`
+            `<button type="button" class="cal-kind-chip${isOn(opt.key) ? ' is-on' : ''}" data-cal-kind="${opt.key}" aria-pressed="${isOn(opt.key)}" style="--kind:${opt.cor}"><span class="cal-kind-sw" aria-hidden="true">${isOn(opt.key) ? '✓' : ''}</span>${opt.label}</button>`
         ).join('');
         // Botão à parte dos chips de filtro (não é exclusivo com eles, é um
         // show/hide) — só aparece quando tem algo atrasado de outro mês pra
         // mostrar; nasce fechado toda vez que a tela abre, igual a legenda.
         const atrasadosToggleHtml = atrasadosOutroMes.length
-            ? `<button type="button" class="pill${atrasadosVisible ? ' active' : ''}" id="cal-atrasados-toggle" style="border-color:var(--danger-border);${atrasadosVisible ? 'background:var(--danger);color:#fff' : 'color:var(--danger)'}">⚠️ Atrasados (${atrasadosOutroMes.length})</button>`
+            ? `<button type="button" class="cal-atrasados-chip${atrasadosVisible ? ' is-on' : ''}" id="cal-atrasados-toggle" aria-pressed="${atrasadosVisible}">⚠️ ${atrasadosOutroMes.length} atrasado${atrasadosOutroMes.length === 1 ? '' : 's'} de outros meses</button>`
             : '';
         // Só faz sentido junto de "Visitas"/"Todos" — com Propostas/Funil/
         // Retornos/Campanha sozinhos não tem visita nenhuma na grade pra
         // filtrar por tipo.
+        // Tipo da Visita em pílulas roláveis (antes era um <select>) — só
+        // aparece com "Visitas" ligado.
+        const tipoPill = (valor, rotulo) => `<button type="button" class="cal-tipo-pill${activeTipoFilter === valor ? ' is-on' : ''}" data-cal-tipo="${escapeHtml(valor)}" aria-pressed="${activeTipoFilter === valor}">${escapeHtml(rotulo)}</button>`;
         const tipoFilterHtml = showVisitas && types.length ? `
-            <div class="form-group" style="max-width:240px;margin:0.6rem 0 0">
-                <label for="cal-tipo-filter" style="font-size:0.78rem">Tipo da Visita</label>
-                <select id="cal-tipo-filter">
-                    <option value="">Todos os tipos</option>
-                    ${types.map((t) => `<option value="${escapeHtml(t)}"${activeTipoFilter === t ? ' selected' : ''}>${escapeHtml(t)}</option>`).join('')}
-                </select>
+            <div class="cal-filtro-linha">
+                <span class="cal-filtro-rotulo">Tipo da visita</span>
+                <div class="cal-filtro-scroll" role="group" aria-label="Tipo da visita">${tipoPill('', 'Todos')}${types.map((t) => tipoPill(t, t)).join('')}</div>
             </div>` : '';
+        const todosLigados = shownKinds.size === CAL_KINDS.length;
+        const filtrosCardHtml = `
+            <div class="cal-filtros">
+                <div class="cal-filtro-linha">
+                    <span class="cal-filtro-rotulo">Mostrar${todosLigados ? '' : ` <button type="button" class="cal-filtro-reset" id="cal-kinds-all">Ver tudo</button>`}</span>
+                    <div class="cal-filtro-scroll" role="group" aria-label="Mostrar no calendário">${filterChipsHtml}</div>
+                </div>
+                ${tipoFilterHtml}
+                ${atrasadosToggleHtml ? `<div class="cal-filtro-atrasados">${atrasadosToggleHtml}</div>` : ''}
+            </div>`;
 
         mainContent.innerHTML = `
             <div class="page-header">
@@ -2037,8 +2047,7 @@ export async function renderCalendarPage(options) {
                 </div>
                 <button type="button" class="primary-btn" id="cal-new-agendamento">+ Agendar</button>
             </div>
-            <div class="cal-kind-row" role="group" aria-label="Mostrar no calendário">${filterChipsHtml}${atrasadosToggleHtml}</div>
-            ${tipoFilterHtml}
+            ${filtrosCardHtml}
             <div id="ag-sel-bar-container"></div>
             ${atrasadosVisible && atrasadosOutroMes.length ? `
             <div class="card" id="cal-atrasados-section" style="margin-bottom:0.75rem;border-left:3px solid var(--danger)">
@@ -2115,9 +2124,21 @@ export async function renderCalendarPage(options) {
                 if (diaAberto) mainContent.querySelector(`[data-day="${diaAberto}"]`)?.click();
             });
         });
-        document.getElementById('cal-tipo-filter')?.addEventListener('change', (e) => {
-            activeTipoFilter = e.target.value;
-            render();
+        const reabrirDia = (fn) => {
+            const diaAberto = mainContent.querySelector('[data-day].is-selected-day')?.dataset.day;
+            fn(); render();
+            if (diaAberto) mainContent.querySelector(`[data-day="${diaAberto}"]`)?.click();
+        };
+        mainContent.querySelectorAll('[data-cal-tipo]').forEach((btn) => {
+            btn.addEventListener('click', () => reabrirDia(() => { activeTipoFilter = btn.dataset.calTipo; }));
+        });
+        document.getElementById('cal-kinds-all')?.addEventListener('click', () => reabrirDia(() => { CAL_KINDS.forEach((k) => shownKinds.add(k)); }));
+        // Mantém a pílula ativa à vista quando a lista rola de lado.
+        mainContent.querySelectorAll('.cal-tipo-pill.is-on').forEach((el) => {
+            const sc = el.closest('.cal-filtro-scroll');
+            if (!sc) return;
+            const d = el.getBoundingClientRect().left - sc.getBoundingClientRect().left;
+            if (d + el.offsetWidth > sc.clientWidth - 24) sc.scrollLeft += d - 28;
         });
 
         mainContent.querySelectorAll('[data-day]').forEach((btn) => {
