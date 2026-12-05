@@ -1,6 +1,7 @@
 import { state, navigateTo } from '../app.js';
 import { callAPI, loadCache, getDashboardData, buildLocalDashboardData, warmListCaches } from '../api.js';
 import { escapeHtml, normalizeVisit, normalizeProposal, calculateDaysFromDisplayDate, visitTypeClass, parseDisplayDate, fieldIconSvg, titleCase } from '../utils/format.js';
+import { refreshLembretesBadge } from '../utils/lembretesStatus.js';
 import { updateHeaderUI, updateProposalsBadge, updateFunilBadge, refreshNotificacoesBadge, checkOverdueNotification, checkClientesPrincipaisNotification, hasInstallPrompt, consumeInstallPrompt, NAV_ICON_SVG, useClassicInicio, setClassicInicio, resetNavCache, renderNavigation } from '../utils/ui.js';
 import { showSuccessPopup, showToast, setSaving, openExternal } from '../utils/dom.js';
 import { isPushSupported, isAppInstalled, isIOS, enablePush } from '../utils/push.js';
@@ -715,6 +716,7 @@ export function fillDashboard(mainContent, data, user) {
     updateProposalsBadge(recentProposals.length);
     updateFunilBadge(data.overdueFunil || 0);
     refreshNotificacoesBadge();
+    refreshLembretesBadge();
 
     if (state.newItemNotification) {
         const notif = state.newItemNotification;
