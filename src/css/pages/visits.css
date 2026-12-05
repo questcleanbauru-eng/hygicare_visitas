@@ -823,35 +823,3 @@
     border-color: var(--danger-border);
     box-shadow: none;
 }
-
-/* Celular: "Salvar" e "Salvar e adicionar outra" sempre à vista, presos
-   no rodapé da tela (acima da barra de navegação) enquanto rola o form. */
-@media (max-width: 899px) {
-    #visit-form .visit-form-actions {
-        position: sticky;
-        /* O #main-content já reserva o espaço da barra de navegação no
-           padding de baixo — o sticky gruda na borda dessa área. */
-        bottom: 0.4rem;
-        z-index: 5;
-        margin: 0.4rem -0.4rem 0;
-        padding: 0.55rem 0.5rem;
-        background: var(--surface, #fff);
-        border: 1px solid var(--border);
-        border-radius: 14px;
-        box-shadow: 0 -4px 18px rgba(15, 23, 42, 0.12);
-        display: grid;
-        grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
-        gap: 0.4rem;
-    }
-    #visit-form .visit-form-actions > button {
-        min-height: 44px;
-        margin: 0;
-        padding-left: 0.6rem;
-        padding-right: 0.6rem;
-        white-space: normal;
-        line-height: 1.15;
-        font-size: 0.82rem;
-    }
-    #visit-form .visit-form-actions > #cancel-visit { padding-left: 0.75rem; padding-right: 0.75rem; }
-    #visit-form .visit-form-actions:has(> :nth-child(2):last-child) { grid-template-columns: auto minmax(0, 1fr); }
-}
