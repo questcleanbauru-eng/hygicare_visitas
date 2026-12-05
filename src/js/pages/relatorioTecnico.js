@@ -7,6 +7,7 @@ import {
 } from '../utils/dom.js';
 import { renderBreadcrumb, ensureStyles } from '../utils/ui.js';
 import { TILE_CORES } from './dashboard.js';
+import { atalhosVisitasHtml, wireAtalhosVisitas } from '../utils/recentes.js';
 
 // Sub-módulo de Manutenção (ver breadcrumb em renderRelatorioTecnicoDetailPage)
 // — reusa a cor laranja de Manutenção pro ícone do cabeçalho em vez de ganhar
@@ -645,13 +646,24 @@ export async function renderRelatorioTecnicoFormPage(record, options) {
         { label: isEdit ? 'Editar' : 'Novo' }
     ]);
 
+    // Checklist por seção, com progresso (respondidas/total) no título.
+    // Seção completa pode ser recolhida tocando no título (e reaberta do
+    // mesmo jeito); seção com pergunta em aberto fica sempre aberta — nada
+    // pendente fica escondido. Conteúdo/perguntas iguais a antes.
     const secoesForm = SECOES.map((sec, si) => `
-        <div class="rt-section-title">${escapeHtml(sec.titulo)}</div>
-        ${sec.perguntas.map((p, qi) => `
-            <div class="form-group">
-                <label>${escapeHtml(p)}</label>
-                ${chips(qKey(si, qi), SIM_NAO_NA, m.respostas[qKey(si, qi)] || '')}
-            </div>`).join('')}
+        <section class="rt-sec" data-rt-sec="${si}">
+            <button type="button" class="rt-section-title rt-sec-toggle" aria-expanded="true" aria-controls="rt-sec-body-${si}">
+                <span class="rt-sec-name">${escapeHtml(sec.titulo)}</span>
+                <span class="rt-sec-prog" data-rt-sec-prog></span>
+            </button>
+            <div class="rt-sec-body" id="rt-sec-body-${si}">
+                ${sec.perguntas.map((p, qi) => `
+                    <div class="form-group">
+                        <label>${escapeHtml(p)}</label>
+                        ${chips(qKey(si, qi), SIM_NAO_NA, m.respostas[qKey(si, qi)] || '')}
+                    </div>`).join('')}
+            </div>
+        </section>
     `).join('');
 
     mainContent.innerHTML = `
@@ -664,6 +676,7 @@ export async function renderRelatorioTecnicoFormPage(record, options) {
             ${field('Data da Visita', 'rt-dataVisita', m.dataVisita, { placeholder: 'dd/mm/aaaa', inputmode: 'numeric' })}
 
             <div class="rt-section-title">Dados do cliente</div>
+            ${isEdit || m.cliente ? '' : atalhosVisitasHtml()}
             ${isPaulo ? '' : field('Código (Ship To)', 'rt-codigoShipTo', m.codigoShipTo)}
             <div class="form-group">
                 <label for="rt-cliente">Cliente</label>
@@ -813,7 +826,8 @@ export async function renderRelatorioTecnicoFormPage(record, options) {
             const c = findClienteByNome(clientes, value);
             if (!c) return;
             const cidadeEl = document.getElementById('rt-cidade');
-            if (c.Cidade && !cidadeEl.value) { cidadeEl.value = c.Cidade; aplicarEstadoDaCidade(c.Cidade); }
+            const cidadeCadastro = c.cidade || c.Cidade || '';
+            if (cidadeCadastro && !cidadeEl.value) { cidadeEl.value = cidadeCadastro; aplicarEstadoDaCidade(cidadeCadastro); }
         }
     });
 
@@ -828,6 +842,41 @@ export async function renderRelatorioTecnicoFormPage(record, options) {
     document.getElementById('rt-cidade').addEventListener('blur', (e) => {
         const val = e.target.value;
         setTimeout(() => aplicarEstadoDaCidade(val), 150);
+    });
+
+    // Atalho "a partir da visita": cliente + cidade (e UF pela cidade).
+    wireAtalhosVisitas(document.getElementById('rt-form'), ({ cliente, cidade }) => {
+        document.getElementById('rt-cliente').value = cliente;
+        const cadastro = findClienteByNome(clientes, cliente);
+        const cid = cidade || (cadastro && (cadastro.cidade || cadastro.Cidade)) || '';
+        if (cid) { document.getElementById('rt-cidade').value = cid; aplicarEstadoDaCidade(cid); }
+    });
+
+    // Progresso por seção do checklist + recolher seção concluída.
+    const atualizarSecao = (secEl) => {
+        const grupos = secEl.querySelectorAll('[data-chips]');
+        const feitas = Array.from(grupos).filter((g) => g.querySelector('input[type="hidden"]').value).length;
+        const completa = feitas === grupos.length;
+        const prog = secEl.querySelector('[data-rt-sec-prog]');
+        prog.textContent = completa ? `✓ ${feitas}/${grupos.length}` : `${feitas}/${grupos.length}`;
+        secEl.classList.toggle('is-complete', completa);
+        const toggle = secEl.querySelector('.rt-sec-toggle');
+        toggle.disabled = !completa;
+        toggle.title = completa ? 'Recolher/abrir esta seção' : 'Responda todas as perguntas para poder recolher';
+        if (!completa && secEl.classList.contains('is-collapsed')) {
+            secEl.classList.remove('is-collapsed');
+            toggle.setAttribute('aria-expanded', 'true');
+        }
+    };
+    mainContent.querySelectorAll('[data-rt-sec]').forEach((secEl) => {
+        atualizarSecao(secEl);
+        secEl.querySelectorAll('[data-chips] .radio-pill').forEach((b) => b.addEventListener('click', () => atualizarSecao(secEl)));
+        secEl.querySelector('.rt-sec-toggle').addEventListener('click', () => {
+            if (!secEl.classList.contains('is-complete')) return;
+            const recolher = !secEl.classList.contains('is-collapsed');
+            secEl.classList.toggle('is-collapsed', recolher);
+            secEl.querySelector('.rt-sec-toggle').setAttribute('aria-expanded', String(!recolher));
+        });
     });
 
     // tabela produtos aferidos

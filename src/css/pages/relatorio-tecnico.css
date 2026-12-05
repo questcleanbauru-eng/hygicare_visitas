@@ -250,3 +250,40 @@
     flex: 1 1 200px;
     min-width: 0;
 }
+
+/* ── Checklist por seção: progresso + recolher seção concluída ─────────
+   (ver secoesForm em relatorioTecnico.js). Mesmo visual do título de
+   seção; vira botão. Só seção 100% respondida recolhe. */
+.rt-sec { display: flex; flex-direction: column; }
+.rt-sec-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    width: 100%;
+    min-height: 40px;
+    border: 0;
+    border-left: 3px solid var(--primary);
+    text-align: left;
+    font-family: inherit;
+    cursor: pointer;
+}
+.rt-sec-toggle:disabled { cursor: default; opacity: 1; color: var(--text-muted-strong); }
+.rt-sec-prog {
+    flex-shrink: 0;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0;
+    text-transform: none;
+    padding: 0.1rem 0.5rem;
+    border-radius: 999px;
+    background: var(--surface, #fff);
+    border: 1px solid var(--border);
+    color: var(--text-muted-strong);
+}
+.rt-sec.is-complete .rt-sec-toggle { border-left-color: #16a34a; }
+.rt-sec.is-complete .rt-sec-prog { background: #dcfce7; border-color: #86efac; color: #15803d; }
+.rt-sec.is-complete .rt-sec-toggle::after { content: '▾'; margin-left: 0.25rem; font-size: 0.9rem; color: var(--text-muted); }
+.rt-sec.is-complete.is-collapsed .rt-sec-toggle::after { content: '▸'; }
+.rt-sec.is-collapsed .rt-sec-body { display: none; }
+.rt-sec-name { flex: 1; min-width: 0; }

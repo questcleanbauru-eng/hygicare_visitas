@@ -103,7 +103,11 @@ function normalizeSearchableItem(raw) {
     return { value: s, label: s, search: s, alts: [] };
 }
 
-export function initializeSearchableInput({ input, menu, items = [], onSelect = null, multiSelect = false, maxSelections = 1, selectedItems = [], selectedContainer = null, selectionLabel = 'item', onSelectionChange = null, allowFreeText = false }) {
+// pinned / pinnedLabel (opcionais): valores que aparecem primeiro na lista
+// (ex.: "Recentes", "Mais usados"). Com o campo vazio, vêm sob um título
+// próprio e o resto segue embaixo; digitando, os que batem com a busca vêm
+// na frente. Nenhuma opção some — só a ordem muda.
+export function initializeSearchableInput({ input, menu, items = [], onSelect = null, multiSelect = false, maxSelections = 1, selectedItems = [], selectedContainer = null, selectionLabel = 'item', onSelectionChange = null, allowFreeText = false, pinned = [], pinnedLabel = '' }) {
     if (!input || !menu) {
         return;
     }
@@ -170,7 +174,7 @@ export function initializeSearchableInput({ input, menu, items = [], onSelect = 
 
     const openMenu = (query = '') => {
         const normalizedQuery = matchKey(query);
-        const filteredItems = normalizedQuery
+        let filteredItems = normalizedQuery
             ? normalizedItems.filter((item) => matchKey(item.search).includes(normalizedQuery))
             : normalizedItems;
 
@@ -179,12 +183,27 @@ export function initializeSearchableInput({ input, menu, items = [], onSelect = 
             return;
         }
 
+        const pinnedSet = new Set((Array.isArray(pinned) ? pinned : []).map((p) => String(p)));
+        const pinnedItems = pinnedSet.size
+            ? Array.from(pinnedSet).map((p) => filteredItems.find((item) => item.value === p)).filter(Boolean)
+            : [];
+        if (pinnedItems.length) {
+            filteredItems = pinnedItems.concat(filteredItems.filter((item) => !pinnedSet.has(item.value)));
+        }
+
         // data-value é o que de fato é gravado (ex.: nome oficial do
         // cliente); o texto do botão é o rótulo mostrado (ex.: nome
         // fantasia) — podem ser diferentes.
-        menu.innerHTML = filteredItems.slice(0, 150).map((item) => `
-            <button type="button" class="searchable-select-option" data-value="${escapeHtml(item.value)}">${escapeHtml(item.label)}</button>
-        `).join('');
+        const optionHtml = (item) => `
+            <button type="button" class="searchable-select-option${pinnedSet.has(item.value) ? ' is-pinned' : ''}" data-value="${escapeHtml(item.value)}">${escapeHtml(item.label)}</button>
+        `;
+        const showGroups = pinnedItems.length > 0 && !normalizedQuery && pinnedLabel;
+        menu.innerHTML = showGroups
+            ? `<div class="searchable-select-group" aria-hidden="true">${escapeHtml(pinnedLabel)}</div>`
+                + pinnedItems.map(optionHtml).join('')
+                + (filteredItems.length > pinnedItems.length ? '<div class="searchable-select-group" aria-hidden="true">Todos</div>' : '')
+                + filteredItems.slice(pinnedItems.length, 150).map(optionHtml).join('')
+            : filteredItems.slice(0, 150).map(optionHtml).join('');
         menu.classList.add('visible');
 
         menu.querySelectorAll('[data-value]').forEach((button) => {
@@ -227,6 +246,9 @@ export function initializeSearchableInput({ input, menu, items = [], onSelect = 
     // apagado, mesmo que não bata 100% com a lista atual de opções.
     let dirty = false;
     input.addEventListener('focus', () => {
+        // Campo somente leitura (ex.: cidade/área que vieram do cadastro do
+        // cliente) não abre lista nenhuma.
+        if (input.readOnly || input.disabled) return;
         // Valor já bate exato com uma opção (ex.: campo "Vendedor" do admin,
         // pré-preenchido com o próprio nome) — abre com a lista inteira em
         // vez de filtrar só por esse valor, senão só apareceria a própria
@@ -236,7 +258,7 @@ export function initializeSearchableInput({ input, menu, items = [], onSelect = 
         if (showAll) input.select();
         openMenu(showAll ? '' : input.value);
     });
-    input.addEventListener('input', () => { dirty = true; openMenu(input.value); });
+    input.addEventListener('input', () => { if (input.readOnly || input.disabled) return; dirty = true; openMenu(input.value); });
     input.addEventListener('blur', () => {
         // Atraso pra deixar o click numa opção do menu (que também dispara
         // blur) rodar primeiro e já preencher input.value com um valor válido.

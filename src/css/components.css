@@ -1387,6 +1387,22 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
     border-top: 1px solid var(--border);
 }
 
+/* Título de grupo dentro do menu ("Recentes", "Mais usados", "Todos") —
+   ver pinned/pinnedLabel em initializeSearchableInput. */
+.searchable-select-group {
+    flex-shrink: 0;
+    padding: 0.45rem 0.9rem 0.3rem;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    background: var(--bg-sunken, #f8fafc);
+    border-top: 1px solid var(--border);
+}
+.searchable-select-group:first-child { border-top: 0; }
+.searchable-select-option.is-pinned { font-weight: 600; }
+
 /* Filtro de múltipla escolha (ex.: Status do Funil) — botão que abre o
    mesmo menu do searchable-select, só que com checkbox em cada opção. */
 .multi-check-trigger {
@@ -2988,6 +3004,14 @@ input:disabled {
     font-size: 12.5px;
 }
 .qe-panel .qe-panel-inner textarea { min-height: 44px; }
+/* Cidade/Atuação/Marca-linha/Vendedor viraram listas (<select>) — mesmo
+   tamanho compacto dos campos de texto do painel. */
+.qe-panel .qe-panel-inner .qe-v2-grid-2 select {
+    min-height: 28px;
+    height: auto;
+    padding: 0.2rem 1.6rem 0.2rem 0.4rem;
+    font-size: 12.5px;
+}
 .qe-panel .qe-panel-inner .radio-group { flex-wrap: wrap; gap: 0.3rem; }
 .qe-panel .qe-panel-inner .radio-pill { padding: 0.22rem 0.6rem; font-size: 0.74rem; }
 .qe-panel .qe-panel-inner .form-actions { margin-top: 0.3rem; }
@@ -3276,3 +3300,11 @@ input:disabled {
     text-overflow: ellipsis;
 }
 .qe-layout .visit-date { font-size: 0.7rem; }
+
+/* Atalhos "Das suas visitas recentes" (relatórios de manutenção/SPSP) —
+   ver atalhosVisitasHtml em utils/recentes.js. */
+.atalhos-visitas { display: flex; flex-direction: column; gap: 0.35rem; }
+.atalhos-visitas-label { font-size: 0.78rem; font-weight: 600; color: var(--text-muted-strong, #475569); }
+.atalhos-visitas-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.atalhos-visitas-chips .radio-pill { min-height: 38px; font-size: 0.8rem; max-width: 100%; white-space: normal; text-align: left; }
+.atalhos-visitas-chips .radio-pill small { color: var(--text-muted); font-weight: 500; }

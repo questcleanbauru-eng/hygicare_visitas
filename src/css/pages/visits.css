@@ -784,3 +784,74 @@
     overflow: hidden;
     overflow-wrap: anywhere;
 }
+
+/* ── Formulário de visita: preenchimento rápido ──────────────────────── */
+
+/* Obrigatórios marcados do mesmo jeito no celular e no computador. */
+.visit-form-layout .req-mark { color: var(--danger); font-weight: 700; margin-left: 0.1rem; }
+.visit-form-layout .visit-required-legend { margin: 0 0 0.1rem; font-size: 0.74rem; }
+#visit-form.prospeccao-pendente > .visit-required-legend { display: none; }
+
+/* Vendedor travado (usuário comum) e Cidade/Área vindas do cadastro do
+   cliente: somente leitura com aparência de dado preenchido — não de
+   campo quebrado/desabilitado. */
+.visit-form-layout .is-locked input[readonly],
+.visit-form-layout .is-from-cadastro input[readonly] {
+    background: var(--bg-sunken, #f8fafc);
+    color: var(--text);
+    border-style: dashed;
+    cursor: default;
+    opacity: 1;
+}
+.visit-form-layout .lock-mark { font-size: 0.8em; margin-left: 0.15rem; }
+.visit-form-layout .is-locked .field-helper-text,
+.visit-form-layout .from-cadastro-hint { margin: 0.25rem 0 0; font-size: 0.74rem; }
+
+/* Ditar observação por voz: botão maior e mais à vista. */
+.obs-dictate-btn.obs-dictate-big {
+    min-height: 40px;
+    padding: 0.4rem 1rem;
+    font-size: 0.85rem;
+    background: #2563eb;
+    color: #fff;
+    border-color: #2563eb;
+    box-shadow: 0 2px 8px rgba(37, 99, 235, 0.25);
+}
+.obs-dictate-btn.obs-dictate-big.obs-dictate-active {
+    background: var(--danger-bg);
+    color: #b91c1c;
+    border-color: var(--danger-border);
+    box-shadow: none;
+}
+
+/* Celular: "Salvar" e "Salvar e adicionar outra" sempre à vista, presos
+   no rodapé da tela (acima da barra de navegação) enquanto rola o form. */
+@media (max-width: 899px) {
+    #visit-form .visit-form-actions {
+        position: sticky;
+        /* O #main-content já reserva o espaço da barra de navegação no
+           padding de baixo — o sticky gruda na borda dessa área. */
+        bottom: 0.4rem;
+        z-index: 5;
+        margin: 0.4rem -0.4rem 0;
+        padding: 0.55rem 0.5rem;
+        background: var(--surface, #fff);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        box-shadow: 0 -4px 18px rgba(15, 23, 42, 0.12);
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+        gap: 0.4rem;
+    }
+    #visit-form .visit-form-actions > button {
+        min-height: 44px;
+        margin: 0;
+        padding-left: 0.6rem;
+        padding-right: 0.6rem;
+        white-space: normal;
+        line-height: 1.15;
+        font-size: 0.82rem;
+    }
+    #visit-form .visit-form-actions > #cancel-visit { padding-left: 0.75rem; padding-right: 0.75rem; }
+    #visit-form .visit-form-actions:has(> :nth-child(2):last-child) { grid-template-columns: auto minmax(0, 1fr); }
+}

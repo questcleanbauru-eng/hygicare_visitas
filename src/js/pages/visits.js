@@ -24,6 +24,7 @@ import { ensureFunilForDedup, funilItemFor, funilEmAlerta } from '../utils/funil
 import { downloadXLSX } from '../utils/xlsxWriter.js';
 import { getProposals } from './proposals.js';
 import { getFunil } from './funil.js';
+import { clientesRecentes, tiposMaisUsados, lerPreferencia, salvarPreferencia } from '../utils/recentes.js';
 import { TILE_CORES } from './dashboard.js';
 
 // Botão "🗒️" nos cartões de visita (lista de Visitas e painel do dia na
@@ -691,13 +692,22 @@ export function fillVisitsContent(container, visits) {
         const listaVendedores = (fd && fd.vendedores) || [];
         if (String(qeSelectedId) !== String(id) || document.getElementById('qe-panel') !== panel) { return; }
 
-        const searchField = (label, fieldId, value, items, extraClass = '') => `
-            <div class="form-group ${extraClass}"><label for="${fieldId}">${label}</label>
-                <div class="searchable-select">
-                    <input type="text" id="${fieldId}" value="${escapeHtml(value || '')}" autocomplete="off">
-                    ${items ? `<div class="searchable-select-menu" id="${fieldId}-menu"></div>` : ''}
-                </div>
+        // Lista controlada (mesmas opções do formulário principal). Valor
+        // antigo que não está mais na lista (variante histórica) continua
+        // aparecendo como opção marcada — salvar sem mexer não apaga nada.
+        const listField = (label, fieldId, value, items) => {
+            const lista = (items || []).filter(Boolean);
+            const atual = String(value || '');
+            const foraDaLista = atual && !lista.includes(atual);
+            return `
+            <div class="form-group"><label for="${fieldId}">${label}</label>
+                <select id="${fieldId}">
+                    <option value="">Selecione</option>
+                    ${foraDaLista ? `<option value="${escapeHtml(atual)}" selected>${escapeHtml(atual)} (atual)</option>` : ''}
+                    ${lista.map((x) => `<option value="${escapeHtml(x)}" ${x === atual ? 'selected' : ''}>${escapeHtml(x)}</option>`).join('')}
+                </select>
             </div>`;
+        };
         const plainField = (label, fieldId, value, type = 'text', extraClass = '') => `
             <div class="form-group ${extraClass}"><label for="${fieldId}">${label}</label><input type="${type}" id="${fieldId}" value="${escapeHtml(value || '')}"></div>`;
 
@@ -773,10 +783,10 @@ export function fillVisitsContent(container, visits) {
                     <div class="qe-v2-grid-2">
                         ${plainField('Cliente', 'qe-cliente', v.cliente)}
                         ${plainField('Contato', 'qe-contato', v.contato)}
-                        ${searchField('Cidade', 'qe-cidade', v.cidade, listaCidades)}
-                        ${searchField('Atuação', 'qe-area', v.areaAtuacao, listaAreas)}
-                        <div class="form-group"><label for="qe-potencial">Potencial</label><select id="qe-potencial">${renderSimpleOptions(listaPotenciais, v.potencialCliente)}</select></div>
-                        ${searchField('Vendedor', 'qe-vendedor', v.vendedorGerente, listaVendedores.map((x) => x.nome))}
+                        ${listField('Cidade', 'qe-cidade', v.cidade, listaCidades)}
+                        ${listField('Atuação', 'qe-area', v.areaAtuacao, listaAreas)}
+                        ${listField('Marca/linha', 'qe-potencial', v.potencialCliente, listaPotenciais)}
+                        ${listField('Vendedor', 'qe-vendedor', v.vendedorGerente, listaVendedores.map((x) => x.nome))}
                     </div>
                 </div>
 
@@ -786,9 +796,6 @@ export function fillVisitsContent(container, visits) {
                 </div>
             </div>`;
 
-        initializeSearchableInput({ input: panel.querySelector('#qe-cidade'), menu: panel.querySelector('#qe-cidade-menu'), items: listaCidades, allowFreeText: true });
-        initializeSearchableInput({ input: panel.querySelector('#qe-area'), menu: panel.querySelector('#qe-area-menu'), items: listaAreas, allowFreeText: true });
-        initializeSearchableInput({ input: panel.querySelector('#qe-vendedor'), menu: panel.querySelector('#qe-vendedor-menu'), items: listaVendedores.map((x) => x.nome), allowFreeText: true });
 
         let selTipo = v.tipoVisita || '';
         let isDirty = false;
@@ -2263,8 +2270,9 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
         </div>
         <form id="visit-form" class="card form-card form-layout visit-form-layout${prospeccaoPendente ? ' prospeccao-pendente' : ''}">
             <input type="hidden" id="visit-id" value="${escapeHtml(normalizedVisit ? normalizedVisit.id : '')}">
+            <p class="field-helper-text visit-required-legend full-width">Campos com <span class="req-mark" aria-hidden="true">*</span> são obrigatórios.</p>
             <div class="form-group full-width" id="prospeccao-field">
-                <label>Prospecção</label>
+                <label>Prospecção <span class="req-mark" aria-hidden="true">*</span></label>
                 <p class="field-helper-text">Marque "Sim" apenas para cliente ainda sem cadastro no sistema.</p>
                 <div class="radio-group" id="prospeccao-group">
                     <label class="radio-pill">
@@ -2279,7 +2287,7 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
             </div>
 
             <div class="form-group client-select-group">
-                <label for="cliente-existente">Cliente cadastrado</label>
+                <label for="cliente-existente">Cliente cadastrado <span class="req-mark" aria-hidden="true">*</span></label>
                 <div class="searchable-select">
                     <input
                         type="text"
@@ -2292,18 +2300,19 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
                 </div>
             </div>
 
-            <div class="form-group ${isAdminUser ? '' : 'readonly-group'}">
-                <label for="vendedor-gerente">Vendedor / Gerente${isAdminUser ? ' (Admin pode registrar por outro)' : ''}</label>
+            <div class="form-group ${isAdminUser ? '' : 'readonly-group is-locked'}">
+                <label for="vendedor-gerente">Vendedor / Gerente${isAdminUser ? ' (Admin pode registrar por outro)' : ' <span class="lock-mark" aria-hidden="true">🔒</span>'}</label>
                 ${isAdminUser ? `
                 <div class="searchable-select">
                     <input type="text" id="vendedor-gerente" value="${escapeHtml(currentVendedorGerente)}" placeholder="Escolha o vendedor ou gerente" autocomplete="off">
                     <div class="searchable-select-menu" id="vendedor-gerente-menu"></div>
                 </div>` : `
-                <input type="text" id="vendedor-gerente" value="${escapeHtml(currentVendedorGerente)}" readonly>`}
+                <input type="text" id="vendedor-gerente" value="${escapeHtml(currentVendedorGerente)}" readonly aria-describedby="vendedor-lock-hint">
+                <p class="field-helper-text" id="vendedor-lock-hint">Preenchido com o seu usuário. Só o admin pode alterar.</p>`}
             </div>
             <div class="form-row-pair full-width">
                 <div class="form-group">
-                    <label for="data-visita">Data da Visita</label>
+                    <label for="data-visita">Data da Visita <span class="req-mark" aria-hidden="true">*</span></label>
                     <div class="date-input-group">
                         <input type="text" id="data-visita" value="${escapeHtml(currentDataVisita)}" placeholder="dd/mm/aaaa" inputmode="numeric" maxlength="10" required>
                         <button type="button" class="date-picker-button" id="open-date-picker" aria-label="Abrir calendario">📅</button>
@@ -2313,7 +2322,7 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
                     </div>
                 </div>
                 <div class="form-group">
-                    <label for="horario">Horário</label>
+                    <label for="horario">Horário <span class="req-mark" aria-hidden="true">*</span></label>
                     <div class="date-input-group">
                         <input type="text" id="horario" value="${escapeHtml(currentHorario)}" placeholder="hh:mm" inputmode="numeric" maxlength="5" required>
                         <button type="button" class="date-picker-button" id="open-time-picker" aria-label="Abrir horario">🕒</button>
@@ -2325,7 +2334,7 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
             </div>
             <div class="form-row-pair full-width">
                 <div class="form-group" id="cliente-group">
-                    <label for="cliente">Cliente</label>
+                    <label for="cliente">Cliente <span class="req-mark" aria-hidden="true">*</span></label>
                     <input type="text" id="cliente" value="${escapeHtml(currentClient)}" required>
                 </div>
                 <div class="form-group">
@@ -2334,28 +2343,30 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
                 </div>
             </div>
             <div class="form-group">
-                <label for="cidade">Cidade</label>
+                <label for="cidade">Cidade <span class="req-mark" aria-hidden="true">*</span></label>
                 <div class="searchable-select">
-                    <input type="text" id="cidade" value="${escapeHtml(normalizedVisit ? normalizedVisit.cidade : '')}" placeholder="Pesquise a cidade" required autocomplete="off">
+                    <input type="text" id="cidade" value="${escapeHtml(normalizedVisit ? normalizedVisit.cidade : '')}" placeholder="Pesquise a cidade" required autocomplete="off" aria-describedby="cidade-origem">
                     <div class="searchable-select-menu" id="cidade-menu"></div>
                 </div>
+                <p class="field-helper-text from-cadastro-hint" id="cidade-origem" hidden></p>
             </div>
             <div class="form-group">
-                <label for="area-atuacao">Área de Atuação</label>
+                <label for="area-atuacao">Área de Atuação <span class="req-mark" aria-hidden="true">*</span></label>
                 <div class="searchable-select">
-                    <input type="text" id="area-atuacao" value="${escapeHtml(normalizedVisit ? normalizedVisit.areaAtuacao : '')}" placeholder="Pesquise a area" required autocomplete="off">
+                    <input type="text" id="area-atuacao" value="${escapeHtml(normalizedVisit ? normalizedVisit.areaAtuacao : '')}" placeholder="Pesquise a área" required autocomplete="off" aria-describedby="area-origem">
                     <div class="searchable-select-menu" id="area-atuacao-menu"></div>
                 </div>
+                <p class="field-helper-text from-cadastro-hint" id="area-origem" hidden></p>
             </div>
             <div class="form-group potential-field-group">
-                <label for="potencial-cliente">Potencial do Cliente</label>
+                <label for="potencial-cliente">Marca/linha de interesse <span class="req-mark" aria-hidden="true">*</span></label>
                 <div class="searchable-select">
-                    <input type="text" id="potencial-cliente" value="${escapeHtml(normalizedVisit ? normalizedVisit.potencialCliente : '')}" placeholder="Pesquise o potencial" autocomplete="off">
+                    <input type="text" id="potencial-cliente" value="${escapeHtml(normalizedVisit ? normalizedVisit.potencialCliente : '')}" placeholder="Pesquise a marca/linha" autocomplete="off">
                     <div class="searchable-select-menu" id="potencial-cliente-menu"></div>
                 </div>
             </div>
             <div class="form-group">
-                <label for="tipo-visita">Tipo da Visita${allowMultiTipo ? ' (até 3)' : ''}</label>
+                <label for="tipo-visita">Tipo da Visita${allowMultiTipo ? ' (até 3)' : ''} <span class="req-mark" aria-hidden="true">*</span></label>
                 <div class="searchable-select${allowMultiTipo ? ' multi-select' : ''}">
                     <input type="text" id="tipo-visita" value="${escapeHtml(isEdit && normalizedVisit ? normalizedVisit.tipoVisita : '')}" placeholder="${allowMultiTipo ? 'Pesquise e selecione até 3 tipos' : 'Pesquise o tipo da visita'}" ${allowMultiTipo ? '' : 'required'} autocomplete="off">
                     <div class="searchable-select-menu" id="tipo-visita-menu"></div>
@@ -2366,15 +2377,15 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
             <div class="form-group full-width">
                 <label>Qual o Veículo?</label>
                 <div class="radio-group" id="veiculo-group">
-                    ${renderVehicleOptions((normalizedVisit && normalizedVisit.veiculo) || (routeContext && routeContext.veiculo) || 'Particular')}
+                    ${renderVehicleOptions((normalizedVisit && normalizedVisit.veiculo) || (routeContext && routeContext.veiculo) || (!isEdit && ['Particular', 'Empresa'].includes(lerPreferencia('veiculo')) ? lerPreferencia('veiculo') : '') || 'Particular')}
                 </div>
             </div>
             <div class="form-group full-width">
                 <div class="obs-label-row">
                     <label for="observacao">Observação</label>
-                    <button type="button" id="obs-dictate-btn" class="obs-dictate-btn" style="display:none" aria-label="Ditar observação por voz">🎤 Ditar</button>
+                    <button type="button" id="obs-dictate-btn" class="obs-dictate-btn obs-dictate-big" style="display:none" aria-label="Ditar observação por voz">🎤 Ditar</button>
                 </div>
-                <textarea id="observacao" rows="4" maxlength="1000" placeholder="Digite detalhes relevantes da visita">${escapeHtml(normalizedVisit ? normalizedVisit.observacao : '')}</textarea>
+                <textarea id="observacao" rows="4" maxlength="1000" placeholder="Digite ou toque em 🎤 Ditar para falar os detalhes da visita">${escapeHtml(normalizedVisit ? normalizedVisit.observacao : '')}</textarea>
                 <div class="obs-char-counter" id="obs-char-counter">0/500</div>
             </div>
             ${!isEdit ? `
@@ -2401,11 +2412,11 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
                 </div>
                 <p class="field-helper-text">Se forem várias visitas no mesmo dia, lance a despesa em apenas uma delas.</p>
                 <div class="form-group" id="valor-despesas-group" style="margin-top:0.5rem;${normalizedVisit && normalizedVisit.teveDespesas === 'Sim' ? '' : 'display:none'}">
-                    <label for="valor-despesas">Valor R$</label>
+                    <label for="valor-despesas">Valor R$ <span class="req-mark" aria-hidden="true">*</span></label>
                     <input type="text" id="valor-despesas" value="${escapeHtml(normalizedVisit ? normalizedVisit.valorDespesas : '')}" placeholder="0,00" inputmode="decimal">
                 </div>
             </div>` : ''}
-            <div class="form-actions full-width">
+            <div class="form-actions full-width visit-form-actions">
                 <button type="button" class="secondary-button" id="cancel-visit">Cancelar</button>
                 ${isEdit
                     ? `<button type="submit" id="save-visit">Salvar Alterações</button>`
@@ -2468,10 +2479,15 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
         selectedVisitTypes = rawTipos.filter((t) => t && availableTipos.has(t)).slice(0, allowMultiTipo ? 3 : 1);
     }
 
+    // Atalhos: clientes das últimas visitas do usuário e os tipos que ele
+    // mais usa aparecem primeiro na lista — nenhuma opção some.
+    const clienteItems = formData.clientes.map((client) => clienteSearchItem(client));
     initializeSearchableInput({
         input: clienteSelect,
         menu: document.getElementById('cliente-existente-menu'),
-        items: formData.clientes.map((client) => clienteSearchItem(client)),
+        items: clienteItems,
+        pinned: clientesRecentes(clienteItems.map((it) => it.value), 5),
+        pinnedLabel: 'Recentes',
         onSelect: (value) => fillClientData(value)
     });
     initializeSearchableInput({
@@ -2503,6 +2519,14 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
         // própria gerência. Agora também seleciona mais de um de uma vez.
         const notificarOptions = resolveNotifyOptions(formData.vendedores || [], state.currentUser);
         const notifyInput = document.getElementById('visit-notificar-usuario');
+        // Última(s) pessoa(s) notificada(s) numa Nova Visita já vêm
+        // marcadas (só quem ainda está entre as opções permitidas) — dá pra
+        // tirar no ✕ antes de salvar.
+        const opcoesValores = new Set(notificarOptions.map((o) => (o && typeof o === 'object') ? (o.value || o.nome || '') : o));
+        const ultimosNotificados = lerPreferencia('notificar', []);
+        if (!hasPrefill && Array.isArray(ultimosNotificados)) {
+            ultimosNotificados.filter((u) => opcoesValores.has(u)).slice(0, 10).forEach((u) => selectedNotifyUsuarios.push(u));
+        }
         initializeSearchableInput({
             input: notifyInput,
             menu: document.getElementById('visit-notificar-usuario-menu'),
@@ -2522,6 +2546,8 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
         input: tipoVisitaInput,
         menu: document.getElementById('tipo-visita-menu'),
         items: formData.tiposVisita.map((item) => item.tipo),
+        pinned: tiposMaisUsados(formData.tiposVisita.map((item) => item.tipo), 5),
+        pinnedLabel: 'Mais usados',
         multiSelect: allowMultiTipo,
         maxSelections: 3,
         selectedItems: selectedVisitTypes,
@@ -2549,8 +2575,20 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
         const clienteGroup = document.getElementById('cliente-group');
         if (clienteGroup) { clienteGroup.style.display = isProspection ? '' : 'none'; }
         clienteInput.readOnly = !isProspection;
-        cidadeSelect.disabled = !isProspection;
-        areaSelect.disabled = !isProspection;
+        // Cliente da carteira: Cidade/Área vêm do cadastro (somente leitura,
+        // com o aviso embaixo) — ver marcarOrigemCadastro. Sem obrigatório
+        // novo: como antes, nesse modo elas não travam o salvar.
+        cidadeSelect.disabled = false;
+        areaSelect.disabled = false;
+        cidadeSelect.required = isProspection;
+        areaSelect.required = isProspection;
+        if (isProspection) {
+            marcarOrigemCadastro(cidadeSelect, 'cidade-origem', null);
+            marcarOrigemCadastro(areaSelect, 'area-origem', null);
+        } else if (!clienteSelect.value) {
+            marcarOrigemCadastro(cidadeSelect, 'cidade-origem', 'aguardando');
+            marcarOrigemCadastro(areaSelect, 'area-origem', 'aguardando');
+        }
         potencialSelect.disabled = !isProspection;
         potencialSelect.required = isProspection;
         if (potentialFieldGroup) {
@@ -2565,6 +2603,26 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
             fillClientData(clienteSelect.value);
         }
     };
+
+    // Somente leitura + aviso quando o valor veio do cadastro do cliente;
+    // editável (com aviso) quando o cadastro não tem esse dado.
+    // estado: null = campo normal (prospecção), 'aguardando' = ainda sem
+    // cliente escolhido, 'cadastro' = veio do cadastro, 'faltando' = o
+    // cadastro não tem.
+    function marcarOrigemCadastro(input, hintId, estado) {
+        const hint = document.getElementById(hintId);
+        const group = input.closest('.form-group');
+        input.readOnly = estado === 'cadastro' || estado === 'aguardando';
+        group?.classList.toggle('is-from-cadastro', estado === 'cadastro' || estado === 'aguardando');
+        if (!hint) return;
+        const textos = {
+            aguardando: 'Preenchida ao escolher o cliente cadastrado.',
+            cadastro: '🔒 Vem do cadastro do cliente.',
+            faltando: 'Não está no cadastro do cliente — pode informar aqui.'
+        };
+        hint.textContent = textos[estado] || '';
+        hint.hidden = !estado;
+    }
 
     const fillClientData = (clientName) => {
         const client = findClienteByNome(state.formData.clientes, clientName);
@@ -2587,6 +2645,10 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
         }
         cidadeSelect.value = client.cidade || '';
         areaSelect.value = client.areaAtuacao || '';
+        if (prospeccaoSelect.value !== 'Sim') {
+            marcarOrigemCadastro(cidadeSelect, 'cidade-origem', client.cidade ? 'cadastro' : 'faltando');
+            marcarOrigemCadastro(areaSelect, 'area-origem', client.areaAtuacao ? 'cadastro' : 'faltando');
+        }
         if (prospeccaoSelect.value === 'Sim') {
             potencialSelect.value = client.potencialCliente || '';
         }
@@ -2677,6 +2739,13 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
         dataVisitaMenu.classList.remove('visible');
         horarioMenu.classList.remove('visible');
     };
+    // No celular, o 📅/🕒 já abre direto o seletor nativo de data/hora do
+    // aparelho (showPicker) em vez de só mostrar o campo pra tocar de novo.
+    // Onde o navegador não suporta, fica como antes (menu com o campo).
+    const abrirSeletorNativo = (picker) => {
+        if (!window.matchMedia('(pointer: coarse)').matches || typeof picker.showPicker !== 'function') return;
+        try { picker.showPicker(); } catch (e) { /* segue com o menu */ }
+    };
 
     openDatePickerButton.addEventListener('click', (event) => {
         event.stopPropagation();
@@ -2685,6 +2754,7 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
         if (shouldOpen) {
             dataVisitaMenu.classList.add('visible');
             dataVisitaPicker.focus();
+            abrirSeletorNativo(dataVisitaPicker);
         }
     });
     dataVisitaPicker.addEventListener('change', () => {
@@ -2717,6 +2787,7 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
         if (shouldOpen) {
             horarioMenu.classList.add('visible');
             horarioPicker.focus();
+            abrirSeletorNativo(horarioPicker);
         }
     });
     horarioPicker.addEventListener('change', () => {
@@ -3007,6 +3078,10 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
         const result = await createVisit(payload);
         if (result && (result.status === 'success' || result.status === 'queued')) {
             const createdVisits = Array.isArray(result.visits) ? result.visits.map(v => normalizeVisit(v)) : [];
+            // Próxima Nova Visita já vem com o mesmo veículo e as mesmas
+            // pessoas a notificar (sempre dá pra trocar).
+            salvarPreferencia('veiculo', payload.veiculo);
+            salvarPreferencia('notificar', Array.isArray(payload.notificarUsuarios) ? payload.notificarUsuarios.slice(0, 10) : []);
             state.currentVisit = normalizeVisit(result.visit || createdVisits[0] || payload);
             if (radarClienteId) {
                 // Best-effort, sem garantia transacional com a criação da Visita

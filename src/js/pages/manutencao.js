@@ -1,4 +1,5 @@
 import { state, navigateTo } from '../app.js';
+import { atalhosVisitasHtml, wireAtalhosVisitas } from '../utils/recentes.js';
 import { callAPI, saveCache, loadCache, ensureFormData, attemptOrQueue } from '../api.js';
 import { escapeHtml, isAdminOrGerenteUser, normalizeManutencao, titleCase, clienteSearchItem, findClienteByNome, multiCheckFilterFieldHtml, fieldIconSvg } from '../utils/format.js';
 import {
@@ -1927,6 +1928,7 @@ export async function renderManutencaoFormPage(record, options) {
             <button type="button" class="text-link" id="mnt-draft-discard">Descartar</button>
         </div>` : ''}
         <form id="manutencao-form" class="card form-card form-layout">
+            ${isEdit || m.cliente ? '' : atalhosVisitasHtml()}
             <div class="form-group full-width">
                 <label for="mnt-cliente">Cliente</label>
                 <div class="searchable-select">
@@ -2039,6 +2041,15 @@ export async function renderManutencaoFormPage(record, options) {
             document.querySelectorAll('.radio-pill[data-tipo-mnt]').forEach((b) => b.classList.toggle('is-checked', b === btn));
         }));
     }
+
+    // Atalho "a partir da visita": cliente + cidade da visita recente (o
+    // técnico já vem do usuário logado, como sempre).
+    wireAtalhosVisitas(document.getElementById('manutencao-form'), ({ cliente, cidade }) => {
+        document.getElementById('mnt-cliente').value = cliente;
+        const cadastro = findClienteByNome(clientes, cliente);
+        document.getElementById('mnt-cidade').value = cidade || (cadastro && cadastro.cidade) || document.getElementById('mnt-cidade').value;
+        document.getElementById('mnt-cliente').dispatchEvent(new Event('input', { bubbles: true }));
+    });
 
     const sigTecnico = document.getElementById('mnt-signature-tecnico');
     const sigCliente = document.getElementById('mnt-signature-cliente');
