@@ -403,7 +403,11 @@ function fillAdminContent(mainContent, data, emailConfig, options = {}) {
                     <p class="helper-text" style="text-align:left;margin:0">Todo dia de manhã, quem tem um agendamento pendente marcado pra daqui a exatamente 7 dias recebe um aviso (e-mail + notificação) — vale pra qualquer dono de agendamento (admin, gerente ou vendedor), inclusive os gerados automaticamente por prazo de campanha.</p>
                     <label style="display:flex;align-items:center;gap:0.6rem;font-size:0.87rem;font-weight:500;cursor:pointer">
                         <input type="checkbox" id="config-lembrete-agendamento" style="width:auto;accent-color:var(--primary)" ${isConfigOn(emailConfig.lembrete_agendamento_ativo) ? 'checked' : ''}>
-                        Ativo
+                        Ativo (7 dias antes)
+                    </label>
+                    <label style="display:flex;align-items:center;gap:0.6rem;font-size:0.87rem;font-weight:500;cursor:pointer">
+                        <input type="checkbox" id="config-lembrete-agendamento-dia" style="width:auto;accent-color:var(--primary)" ${isConfigOn(emailConfig.lembrete_agendamento_dia_ativo) ? 'checked' : ''}>
+                        Avisar também no dia do retorno (notificação no celular, de manhã)
                     </label>
                     <div style="display:flex;gap:0.5rem;flex-wrap:wrap">
                         <button type="button" id="save-lembrete-agendamento" class="primary-button">Salvar</button>
@@ -1399,7 +1403,8 @@ export function bindAdminEvents(data) {
 
     document.getElementById('save-lembrete-agendamento')?.addEventListener('click', async () => {
         const result = await saveEmailConfig({
-            lembrete_agendamento_ativo: document.getElementById('config-lembrete-agendamento').checked ? 'true' : 'false'
+            lembrete_agendamento_ativo: document.getElementById('config-lembrete-agendamento').checked ? 'true' : 'false',
+            lembrete_agendamento_dia_ativo: document.getElementById('config-lembrete-agendamento-dia').checked ? 'true' : 'false'
         });
         if (result.status === 'success') { showToast('Configuração salva.'); }
         else { showToast(result.message || 'Não foi possível salvar.', true); }

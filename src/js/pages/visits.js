@@ -1320,6 +1320,8 @@ export async function renderCalendarPage(options) {
     // Uma flag só pras duas seções: ativar numa já ativa a outra também.
     let selecaoAtiva = false;
     const selecionados = new Set();
+    // Lista "Retornos do mês" embaixo do calendário: recolhida por padrão.
+    let listaMesAberta = false;
 
     // Reaproveitado tanto pelo painel do dia clicado quanto pela lista
     // "todos os agendamentos" sempre visível abaixo do calendário — só a
@@ -1352,14 +1354,20 @@ export async function renderCalendarPage(options) {
                     : `<span class="status-tag preventiva">Retorno agendado</span>`}
             </div>
             <div class="item-meta">${escapeHtml([a.campanhaOrigemId && a.vendedor ? `👤 ${a.vendedor}` : '', a.cidade, showDate ? a.dataAgendada : '', a.observacao].filter(Boolean).join(' · ')) || '-'}</div>
-            <div class="ag-actions-row" style="display:flex;gap:0.9rem;margin-top:0.5rem;flex-wrap:wrap">
-                <button type="button" class="text-link" data-ag-done="${escapeHtml(a.id)}">Concluído</button>
-                <button type="button" class="text-link" data-ag-cancel="${escapeHtml(a.id)}">Cancelar</button>
-                <button type="button" class="text-link" data-ag-edit-date="${escapeHtml(a.id)}">Mudar data</button>
-                <button type="button" class="text-link" data-ag-edit-obs="${escapeHtml(a.id)}">Editar texto</button>
-                <button type="button" class="text-link" data-ag-ics="${escapeHtml(a.id)}">Salvar na agenda</button>
-                <button type="button" class="text-link" data-ag-share="${escapeHtml(a.id)}">Compartilhar</button>
-                ${notifyOptionsAg.length ? `<button type="button" class="text-link" data-ag-notify="${escapeHtml(a.id)}">Notificar</button>` : ''}
+            <div class="ag-actions-row">
+                <!-- As duas ações mais usadas à vista; o resto no menu "⋯" (mesmo padrão dos cartões de Visitas). -->
+                <button type="button" class="mini-button ag-action-main" data-ag-done="${escapeHtml(a.id)}">✅ Concluído</button>
+                <button type="button" class="mini-button ag-action-main" data-ag-edit-date="${escapeHtml(a.id)}">📅 Mudar data</button>
+                <div class="visit-agenda-menu-wrap ag-more-wrap">
+                    <button type="button" class="mini-button ag-more-btn" data-ag-more aria-haspopup="true" aria-expanded="false" aria-label="Mais ações do retorno">⋯</button>
+                    <div class="visit-agenda-menu" role="menu">
+                        <button type="button" role="menuitem" data-ag-edit-obs="${escapeHtml(a.id)}">✏️ Editar texto</button>
+                        <button type="button" role="menuitem" data-ag-ics="${escapeHtml(a.id)}">🗓️ Salvar na agenda do celular</button>
+                        <button type="button" role="menuitem" data-ag-share="${escapeHtml(a.id)}">🔗 Compartilhar</button>
+                        ${notifyOptionsAg.length ? `<button type="button" role="menuitem" data-ag-notify="${escapeHtml(a.id)}">🔔 Notificar</button>` : ''}
+                        <button type="button" role="menuitem" class="ag-menu-danger" data-ag-cancel="${escapeHtml(a.id)}">✖ Cancelar retorno</button>
+                    </div>
+                </div>
             </div>
             <div class="ag-edit-date-row" style="display:none;gap:0.5rem;margin-top:0.5rem;flex-wrap:wrap">
                 <input type="date" class="ag-edit-date-input" value="${escapeHtml(formatInputDateFromDisplay(a.dataAgendada) || '')}">
@@ -1554,6 +1562,27 @@ export async function renderCalendarPage(options) {
     // quebrariam document.getElementById (pega sempre o primeiro).
     const bindAgendamentoRowActions = (container, sourceList, opts = {}) => {
         const onMutated = opts.onMutated || (() => {});
+        // Menu "⋯" de cada retorno: abre/fecha; escolher um item ou tocar
+        // fora fecha.
+        container.querySelectorAll('[data-ag-more]').forEach((b) => {
+            const menu = b.nextElementSibling;
+            b.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const abrir = !menu.classList.contains('is-open');
+                document.querySelectorAll('.ag-more-wrap .visit-agenda-menu.is-open').forEach((m) => {
+                    m.classList.remove('is-open');
+                    m.previousElementSibling?.setAttribute('aria-expanded', 'false');
+                });
+                menu.classList.toggle('is-open', abrir);
+                b.setAttribute('aria-expanded', String(abrir));
+            });
+            menu.addEventListener('click', () => { menu.classList.remove('is-open'); b.setAttribute('aria-expanded', 'false'); }, true);
+        });
+        addDocumentClickListener((e) => {
+            if (!e.target.closest('.ag-more-wrap')) {
+                document.querySelectorAll('.ag-more-wrap .visit-agenda-menu.is-open').forEach((m) => m.classList.remove('is-open'));
+            }
+        });
         container.querySelectorAll('[data-ag-done]').forEach((b) => {
             b.addEventListener('click', async () => {
                 setSaving(true, b, '');
@@ -1781,18 +1810,32 @@ export async function renderCalendarPage(options) {
             return;
         }
 
+        // Lista do mês recolhida por padrão — tocar no dia do calendário já
+        // mostra os retornos daquele dia; aqui é a visão do mês inteiro, sob
+        // demanda (abre sozinha no modo "Selecionar").
+        const aberta = listaMesAberta || selecaoAtiva;
         sectionEl.innerHTML = `
-            <div class="visit-month-header">
-                <h3>📌 Retornos agendados — ${escapeHtml(monthLabelCap)}</h3>
-                <span>${pending.length} pendente(s) · <span class="text-link" role="button" tabindex="0" id="ag-mes-sel-toggle">${selecaoAtiva ? 'Cancelar seleção' : '☑️ Selecionar'}</span></span>
-            </div>
-            <div class="visits-list">${pending.map((a) => agendamentoCardHtml(a, { showDate: true, selectMode: selecaoAtiva })).join('')}</div>
+            <button type="button" class="ag-mes-toggle" id="ag-mes-toggle" aria-expanded="${aberta}" aria-controls="ag-mes-lista">
+                <span>📌 <strong>${pending.length}</strong> retorno${pending.length === 1 ? '' : 's'} em ${escapeHtml(monthLabelCap)}</span>
+                <span class="ag-mes-toggle-cta">${aberta ? 'Ocultar lista ▴' : 'Ver lista ▾'}</span>
+            </button>
+            ${aberta ? `
+            <div class="ag-mes-lista" id="ag-mes-lista">
+                <div class="ag-mes-sel-row"><span class="text-link" role="button" tabindex="0" id="ag-mes-sel-toggle">${selecaoAtiva ? 'Cancelar seleção' : '☑️ Selecionar vários'}</span></div>
+                <div class="visits-list">${pending.map((a) => agendamentoCardHtml(a, { showDate: true, selectMode: selecaoAtiva })).join('')}</div>
+            </div>` : ''}
         `;
+        document.getElementById('ag-mes-toggle')?.addEventListener('click', () => {
+            listaMesAberta = !aberta;
+            if (!listaMesAberta && selecaoAtiva) { selecaoAtiva = false; selecionados.clear(); render(); return; }
+            renderAgendamentosSection();
+        });
         document.getElementById('ag-mes-sel-toggle')?.addEventListener('click', () => {
             selecaoAtiva = !selecaoAtiva;
             if (!selecaoAtiva) selecionados.clear();
             render();
         });
+        if (!aberta) return;
         if (selecaoAtiva) {
             bindAgendamentoSelectCheckboxes(sectionEl);
         } else {

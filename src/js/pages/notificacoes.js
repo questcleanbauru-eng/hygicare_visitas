@@ -34,7 +34,7 @@ function kindCount(v, kind) {
     return kind.isArray ? (raw || []).length : (raw || 0);
 }
 
-export async function renderNotificacoesPage() {
+export async function renderNotificacoesPage(options = {}) {
     const main = document.getElementById('main-content');
     main.innerHTML = skeletonList(4);
     const isGestor = isAdminOrGerenteUser();
@@ -221,6 +221,8 @@ export async function renderNotificacoesPage() {
     };
     let avisosCount = notificacoesVisiveis.length;
     const g0 = grupos();
+    // options.tab: notificação "Retorno hoje" abre direto na aba Hoje.
+    if (options && ['vencidas', 'hoje', 'proximas', 'avisos'].includes(options.tab)) state.pendTab = options.tab;
     let pendTab = state.pendTab || (g0.vencidas.length ? 'vencidas' : g0.hoje.length ? 'hoje' : g0.proximas.length ? 'proximas' : 'avisos');
     const PEND_COR = { retorno: '#a855f7', lembrete: TILE_CORES.lembretes };
     const amanhaIso = () => { const d = new Date(); d.setDate(d.getDate() + 1); return d.toISOString().slice(0, 10); };

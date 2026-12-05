@@ -891,3 +891,23 @@
 /* Lista do dia ao lado do calendário: uma coluna só (a grade de várias
    colunas da lista de Visitas apertava os cartões). */
 #cal-day-panel .visits-list { display: flex; flex-direction: column; gap: 0.4rem; }
+
+/* Cartão de retorno: Concluído e Mudar data à vista, resto no "⋯". */
+.ag-actions-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-top: 0.5rem; }
+.ag-actions-row .mini-button { min-height: 38px; }
+.ag-more-wrap { margin-left: auto; }
+.ag-more-btn { min-width: 44px; font-size: 1.1rem; font-weight: 700; line-height: 1; }
+.ag-more-wrap .visit-agenda-menu { min-width: 220px; z-index: 30; }
+.ag-more-wrap .visit-agenda-menu button { min-height: 42px; font-size: 0.84rem; }
+.ag-more-wrap .visit-agenda-menu .ag-menu-danger { color: var(--danger); border-top: 1px solid var(--border); }
+.card:has(.ag-more-wrap .visit-agenda-menu.is-open) { position: relative; z-index: 20; }
+
+/* "Retornos do mês" recolhido numa linha só. */
+.ag-mes-toggle {
+    display: flex; align-items: center; justify-content: space-between; gap: 0.6rem;
+    width: 100%; min-height: 48px; padding: 0.2rem 0.1rem;
+    border: 0; background: none; font: inherit; font-size: 0.9rem; color: var(--text); text-align: left; cursor: pointer;
+}
+.ag-mes-toggle-cta { flex-shrink: 0; font-size: 0.82rem; font-weight: 600; color: var(--primary); }
+.ag-mes-lista { margin-top: 0.4rem; }
+.ag-mes-sel-row { display: flex; justify-content: flex-end; margin-bottom: 0.4rem; font-size: 0.82rem; }

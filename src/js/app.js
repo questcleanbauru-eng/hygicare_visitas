@@ -483,7 +483,7 @@ export async function navigateTo(page, options = {}, _fromPop = false) {
             await (await import('./pages/comodatos.js')).renderComodatoConferenciaPage();
             break;
         case 'notificacoes':
-            await (await import('./pages/notificacoes.js')).renderNotificacoesPage();
+            await (await import('./pages/notificacoes.js')).renderNotificacoesPage(options);
             break;
         default:
             await renderDashboard();
