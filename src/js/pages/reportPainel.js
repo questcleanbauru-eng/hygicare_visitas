@@ -200,7 +200,7 @@ function serieTemporal(visitas, de, ate) {
             if (d < de || d > ate) continue;
             n += porDia.get(d.getTime()) || 0;
         }
-        pontos.push({ label: `${String(s.getDate()).padStart(2, '0')}/${String(s.getMonth() + 1).padStart(2, '0')}`, titulo: `Semana de ${formatDateForDisplay(s)}`, n, fds: false });
+        pontos.push({ label: `${String(s.getDate()).padStart(2, '0')}<br>${['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'][s.getMonth()]}`, titulo: `Semana de ${formatDateForDisplay(s)}`, n, fds: false });
     }
     return { pontos, unidade: 'semana' };
 }
@@ -289,8 +289,40 @@ function kpis(lista) {
         <div class="rpt-kpi${k.alerta ? ' is-alert' : ''}"><strong>${k.valor}</strong><span>${k.rotulo}</span>${k.sub ? `<small>${k.sub}</small>` : ''}</div>`).join('')}</div>`;
 }
 
+// Ocultar/Mostrar por seção — preferência só deste aparelho (localStorage),
+// lembrada entre visitas. Seção oculta também não sai no PDF/impressão nem
+// no texto do WhatsApp (o exportado é o que está visível na tela).
+const OCULTAS_KEY = 'apv_relatorio_secoes_ocultas';
+function ocultas() { try { return new Set((localStorage.getItem(OCULTAS_KEY) || '').split('|').filter(Boolean)); } catch (e) { return new Set(); } }
+function setOculta(key, on) {
+    const s = ocultas(); if (on) s.add(key); else s.delete(key);
+    try { localStorage.setItem(OCULTAS_KEY, [...s].join('|')); } catch (e) {}
+}
+function chaveSecao(titulo) {
+    return String(titulo).replace(/\s*\(.*?\)\s*/g, '').replace(/^Visitas por (dia|semana)$/, 'Visitas no tempo').trim();
+}
+function estaOculta(titulo) { return ocultas().has(chaveSecao(titulo)); }
+
 function secao(titulo, corpo, extraCls = '') {
-    return `<section class="report-section rpt-sec ${extraCls}"><h3>${titulo}</h3>${corpo}</section>`;
+    const key = chaveSecao(titulo);
+    const oculta = ocultas().has(key);
+    return `<section class="report-section rpt-sec ${extraCls}${oculta ? ' is-collapsed' : ''}" data-rpt-sec="${escapeHtml(key)}">
+        <button type="button" class="rpt-sec-head" data-rpt-sec-toggle aria-expanded="${!oculta}" title="${oculta ? 'Mostrar' : 'Ocultar'}">
+            <h3>${titulo}</h3><span class="rpt-sec-chev no-print" aria-hidden="true">▾</span>
+        </button>
+        <div class="rpt-sec-body"${oculta ? ' hidden' : ''}>${corpo}</div>
+    </section>`;
+}
+
+// Abas da tela (só na tela — no PDF/impressão sai tudo, menos o que estiver
+// oculto). A aba escolhida fica guardada por modelo enquanto o app está aberto.
+function abasHtml(abas, ativa) {
+    return `
+        <div class="rpt-abas no-print" role="tablist">
+            ${abas.map((a) => `<button type="button" role="tab" class="rpt-aba${a.key === ativa ? ' is-active' : ''}" data-rpt-aba="${a.key}" aria-selected="${a.key === ativa}">${a.label}${a.badge ? ` <span class="rpt-aba-n">${a.badge}</span>` : ''}</button>`).join('')}
+        </div>
+        ${abas.map((a) => `<div class="rpt-aba-painel${a.key === ativa ? '' : ' is-inativa'}" data-rpt-aba-painel="${a.key}" role="tabpanel">
+            <p class="rpt-aba-titulo-print">${a.label}</p>${a.html}</div>`).join('')}`;
 }
 
 function periodoTexto(f) {
@@ -299,13 +331,14 @@ function periodoTexto(f) {
     return de.getTime() === ate.getTime() ? formatDateForDisplay(de) : `${formatDateForDisplay(de)} a ${formatDateForDisplay(ate)}`;
 }
 
-function cabecalho({ logo, titulo, linhas }) {
+function cabecalho({ logo, titulo, linhas, compacto }) {
     return `
-        <div class="rpt-head">
+        <div class="rpt-head rpt-print-only">
             <div class="rpt-brand">${logo ? `<img src="${escapeHtml(logo)}" alt="" class="rpt-logo">` : ''}<span>Hygicare</span></div>
             <h2 class="rpt-title">${titulo}</h2>
             ${linhas.filter(Boolean).map((l) => `<p class="rpt-sub">${l}</p>`).join('')}
-        </div>`;
+        </div>
+        <p class="rpt-head-compacto no-print">${compacto}</p>`;
 }
 
 function topClientes(visitas) {
@@ -360,14 +393,14 @@ export async function renderReportPainelPage() {
     mainContent.innerHTML = `
         ${renderBreadcrumb([{ label: 'Início', page: 'dashboard' }, { label: 'Relatório' }])}
         <div class="page-header no-print">
-            <div><h2>Relatório</h2><p class="page-subtitle">Escolha o período, o vendedor e o modelo</p></div>
+            <div><h2>Relatório</h2></div>
             <div class="rpt-export-wrap" id="rpt-export-wrap">
-                <button type="button" class="primary-btn" id="rpt-export-btn" aria-haspopup="true" aria-expanded="false">Exportar / Compartilhar ▾</button>
+                <button type="button" class="rpt-export-btn" id="rpt-export-btn" aria-haspopup="true" aria-expanded="false" title="Exportar / Compartilhar">⤴ Exportar</button>
                 <div class="rpt-export-menu" id="rpt-export-menu" role="menu" hidden>
                     <p class="rpt-export-scope" id="rpt-export-scope"></p>
                     <button type="button" role="menuitem" data-rpt-export="whatsapp">💬 Compartilhar via WhatsApp <small>texto com o resumo da tela</small></button>
-                    <button type="button" role="menuitem" data-rpt-export="pdf">📄 Baixar PDF <small>a tela como está, em PDF</small></button>
-                    <button type="button" role="menuitem" data-rpt-export="print">🖨️ Imprimir</button>
+                    <button type="button" role="menuitem" data-rpt-export="pdf">📄 Baixar PDF <small>relatório completo (todas as abas), menos o que estiver oculto</small></button>
+                    <button type="button" role="menuitem" data-rpt-export="print">🖨️ Imprimir <small>mesmo conteúdo do PDF</small></button>
                 </div>
             </div>
         </div>
@@ -411,7 +444,16 @@ function renderControles(ctx) {
     if (!el) return;
     const f = filtros();
     const adm = isAdmGer();
+    let filtrosOcultos = false;
+    try { filtrosOcultos = localStorage.getItem('apv_relatorio_filtros_ocultos') === '1'; } catch (e) {}
+    const resumoFiltros = [f.atalho ? ATALHOS[f.atalho] : periodoTexto(f), adm ? (f.vendedor ? titleCase(f.vendedor) : 'Todos os vendedores') : '', adm ? (f.modelo === 'vendedor' ? 'Modelo Vendedor' : 'Modelo Diretoria') : ''].filter(Boolean).join(' · ');
+    el.classList.toggle('is-collapsed', filtrosOcultos);
     el.innerHTML = `
+        <button type="button" class="rpt-ctrl-head" id="rpt-ctrl-toggle" aria-expanded="${!filtrosOcultos}" title="${filtrosOcultos ? 'Mostrar filtros' : 'Ocultar filtros'}">
+            <span class="rpt-ctrl-resumo"><strong>Filtros</strong>${filtrosOcultos ? ` · ${escapeHtml(resumoFiltros)}` : ''}</span>
+            <span class="rpt-sec-chev" aria-hidden="true">▾</span>
+        </button>
+        <div class="rpt-ctrl-body"${filtrosOcultos ? ' hidden' : ''}>
         <div class="rpt-atalhos pill-row" role="group" aria-label="Atalhos de período">
             ${Object.entries(ATALHOS).map(([k, t]) => `<button type="button" class="pill${f.atalho === k ? ' active' : ''}" data-rpt-atalho="${k}">${t}</button>`).join('')}
         </div>
@@ -429,7 +471,12 @@ function renderControles(ctx) {
                 </div>
             </div>` : `
             <div class="form-group"><label>Vendedor</label><p class="rpt-fixo">${escapeHtml(titleCase(state.currentUser?.name || ''))} <span class="helper-text">(seus dados)</span></p></div>`}
+        </div>
         </div>`;
+    el.querySelector('#rpt-ctrl-toggle').addEventListener('click', () => {
+        try { localStorage.setItem('apv_relatorio_filtros_ocultos', filtrosOcultos ? '0' : '1'); } catch (e) {}
+        renderControles(ctx);
+    });
     el.querySelectorAll('[data-rpt-atalho]').forEach((b) => b.addEventListener('click', () => {
         const { de, ate } = rangeDoAtalho(b.dataset.rptAtalho);
         Object.assign(f, { de: isoDe(de), ate: isoDe(ate), atalho: b.dataset.rptAtalho });
@@ -509,6 +556,21 @@ function desenhar(ctx) {
     const scope = document.getElementById('rpt-export-scope');
     if (scope) scope.textContent = `${f.modelo === 'vendedor' ? 'Modelo Vendedor' : 'Modelo Diretoria'} · ${periodoTexto(f)} · ${f.vendedor ? titleCase(f.vendedor) : 'Todos os vendedores'}`;
 
+    body.querySelectorAll('[data-rpt-sec-toggle]').forEach((b) => b.addEventListener('click', () => {
+        const sec = b.closest('[data-rpt-sec]');
+        const corpo = sec.querySelector('.rpt-sec-body');
+        corpo.hidden = !corpo.hidden;
+        sec.classList.toggle('is-collapsed', corpo.hidden);
+        b.title = corpo.hidden ? 'Mostrar' : 'Ocultar';
+        b.setAttribute('aria-expanded', String(!corpo.hidden));
+        setOculta(sec.dataset.rptSec, corpo.hidden);
+    }));
+    body.querySelectorAll('[data-rpt-aba]').forEach((b) => b.addEventListener('click', () => {
+        f.abas = f.abas || {};
+        f.abas[f.modelo] = b.dataset.rptAba;
+        body.querySelectorAll('[data-rpt-aba]').forEach((x) => { const on = x === b; x.classList.toggle('is-active', on); x.setAttribute('aria-selected', String(on)); });
+        body.querySelectorAll('[data-rpt-aba-painel]').forEach((p) => p.classList.toggle('is-inativa', p.dataset.rptAbaPainel !== b.dataset.rptAba));
+    }));
     body.querySelectorAll('[data-rpt-open]').forEach((b) => b.addEventListener('click', () => navigateTo(b.dataset.rptOpen, { id: b.dataset.id })));
     body.querySelectorAll('[data-rpt-mais]').forEach((b) => b.addEventListener('click', () => {
         const k = b.dataset.rptMais;
@@ -518,14 +580,22 @@ function desenhar(ctx) {
     body.querySelector('[data-rpt-todas]')?.addEventListener('click', () => { _paginas.ultimas = 20; desenhar(ctx); });
 }
 
+function rodape() {
+    return `<p class="rpt-rodape">Gerado por ${escapeHtml(state.currentUser?.name || '')} em ${new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</p>`;
+}
+
 function modeloDiretoria(ctx, r, f, logo, retornoPorVisita) {
     const vendedoresIncluidos = new Set([...r.visitas.map((v) => titleCase(v.vendedorGerente)), ...r.propostas.map((p) => titleCase(p.vendedor)), ...r.funil.map((x) => titleCase(x.vendedor))].filter(Boolean)).size;
     const ganhas = r.propostas.filter(ganha).length;
     const conv = r.propostas.length ? Math.round(ganhas / r.propostas.length * 100) : 0;
     const atrasados = r.pendentes.filter((x) => parseDisplayDate(x.dataAgendada) < r.h).length;
     const cv = { comVendedor: !f.vendedor };
+    const quem = f.vendedor ? escapeHtml(titleCase(f.vendedor)) : `${vendedoresIncluidos} vendedor(es)`;
+    const serie = serieTemporal(r.visitas, r.de, r.ate);
+    const temRanking = Object.keys(ctx.metas).some((n) => r.visitas.some((v) => titleCase(v.vendedorGerente) === n));
+    const ativa = (f.abas && f.abas.diretoria) || 'resumo';
     return `
-        ${cabecalho({ logo, titulo: 'Visão da equipe', linhas: [
+        ${cabecalho({ logo, titulo: 'Visão da equipe', compacto: `<strong>Visão da equipe</strong> · ${escapeHtml(periodoTexto(f))} · ${quem}`, linhas: [
             `Período: <strong>${escapeHtml(periodoTexto(f))}</strong>`,
             f.vendedor ? `Vendedor: <strong>${escapeHtml(titleCase(f.vendedor))}</strong>` : `<strong>${vendedoresIncluidos}</strong> vendedor(es) com atividade no período`
         ] })}
@@ -535,19 +605,24 @@ function modeloDiretoria(ctx, r, f, logo, retornoPorVisita) {
             { valor: r.propostas.length ? conv + '%' : '—', rotulo: 'Conversão', sub: r.propostas.length ? `${ganhas} ganha(s) de ${r.propostas.length}` : 'sem propostas no período' },
             { valor: r.pendentes.length, rotulo: 'Retornos pendentes', sub: atrasados ? `${atrasados} atrasado(s)` : 'nenhum atrasado', alerta: atrasados > 0 }
         ])}
-        ${(() => { const serie = serieTemporal(r.visitas, r.de, r.ate); return secao(`Visitas por ${serie.unidade}`, vbarChart(serie)); })()}
-        <div class="rpt-grid2">
-            ${!f.vendedor ? secao('Visitas por vendedor', hbarChart(contar(r.visitas, (v) => titleCase(v.vendedorGerente)), { limite: 15 })) : ''}
-            ${secao('Visitas por tipo', hbarChart(contar(r.visitas, (v) => v.tipoVisita)))}
-            ${secao('Visitas por cidade', hbarChart(contar(r.visitas, (v) => titleCase(v.cidade))))}
-            ${secao('Funil da equipe — etapas', funilEtapas(r.funil) + '<p class="rpt-nota">Oportunidades criadas no período, pela etapa atual.</p>')}
-        </div>
-        ${!f.vendedor ? secao(Object.keys(ctx.metas).length && Object.keys(ctx.metas).some((n) => r.visitas.some((v) => titleCase(v.vendedorGerente) === n)) ? 'Ranking de vendedores' : 'Visitas e propostas por vendedor', porVendedorTabela(r, ctx.metas)) : ''}
-        ${secao('Top clientes (2 visitas ou mais)', topClientes(r.visitas))}
-        ${secao(`Histórico de visitas (${r.visitas.length})`, paginada('visitas', r.visitas, (v) => visitaItem(v, { ...cv, retornoPorVisita }), 'Nenhuma visita no período.'))}
-        ${secao(`Propostas (${r.propostas.length})`, paginada('propostas', r.propostas, (p) => propostaItem(p, cv), 'Nenhuma proposta no período.'))}
-        ${secao(`Funil (${r.funil.length})`, paginada('funil', r.funil, (x) => funilItem(x, cv), 'Nenhuma oportunidade criada no período.'))}
-        <p class="rpt-rodape">Gerado por ${escapeHtml(state.currentUser?.name || '')} em ${new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</p>`;
+        ${abasHtml([
+            { key: 'resumo', label: 'Resumo', html: `
+                ${secao(`Visitas por ${serie.unidade}`, vbarChart(serie))}
+                ${!f.vendedor ? secao(temRanking ? 'Ranking de vendedores' : 'Visitas e propostas por vendedor', porVendedorTabela(r, ctx.metas)) : ''}` },
+            { key: 'detalhes', label: 'Detalhes', html: `
+                <div class="rpt-grid2 rpt-leve">
+                    ${!f.vendedor ? secao('Visitas por vendedor', hbarChart(contar(r.visitas, (v) => titleCase(v.vendedorGerente)), { limite: 15 })) : ''}
+                    ${secao('Visitas por tipo', hbarChart(contar(r.visitas, (v) => v.tipoVisita)))}
+                    ${secao('Visitas por cidade', hbarChart(contar(r.visitas, (v) => titleCase(v.cidade))))}
+                    ${secao('Funil da equipe — etapas', funilEtapas(r.funil) + '<p class="rpt-nota">Oportunidades criadas no período, pela etapa atual.</p>')}
+                    ${secao('Top clientes (2 visitas ou mais)', topClientes(r.visitas))}
+                </div>` },
+            { key: 'listas', label: 'Listas', badge: r.visitas.length + r.propostas.length + r.funil.length, html: `
+                ${secao(`Histórico de visitas (${r.visitas.length})`, paginada('visitas', r.visitas, (v) => visitaItem(v, { ...cv, retornoPorVisita }), 'Nenhuma visita no período.'))}
+                ${secao(`Propostas (${r.propostas.length})`, paginada('propostas', r.propostas, (p) => propostaItem(p, cv), 'Nenhuma proposta no período.'))}
+                ${secao(`Funil (${r.funil.length})`, paginada('funil', r.funil, (x) => funilItem(x, cv), 'Nenhuma oportunidade criada no período.'))}` }
+        ], ativa)}
+        ${rodape()}`;
 }
 
 function modeloVendedor(ctx, r, f, logo, retornoPorVisita) {
@@ -558,8 +633,10 @@ function modeloVendedor(ctx, r, f, logo, retornoPorVisita) {
     const ultimas = r.visitas.slice(0, nUlt);
     const cv = { comVendedor: false, retornoPorVisita };
     const proximas = r.proximas.slice(0, _paginas.proximas || PAGE);
+    const atrasados = r.pendentes.filter((x) => parseDisplayDate(x.dataAgendada) < r.h).length;
+    const ativa = (f.abas && f.abas.vendedor) || 'resumo';
     return `
-        ${cabecalho({ logo, titulo: `Olá, ${escapeHtml(primeiro)}!`, linhas: [
+        ${cabecalho({ logo, titulo: `Olá, ${escapeHtml(primeiro)}!`, compacto: `<strong>Olá, ${escapeHtml(primeiro)}!</strong> · ${escapeHtml(periodoTexto(f))}${gerente ? ` · Gerente: ${escapeHtml(gerente)}` : ''}`, linhas: [
             `Relatório de <strong>${escapeHtml(nome)}</strong>`,
             gerente ? `Gerente responsável: <strong>${escapeHtml(gerente)}</strong>` : '',
             `Período: <strong>${escapeHtml(periodoTexto(f))}</strong>`
@@ -567,22 +644,25 @@ function modeloVendedor(ctx, r, f, logo, retornoPorVisita) {
         ${kpis([
             { valor: r.visitas.length, rotulo: 'Visitas' },
             { valor: r.propostas.length, rotulo: 'Propostas' },
-            { valor: r.pendentes.length, rotulo: 'Retornos pendentes', sub: (() => { const a = r.pendentes.filter((x) => parseDisplayDate(x.dataAgendada) < r.h).length; return a ? `${a} atrasado(s)` : 'nenhum atrasado'; })(), alerta: r.pendentes.some((x) => parseDisplayDate(x.dataAgendada) < r.h) }
+            { valor: r.pendentes.length, rotulo: 'Retornos pendentes', sub: atrasados ? `${atrasados} atrasado(s)` : 'nenhum atrasado', alerta: atrasados > 0 }
         ])}
-        ${secao(`Últimas visitas`, r.visitas.length ? `
-            <div class="rpt-lista">${ultimas.map((v) => visitaItem(v, cv)).join('')}</div>
-            ${r.visitas.length > ultimas.length ? (nUlt === 5
-                ? `<button type="button" class="text-link rpt-mais no-print" data-rpt-todas>Ver todas do período (${r.visitas.length})</button>`
-                : `<button type="button" class="text-link rpt-mais no-print" data-rpt-mais="ultimas">Ver mais (${r.visitas.length - ultimas.length} restantes)</button>`) : ''}
-        ` : '<p class="helper-text rpt-vazio">Nenhuma visita no período.</p>', 'rpt-sec-destaque')}
-        ${secao(`Próximas ações (${r.proximas.length})`, r.proximas.length ? `
-            <div class="rpt-lista">${proximas.map((x) => retornoItem(x, r.h, { comVendedor: false })).join('')}</div>
-            ${r.proximas.length > proximas.length ? `<button type="button" class="text-link rpt-mais no-print" data-rpt-mais="proximas">Ver mais (${r.proximas.length - proximas.length} restantes)</button>` : ''}
-            <p class="rpt-nota">Retornos agendados ainda pendentes (atrasados primeiro).</p>
-        ` : '<p class="helper-text rpt-vazio">Nenhum retorno pendente.</p>')}
-        ${secao(`Propostas (${r.propostas.length})`, paginada('propostas', r.propostas, (p) => propostaItem(p, cv), 'Nenhuma proposta no período.'))}
-        ${secao(`Funil (${r.funil.length})`, paginada('funil', r.funil, (x) => funilItem(x, cv), 'Nenhuma oportunidade criada no período.'))}
-        <p class="rpt-rodape">Gerado por ${escapeHtml(state.currentUser?.name || '')} em ${new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</p>`;
+        ${abasHtml([
+            { key: 'resumo', label: 'Visitas', html: secao(`Últimas visitas`, r.visitas.length ? `
+                <div class="rpt-lista">${ultimas.map((v) => visitaItem(v, cv)).join('')}</div>
+                ${r.visitas.length > ultimas.length ? (nUlt === 5
+                    ? `<button type="button" class="text-link rpt-mais no-print" data-rpt-todas>Ver todas do período (${r.visitas.length})</button>`
+                    : `<button type="button" class="text-link rpt-mais no-print" data-rpt-mais="ultimas">Ver mais (${r.visitas.length - ultimas.length} restantes)</button>`) : ''}
+            ` : '<p class="helper-text rpt-vazio">Nenhuma visita no período.</p>') },
+            { key: 'acoes', label: 'Próximas ações', badge: r.proximas.length || '', html: secao(`Próximas ações (${r.proximas.length})`, r.proximas.length ? `
+                <div class="rpt-lista">${proximas.map((x) => retornoItem(x, r.h, { comVendedor: false })).join('')}</div>
+                ${r.proximas.length > proximas.length ? `<button type="button" class="text-link rpt-mais no-print" data-rpt-mais="proximas">Ver mais (${r.proximas.length - proximas.length} restantes)</button>` : ''}
+                <p class="rpt-nota">Retornos agendados ainda pendentes (atrasados primeiro).</p>
+            ` : '<p class="helper-text rpt-vazio">Nenhum retorno pendente.</p>') },
+            { key: 'listas', label: 'Propostas e funil', badge: (r.propostas.length + r.funil.length) || '', html: `
+                ${secao(`Propostas (${r.propostas.length})`, paginada('propostas', r.propostas, (p) => propostaItem(p, cv), 'Nenhuma proposta no período.'))}
+                ${secao(`Funil (${r.funil.length})`, paginada('funil', r.funil, (x) => funilItem(x, cv), 'Nenhuma oportunidade criada no período.'))}` }
+        ], ativa)}
+        ${rodape()}`;
 }
 
 // ── Exportar / Compartilhar ──────────────────────────────────────────
@@ -595,12 +675,12 @@ function textoWhatsApp() {
         linhas.push(`*Hygicare — Relatório de ${titleCase(f.vendedor)}*`, `Período: ${periodoTexto(f)}`, '');
         linhas.push(`📋 Visitas: ${r.visitas.length}`, `📄 Propostas: ${r.propostas.length}`, `⏳ Retornos pendentes: ${r.pendentes.length}`);
         const n = Math.min(r.visitas.length, _paginas.ultimas || 5);
-        if (n) {
+        if (n && !estaOculta('Últimas visitas')) {
             linhas.push('', `*Últimas visitas*`);
             r.visitas.slice(0, n).forEach((v) => linhas.push(`- ${titleCase(v.cliente)} — ${v.dataVisita}${v.horario ? ' ' + v.horario : ''}${v.tipoVisita ? ` (${v.tipoVisita})` : ''}`));
         }
         const prox = r.proximas.slice(0, _paginas.proximas || PAGE);
-        if (prox.length) {
+        if (prox.length && !estaOculta('Próximas ações')) {
             linhas.push('', '*Próximas ações*');
             prox.forEach((x) => linhas.push(`- ${x.dataAgendada} — ${titleCase(x.cliente)}`));
         }
@@ -610,14 +690,14 @@ function textoWhatsApp() {
         linhas.push(`📋 Visitas: ${r.visitas.length}`, `📄 Propostas: ${r.propostas.length}`,
             `✅ Conversão: ${r.propostas.length ? Math.round(ganhas / r.propostas.length * 100) + `% (${ganhas} de ${r.propostas.length})` : '—'}`,
             `⏳ Retornos pendentes: ${r.pendentes.length}`);
-        const bloco = (titulo, entries, n = 5) => { if (!entries.length) return; linhas.push('', `*${titulo}*`); entries.slice(0, n).forEach(([k, v]) => linhas.push(`- ${titleCase(k)}: ${v}`)); };
+        const bloco = (titulo, entries, n = 5, secaoTitulo = titulo) => { if (!entries.length || estaOculta(secaoTitulo)) return; linhas.push('', `*${titulo}*`); entries.slice(0, n).forEach(([k, v]) => linhas.push(`- ${titleCase(k)}: ${v}`)); };
         if (!f.vendedor) bloco('Visitas por vendedor', contar(r.visitas, (v) => titleCase(v.vendedorGerente)), 10);
         bloco('Visitas por tipo', contar(r.visitas, (v) => v.tipoVisita));
         bloco('Visitas por cidade', contar(r.visitas, (v) => titleCase(v.cidade)));
         const etapas = contar(r.funil, (x) => FUNIL_ROTULOS[String(x.status || '').toUpperCase()] || titleCase(x.status));
-        bloco('Funil — etapas', etapas, 10);
+        bloco('Funil — etapas', etapas, 10, 'Funil da equipe — etapas');
         const top = contar(r.visitas, (v) => titleCase(v.cliente)).filter(([, n]) => n >= 2);
-        if (top.length) bloco('Top clientes (2+ visitas)', top.map(([c, n]) => [c, n + ' visitas']));
+        if (top.length) bloco('Top clientes (2+ visitas)', top.map(([c, n]) => [c, n + ' visitas']), 5, 'Top clientes');
     }
     return linhas.join('\n');
 }

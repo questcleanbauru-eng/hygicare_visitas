@@ -466,3 +466,63 @@
 .rpt-kpis.is-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .rpt-kpis.is-3 .rpt-kpi strong { font-size: 1.4rem; }
 .rpt-sec .helper-text, .rpt-detalhado .helper-text { text-align: left; }
+.rpt-sec-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.7rem; }
+.rpt-sec-head h3 { margin: 0 !important; }
+.rpt-sec.is-collapsed .rpt-sec-head { margin-bottom: 0; }
+.rpt-sec-toggle { flex-shrink: 0; }
+.rpt-ctrl-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.6rem; }
+.rpt-controls.is-collapsed .rpt-ctrl-head { margin-bottom: 0; }
+.rpt-ctrl-resumo { font-size: 0.85rem; color: var(--text-muted); min-width: 0; }
+.rpt-ctrl-resumo strong { color: var(--text); }
+@media print { .rpt-sec.is-collapsed { display: none !important; } }
+
+/* ── Relatório: versão mais limpa (abas, cabeçalho compacto, setas) ── */
+.rpt-print-only { display: none; }
+.rpt-aba-titulo-print { display: none; }
+.rpt-head-compacto { margin: 0 0 0.6rem; font-size: 0.88rem; color: var(--text-muted); }
+.rpt-head-compacto strong { color: var(--text); font-size: 1rem; }
+
+.rpt-export-btn {
+    display: inline-flex; align-items: center; gap: 0.3rem; min-height: 40px; padding: 0 0.9rem;
+    border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text);
+    font: inherit; font-size: 0.86rem; font-weight: 600; cursor: pointer;
+}
+.rpt-export-btn:hover, .rpt-export-btn[aria-expanded="true"] { border-color: var(--text-muted); }
+
+.rpt-sec-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; width: 100%;
+    margin: 0 0 0.7rem; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer;
+}
+.rpt-sec-head h3 { margin: 0 !important; }
+.rpt-sec-chev { font-size: 0.9rem; color: var(--text-muted); transition: transform 0.15s; width: 1.4rem; text-align: center; }
+.rpt-sec.is-collapsed .rpt-sec-chev { transform: rotate(-90deg); }
+.rpt-sec.is-collapsed .rpt-sec-head { margin-bottom: 0; }
+
+.rpt-abas { display: flex; gap: 0.25rem; margin: 0 0 0.75rem; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
+.rpt-abas::-webkit-scrollbar { display: none; }
+.rpt-aba {
+    flex-shrink: 0; padding: 0.55rem 0.8rem; border: 0; border-bottom: 2px solid transparent; background: none;
+    font: inherit; font-size: 0.88rem; font-weight: 600; color: var(--text-muted); cursor: pointer; margin-bottom: -1px;
+}
+.rpt-aba.is-active { color: var(--primary); border-bottom-color: var(--primary); }
+.rpt-aba-n { display: inline-block; min-width: 1.3rem; padding: 0 0.3rem; border-radius: 999px; background: var(--bg); color: var(--text-muted); font-size: 0.72rem; text-align: center; }
+.rpt-aba.is-active .rpt-aba-n { background: color-mix(in srgb, var(--primary) 12%, transparent); color: var(--primary); }
+.rpt-aba-painel.is-inativa { display: none; }
+
+/* Detalhes: os gráficos menores ficam num cartão só, sem caixa cada um */
+.rpt-leve { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 0.4rem 1rem; margin-bottom: 1rem; gap: 0 1.5rem; }
+.rpt-leve > .rpt-sec { border: 0; box-shadow: none; background: none; padding: 0.8rem 0; margin: 0; border-radius: 0; }
+.rpt-leve > .rpt-sec + .rpt-sec { border-top: 1px solid var(--border); }
+@media (min-width: 900px) {
+    .rpt-leve > .rpt-sec + .rpt-sec { border-top: 0; }
+    .rpt-leve > .rpt-sec:nth-child(n+3) { border-top: 1px solid var(--border); }
+}
+.rpt-leve .rpt-sec h3 { font-size: 0.88rem; }
+
+@media print {
+    .rpt-print-only { display: block; }
+    .rpt-aba-painel.is-inativa { display: block !important; }
+    .rpt-aba-titulo-print { display: block; margin: 0.8rem 0 0.4rem; font-size: 0.8rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: #64748b; border-bottom: 1px solid #e2e8f0; }
+}
+.rpt-ctrl-head { width: 100%; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.rpt-controls.is-collapsed .rpt-sec-chev { transform: rotate(-90deg); }
