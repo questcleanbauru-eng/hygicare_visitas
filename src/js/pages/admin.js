@@ -678,8 +678,16 @@ async function loadSaudeTab() {
     }
     const d = _saudeData;
     const geoTem = d.radarGeocodingLimite > 0;
+    // Versão do app (antes ficava no cabeçalho de todas as telas).
+    const appVersion = (typeof window !== 'undefined' && window.__APP_VERSION__) || null;
     container.innerHTML = `
         <div class="admin-stats-row" style="margin-bottom:1rem">
+            ${appVersion ? `<div class="admin-stat">
+                <div class="admin-stat-body">
+                    <strong class="admin-stat-num" title="Build ${escapeHtml(String(appVersion.label || ''))} · commit ${escapeHtml(String(appVersion.short || ''))}">v${escapeHtml(String(appVersion.build))}</strong>
+                    <span class="admin-stat-lbl">Versão do app</span>
+                </div>
+            </div>` : ''}
             <div class="admin-stat">
                 <div class="admin-stat-body">
                     <strong class="admin-stat-num">${d.usuariosAtivos7d}/${d.totalUsuarios}</strong>
@@ -2405,4 +2413,4 @@ export function renderLookupEditor(title, key, values = []) {
         </div>
     `;
 }
-
+

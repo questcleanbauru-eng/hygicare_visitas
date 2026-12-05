@@ -1591,7 +1591,10 @@ export async function renderCalendarPage(options) {
     // mesma visita à tela, mas volta a nascer oculta na próxima vez.
     let legendVisible = false;
     // Mesmo padrão do legendVisible — oculto por padrão.
-    let atrasadosVisible = false;
+    // options.abrirAtrasados: card "Vencidas" do Início já abre a seção de
+    // retornos atrasados de outros meses (os do mês em tela já aparecem
+    // na lista do mês, marcados como "Atrasado").
+    let atrasadosVisible = Boolean(options && options.abrirAtrasados);
     // Filtro por Tipo da Visita (Prospecção, Pedido, Close Manutenção...) —
     // só faz sentido junto do filtro "Visitas"/"Todos" (ver tipoFilterHtml);
     // persiste enquanto a pessoa navega entre meses/filtros na mesma visita
@@ -1975,7 +1978,10 @@ export async function renderCalendarPage(options) {
 }
 
 
-export async function renderVisitFormPage(visit = null, radarClienteId = null, routeContext = null) {
+// opcoes.prospeccaoInicial: 'Sim' abre a Nova Visita já com Prospecção
+// marcada (botão "Nova prospecção" do Início). Sem ele, segue como sempre:
+// nenhuma opção marcada até o usuário escolher.
+export async function renderVisitFormPage(visit = null, radarClienteId = null, routeContext = null, opcoes = {}) {
     ensureStyles('visits');
     const mainContent = document.getElementById('main-content');
     const isEdit = Boolean(visit && (visit.ID || visit.id));
@@ -2561,6 +2567,18 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
                 state.formDirty = false;
                 navigateTo('visit-new');
             });
+        }
+
+        // "Nova prospecção" (Início): marca Sim e já revela os campos de
+        // prospecção (cidade, área, potencial). Se um rascunho foi
+        // restaurado acima com Sim/Não já escolhido, o rascunho manda.
+        if (opcoes && opcoes.prospeccaoInicial === 'Sim' && !document.querySelector('input[name="prospeccao"]:checked')) {
+            const simRadio = document.querySelector('input[name="prospeccao"][value="Sim"]');
+            if (simRadio) {
+                simRadio.checked = true;
+                document.getElementById('visit-form').classList.remove('prospeccao-pendente');
+                syncProspectionMode();
+            }
         }
 
         const saveDraft = debounce(function () {

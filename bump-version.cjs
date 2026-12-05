@@ -1,5 +1,5 @@
 // Run before committing a change meant to be deployed: bumps version.json
-// so the header's version tag (vN) reflects the new deploy.
+// so the version (vN) shown in Admin → Saúde reflects the new deploy.
 const fs = require('fs');
 const path = require('path');
 

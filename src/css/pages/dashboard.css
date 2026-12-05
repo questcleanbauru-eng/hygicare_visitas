@@ -37,6 +37,12 @@
 .push-banner[hidden] { display: none; }
 .push-banner-text { min-width: 0; flex: 1 1 220px; }
 .push-banner-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; flex: 0 0 auto; }
+/* No celular os botões ("Agora não", "Instalar app", "Ativar
+   notificações") quebram de linha em vez de vazar pra fora da tela. */
+@media (max-width: 559px) {
+    .push-banner-actions { flex: 1 1 100%; min-width: 0; }
+    .push-banner-actions > button { flex: 1 1 auto; min-width: 0; white-space: normal; }
+}
 
 .dash-action-primary {
     display: inline-flex;
@@ -839,6 +845,24 @@
 .seudia-retornos.is-urgent .seudia-tile-stat,
 .seudia-retornos.is-urgent .seudia-tile-stat strong { color: var(--danger); font-weight: 600; }
 
+/* Três cards em "Seu dia" (Hoje, Próximos retornos, Vencidas). Vencidas
+   tem fundo neutro — o vermelho fica só no ícone e no número. No celular
+   os três cabem lado a lado: some a descrição e a seta, o número sobe. */
+.seudia-grid.is-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.seudia-vencidas { border-color: #e2e8f0; background: var(--bg-sunken); }
+.seudia-vencidas.is-urgent .seudia-tile-stat strong { color: var(--danger); }
+@media (max-width: 559px) {
+    .seudia-grid.is-3 { gap: 0.45rem; }
+    .seudia-grid.is-3 .seudia-tile { padding: 0.7rem 0.6rem; gap: 0.4rem; }
+    .seudia-grid.is-3 .acessar-tile-desc,
+    .seudia-grid.is-3 .seudia-chevron { display: none; }
+    .seudia-grid.is-3 .acessar-tile-label { font-size: 0.78rem; line-height: 1.2; overflow-wrap: anywhere; }
+    .seudia-grid.is-3 .acessar-tile-icon { width: 30px; height: 30px; }
+    .seudia-grid.is-3 .acessar-tile-icon svg { width: 15px; height: 15px; }
+    .seudia-grid.is-3 .seudia-tile-stat { order: -1; }
+    .seudia-grid.is-3 .seudia-tile-stat strong { font-size: 1.35rem; }
+}
+
 .inicio-sheet-overlay {
     position: fixed;
     inset: 0;
@@ -935,3 +959,33 @@
     justify-content: center;
 }
 .seudia-relatorio-arrow .seudia-chevron { color: #2563eb; }
+
+/* Registrar visita (principal, azul) + Nova prospecção (secundário,
+   azul claro com borda) lado a lado — mesmo .seudia-relatorio de antes. */
+.registro-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    gap: 0.6rem;
+    margin: -0.3rem 0 0.9rem;
+}
+.registro-row .seudia-relatorio { margin: 0; min-height: 64px; }
+.registro-btn-sec {
+    background: #eff6ff;
+    color: #1d4ed8;
+    border: 1.5px solid #2563eb;
+    box-shadow: none;
+}
+.registro-btn-sec:hover { box-shadow: 0 4px 12px rgba(37, 99, 235, 0.18); }
+.registro-btn-sec .seudia-relatorio-icon { background: #dbeafe; color: #2563eb; }
+.registro-btn-sec .seudia-relatorio-text span { color: #3b5bdb; }
+@media (max-width: 559px) {
+    .registro-row .seudia-relatorio { padding: 0.75rem 0.7rem; gap: 0.55rem; }
+    .registro-row .seudia-relatorio-icon { width: 36px; height: 36px; border-radius: 10px; }
+    .registro-row .seudia-relatorio-icon svg { width: 19px; height: 19px; }
+    .registro-row .seudia-relatorio-arrow { display: none; }
+    .registro-row .seudia-relatorio-text strong { font-size: 0.88rem; }
+    .registro-row .seudia-relatorio-text span { font-size: 0.72rem; }
+}
+@media (max-width: 339px) {
+    .registro-row { grid-template-columns: 1fr; }
+}

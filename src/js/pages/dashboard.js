@@ -1,6 +1,6 @@
 import { state, navigateTo } from '../app.js';
 import { callAPI, loadCache, getDashboardData, buildLocalDashboardData, warmListCaches } from '../api.js';
-import { escapeHtml, normalizeVisit, normalizeProposal, calculateDaysFromDisplayDate, visitTypeClass, parseDisplayDate, fieldIconSvg } from '../utils/format.js';
+import { escapeHtml, normalizeVisit, normalizeProposal, calculateDaysFromDisplayDate, visitTypeClass, parseDisplayDate, fieldIconSvg, titleCase } from '../utils/format.js';
 import { updateHeaderUI, updateProposalsBadge, updateFunilBadge, refreshNotificacoesBadge, checkOverdueNotification, checkClientesPrincipaisNotification, hasInstallPrompt, consumeInstallPrompt, NAV_ICON_SVG, useClassicInicio, setClassicInicio, resetNavCache, renderNavigation } from '../utils/ui.js';
 import { showSuccessPopup, showToast, setSaving, openExternal } from '../utils/dom.js';
 import { isPushSupported, isAppInstalled, isIOS, enablePush } from '../utils/push.js';
@@ -42,12 +42,13 @@ const ATENCAO_BADGE = '<span class="atencao-badge" role="img" aria-label="Precis
 // facilitar o acesso ao formulário de chamado da Tork, sem precisar
 // procurar o link em outro lugar.
 const CHAMADO_TORK_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSdzYfLytac9E2KIiFS0EmyzZi4SQOM3_F9zEkEp9IfbJqXnVw/viewform';
-function acessarExternalTileHtml({ url, label, icon, cor }) {
+function acessarExternalTileHtml({ url, label, desc, icon, cor }) {
     return `
         <button type="button" class="acessar-tile" data-external-url="${escapeHtml(url)}">
             <span class="acessar-tile-icon" style="background:${cor}" aria-hidden="true">${icon}</span>
             <span class="acessar-tile-text">
                 <strong class="acessar-tile-label">${escapeHtml(label)}</strong>
+                ${desc ? `<span class="acessar-tile-desc">${escapeHtml(desc)}</span>` : ''}
             </span>
         </button>`;
 }
@@ -82,6 +83,9 @@ function renderAcessarSection(data, user) {
     const todayStr = (() => { const d = new Date(); return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear(); })();
     const todayVisitsCount = ((data.recentVisits || []).map(normalizeVisit)).filter((v) => v.dataVisita === todayStr).length;
 
+    // Ordem: os mais usados primeiro (Visitas, Agenda, Lembretes,
+    // Propostas, Funil, Manutenção...). Mesma regra de permissão de antes
+    // pra cada card — só a ordem mudou.
     const tiles = [];
     if (!telasBloqueadas.includes('visits')) {
         tiles.push(acessarTileHtml({ nav: 'visits', label: 'Visitas', stat: `${data.weeklyVisits || 0} esta semana` }));
@@ -89,7 +93,6 @@ function renderAcessarSection(data, user) {
     if (!telasBloqueadas.includes('calendar')) {
         tiles.push(acessarTileHtml({ nav: 'calendar', label: 'Agenda', stat: todayVisitsCount ? `${todayVisitsCount} hoje` : 'Nada marcado hoje' }));
     }
-    tiles.push(acessarTileHtml({ nav: 'notificacoes', label: 'Notificações' }));
     if (!telasBloqueadas.includes('lembretes')) {
         tiles.push(acessarTileHtml({ nav: 'lembretes', label: 'Lembretes' }));
     }
@@ -101,15 +104,16 @@ function renderAcessarSection(data, user) {
         const overdue = data.overdueFunil || 0;
         tiles.push(acessarTileHtml({ nav: 'funil', label: 'Funil', stat: overdue ? `${overdue} parado(s)` : `${data.funilAtivo || 0} ativo(s)`, urgent: overdue > 0, extraOnClick: 'funil' }));
     }
-    if (!telasBloqueadas.includes('contratos')) {
-        const venceEmBreve = data.contratosVenceEmBreve || 0;
-        tiles.push(acessarTileHtml({ nav: 'contratos', label: 'Contratos', stat: venceEmBreve ? `${venceEmBreve} vencendo` : `${data.contratosTotal || 0} contrato(s)`, urgent: venceEmBreve > 0 }));
-    }
     if (!telasBloqueadas.includes('manutencao')) {
         tiles.push(acessarTileHtml({ nav: 'manutencao', label: 'Manutenção' }));
     }
+    tiles.push(acessarTileHtml({ nav: 'notificacoes', label: 'Notificações' }));
     if (!telasBloqueadas.includes('report')) {
         tiles.push(acessarTileHtml({ nav: 'report', label: 'Relatório' }));
+    }
+    if (!telasBloqueadas.includes('contratos')) {
+        const venceEmBreve = data.contratosVenceEmBreve || 0;
+        tiles.push(acessarTileHtml({ nav: 'contratos', label: 'Contratos', stat: venceEmBreve ? `${venceEmBreve} vencendo` : `${data.contratosTotal || 0} contrato(s)`, urgent: venceEmBreve > 0 }));
     }
     if (data.canAccessRadar) {
         tiles.push(acessarTileHtml({ nav: 'radar', label: 'Radar', stat: `${data.radarClientesProspeccao || 0} em prospecção` }));
@@ -121,7 +125,7 @@ function renderAcessarSection(data, user) {
     if (isAdmin) {
         tiles.push(acessarTileHtml({ nav: 'admin', label: 'Admin' }));
     }
-    tiles.push(acessarExternalTileHtml({ url: CHAMADO_TORK_URL, label: 'Solicitar Equipamento Tork', icon: fieldIconSvg('wrench'), cor: '#0f766e' }));
+    tiles.push(acessarExternalTileHtml({ url: CHAMADO_TORK_URL, label: 'Solicitar Equipamento Tork', desc: 'Nova solicitação', icon: fieldIconSvg('wrench'), cor: '#0f766e' }));
 
     return `
         <div class="section-title-row" style="margin-top:0.2rem">
@@ -358,6 +362,8 @@ const SEUDIA_ICON = {
     retornos: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.5 15a9 9 0 1 0 2.1-9.4L1 10"/></svg>',
     agendar: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="8" y1="3" x2="8" y2="7"/><line x1="16" y1="3" x2="16" y2="7"/><line x1="12" y1="13" x2="12" y2="18"/><line x1="9.5" y1="15.5" x2="14.5" y2="15.5"/></svg>',
     relatorio: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h2a2 2 0 0 1 2 2v4"/><path d="M9 4H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h4"/><rect x="9" y="2" width="6" height="4" rx="1"/><line x1="9" y1="11" x2="15" y2="11"/><line x1="9" y1="15" x2="12" y2="15"/><path d="M18.4 13.6a1.9 1.9 0 0 1 2.7 2.7L16 21.4l-3.5.9.9-3.5z"/></svg>',
+    vencidas: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="7" x2="12" y2="13"/><line x1="12" y1="16.5" x2="12" y2="16.6"/></svg>',
+    prospeccao: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>',
     chevron: '<svg class="seudia-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>'
 };
 
@@ -441,20 +447,50 @@ export function fillDashboard(mainContent, data, user) {
             }).join('')}
         </div>`;
     const retornosAtrasados = proximos.filter((a) => calculateDaysFromDisplayDate(a.dataAgendada) > 0).length;
+    // Início novo: "Próximos retornos" (só de hoje em diante) x "Vencidas"
+    // (data já passou). Contagens vêm do servidor, sobre todos os
+    // agendamentos pendentes que o usuário pode ver (retornosVencidos/
+    // retornosProximosTotal). Sem elas (cache antigo ou dado local, antes da
+    // resposta do servidor), cai na lista dos 5 primeiros que já vinha.
+    const temContagemRetornos = typeof data.retornosVencidos === 'number';
+    const retornosFuturos = Array.isArray(data.retornosFuturos)
+        ? data.retornosFuturos
+        : proximos.filter((a) => calculateDaysFromDisplayDate(a.dataAgendada) <= 0);
+    const totalVencidas = temContagemRetornos ? data.retornosVencidos : retornosAtrasados;
+    const totalProximos = typeof data.retornosProximosTotal === 'number' ? data.retornosProximosTotal : retornosFuturos.length;
+    const retornosFuturosListHtml = retornosFuturos.length === 0
+        ? '<p class="helper-text">Nenhum retorno agendado daqui pra frente.</p>'
+        : `<div class="recent-list">
+            ${retornosFuturos.map((a) => {
+                const dias = -calculateDaysFromDisplayDate(a.dataAgendada);
+                const diasLabel = dias === 0 ? 'Hoje' : dias === 1 ? 'Amanhã' : `Em ${dias} dias`;
+                const diasCor = dias <= 1 ? 'apresentacao' : 'preventiva';
+                return `<div class="recent-item recent-item-proposal">
+                    <div style="display:flex;flex-direction:column;gap:0.1rem;min-width:0;flex:1">
+                        <strong style="font-size:0.85rem">${escapeHtml(a.cliente || '-')}</strong>
+                        <span class="helper-text" style="margin:0">${escapeHtml(a.cidade || '-')}</span>
+                    </div>
+                    <span class="status-tag ${diasCor}">${diasLabel}</span>
+                </div>`;
+            }).join('')}
+        </div>`;
+    const plural = (n, um, varios) => (n === 1 ? um : varios);
     const hojeListHtml = todayVisits.length === 0
         ? '<p class="helper-text">Nenhuma visita registrada hoje ainda.</p>'
         : renderRecentItems(todayVisits, '');
 
-    // Início novo: "Seu dia" — dois botões no mesmo estilo da grade
-    // "Acessar"; cada um abre uma janela de baixo pra cima (ver
-    // openInicioSheet) com a lista do dia / dos retornos, em vez de ocupar
-    // a tela inteira com os cards de antes.
+    // Início novo: "Seu dia" — três cards (Hoje, Próximos retornos,
+    // Vencidas) no mesmo estilo da grade "Acessar". Hoje e Próximos
+    // retornos abrem uma janela de baixo pra cima (openInicioSheet);
+    // Vencidas leva direto pra Agenda filtrada em retornos, com os
+    // atrasados abertos. Embaixo, dois botões: Registrar visita (cliente da
+    // carteira) e Nova prospecção (cliente novo) — mesmo formulário.
     const seuDiaHtml = `
         <div class="section-title-row" style="margin-top:0.2rem">
             <p class="dash-section-heading" style="margin:0">Seu dia</p>
         </div>
-        <div class="seudia-grid">
-            <button type="button" class="seudia-tile seudia-hoje" id="seudia-hoje">
+        <div class="seudia-grid is-3">
+            <button type="button" class="seudia-tile seudia-hoje" id="seudia-hoje" aria-label="Hoje: ${todayVisits.length} ${plural(todayVisits.length, 'visita registrada', 'visitas registradas')}">
                 <span class="seudia-tile-top">
                     <span class="acessar-tile-icon" style="background:#0284c7" aria-hidden="true">${SEUDIA_ICON.hoje}</span>
                     ${SEUDIA_ICON.chevron}
@@ -462,31 +498,49 @@ export function fillDashboard(mainContent, data, user) {
                 <span class="seudia-tile-text">
                     <strong class="acessar-tile-label">Hoje</strong>
                     <span class="acessar-tile-desc">Visitas registradas hoje</span>
-                    <span class="seudia-tile-stat"><strong>${todayVisits.length}</strong> visita${todayVisits.length === 1 ? '' : 's'} · ${todayStr.slice(0, 5)}</span>
+                    <span class="seudia-tile-stat"><strong>${todayVisits.length}</strong> ${plural(todayVisits.length, 'visita', 'visitas')}</span>
                 </span>
             </button>
-            <button type="button" class="seudia-tile seudia-retornos${retornosAtrasados ? ' is-urgent' : ''}" id="seudia-retornos">
+            <button type="button" class="seudia-tile seudia-retornos" id="seudia-retornos" aria-label="Próximos retornos: ${totalProximos} ${plural(totalProximos, 'agendado', 'agendados')}">
                 <span class="seudia-tile-top">
-                    <span class="acessar-tile-icon" style="background:#e11d48" aria-hidden="true">${SEUDIA_ICON.retornos}</span>
-                    ${retornosAtrasados ? ATENCAO_BADGE.replace('atencao-badge', 'atencao-badge is-inline') : SEUDIA_ICON.chevron}
+                    <span class="acessar-tile-icon" style="background:#7c3aed" aria-hidden="true">${SEUDIA_ICON.retornos}</span>
+                    ${SEUDIA_ICON.chevron}
                 </span>
                 <span class="seudia-tile-text">
                     <strong class="acessar-tile-label">Próximos retornos</strong>
-                    <span class="acessar-tile-desc">Clientes pra voltar a visitar</span>
-                    <span class="seudia-tile-stat">${retornosAtrasados
-                        ? `<strong>${retornosAtrasados}</strong> atrasado${retornosAtrasados === 1 ? '' : 's'}`
-                        : `<strong>${proximos.length}</strong> agendado${proximos.length === 1 ? '' : 's'}`}</span>
+                    <span class="acessar-tile-desc">Próximos clientes a visitar</span>
+                    <span class="seudia-tile-stat"><strong>${totalProximos}</strong> ${plural(totalProximos, 'agendado', 'agendados')}</span>
+                </span>
+            </button>
+            <button type="button" class="seudia-tile seudia-vencidas${totalVencidas ? ' is-urgent' : ''}" id="seudia-vencidas" aria-label="Vencidas: ${totalVencidas} ${plural(totalVencidas, 'retorno vencido', 'retornos vencidos')}. Abre a Agenda">
+                <span class="seudia-tile-top">
+                    <span class="acessar-tile-icon" style="background:${totalVencidas ? '#dc2626' : '#94a3b8'}" aria-hidden="true">${SEUDIA_ICON.vencidas}</span>
+                    ${SEUDIA_ICON.chevron}
+                </span>
+                <span class="seudia-tile-text">
+                    <strong class="acessar-tile-label">Vencidas</strong>
+                    <span class="acessar-tile-desc">Retornos com data passada</span>
+                    <span class="seudia-tile-stat"><strong>${totalVencidas}</strong> ${plural(totalVencidas, 'retorno', 'retornos')}</span>
                 </span>
             </button>
         </div>
-        <button type="button" class="seudia-relatorio" id="seudia-agendar">
-            <span class="seudia-relatorio-icon" aria-hidden="true">${SEUDIA_ICON.relatorio}</span>
-            <span class="seudia-relatorio-text">
-                <strong>Preencher relatório de visita</strong>
-                <span>Registre o que foi feito no cliente</span>
-            </span>
-            <span class="seudia-relatorio-arrow" aria-hidden="true">${SEUDIA_ICON.chevron}</span>
-        </button>`;
+        <div class="registro-row">
+            <button type="button" class="seudia-relatorio" id="seudia-registrar-visita" aria-label="Registrar visita — cliente da carteira">
+                <span class="seudia-relatorio-icon" aria-hidden="true">${SEUDIA_ICON.relatorio}</span>
+                <span class="seudia-relatorio-text">
+                    <strong>Registrar visita</strong>
+                    <span>Cliente da carteira</span>
+                </span>
+                <span class="seudia-relatorio-arrow" aria-hidden="true">${SEUDIA_ICON.chevron}</span>
+            </button>
+            <button type="button" class="seudia-relatorio registro-btn-sec" id="seudia-nova-prospeccao" aria-label="Nova prospecção — cliente novo">
+                <span class="seudia-relatorio-icon" aria-hidden="true">${SEUDIA_ICON.prospeccao}</span>
+                <span class="seudia-relatorio-text">
+                    <strong>Nova prospecção</strong>
+                    <span>Cliente novo</span>
+                </span>
+            </button>
+        </div>`;
 
     const clientesPrincipaisHtml = `
         ${(data.clientesPrincipaisPendentes && data.clientesPrincipaisPendentes.length > 0) ? `
@@ -553,13 +607,16 @@ export function fillDashboard(mainContent, data, user) {
         <div class="page-header page-header-hero" style="margin-bottom:0.6rem">
             <div>
                 <h2>Início</h2>
-                <p class="page-subtitle" style="margin:0.1rem 0 0">${(() => { const h = new Date().getHours(); return h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'; })()}, ${escapeHtml(user.name.split(' ')[0])} 👋</p>
+                <p class="page-subtitle" style="margin:0.1rem 0 0">${(() => { const h = new Date().getHours(); return h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'; })()}, ${escapeHtml(titleCase(String(user.name || '').trim().split(/\s+/)[0]))} 👋</p>
             </div>
         </div>
 
-        <p class="inicio-view-toggle">${useClassicInicio()
-            ? 'Está no Início clássico. <button type="button" id="inicio-toggle-view">Experimentar o novo Início →</button>'
-            : 'Prefere o Início de antes? <button type="button" id="inicio-toggle-view">Voltar pro Início clássico →</button>'}</p>
+        ${useClassicInicio()
+            // Só quem ainda está no Início clássico vê o convite pra voltar
+            // ao novo — o link "Voltar pro Início clássico" saiu do Início
+            // novo (pedido: tela mais limpa).
+            ? '<p class="inicio-view-toggle">Está no Início clássico. <button type="button" id="inicio-toggle-view">Usar o novo Início →</button></p>'
+            : ''}
 
         <div class="card push-banner" id="push-banner" hidden>
             <div class="push-banner-text">
@@ -608,17 +665,20 @@ export function fillDashboard(mainContent, data, user) {
             { label: '+ Nova visita', primary: true, onClick: () => navigateTo('visit-new') }
         ]
     }));
-    // Mesma tela do "+ Nova Visita" da tela Visitas (formulário de visita).
-    document.getElementById('seudia-agendar')?.addEventListener('click', () => navigateTo('visit-new'));
+    // Mesmo formulário do "+ Nova Visita" da tela Visitas: "Registrar
+    // visita" abre como sempre (Prospecção sem resposta); "Nova prospecção"
+    // abre com Prospecção = Sim já marcada.
+    document.getElementById('seudia-registrar-visita')?.addEventListener('click', () => navigateTo('visit-new'));
+    document.getElementById('seudia-nova-prospeccao')?.addEventListener('click', () => navigateTo('visit-new', { prospeccaoInicial: 'Sim' }));
+    document.getElementById('seudia-vencidas')?.addEventListener('click', () => navigateTo('calendar', { filter: 'retornos', abrirAtrasados: true }));
     document.getElementById('seudia-retornos')?.addEventListener('click', () => openInicioSheet({
         titulo: 'Próximos retornos',
-        subtitulo: retornosAtrasados
-            ? `${retornosAtrasados} atrasado${retornosAtrasados === 1 ? '' : 's'}`
-            : `${proximos.length} agendado${proximos.length === 1 ? '' : 's'}`,
-        urgente: retornosAtrasados > 0,
-        cor: '#e11d48',
+        subtitulo: `${totalProximos} agendado${totalProximos === 1 ? '' : 's'}`
+            + (totalVencidas ? ` · ${totalVencidas} vencido${totalVencidas === 1 ? '' : 's'}` : ''),
+        urgente: false,
+        cor: '#7c3aed',
         icone: SEUDIA_ICON.retornos,
-        corpoHtml: retornosListHtml,
+        corpoHtml: retornosFuturosListHtml,
         acoes: [
             { label: 'Ver agenda completa', primary: true, onClick: () => navigateTo('calendar', { filter: 'retornos' }) }
         ]
@@ -669,15 +729,19 @@ export function fillDashboard(mainContent, data, user) {
 
 // Convite (nunca trava o uso do app — só um banner dispensável) pra
 // instalar E ativar notificação push de verdade (ver src/js/utils/
-// push.js). Reaparece a cada 24h enquanto faltar alguma das duas coisas.
+// push.js). Só aparece enquanto faltar alguma das duas coisas e o usuário
+// não tiver tocado em "Agora não" neste aparelho — depois disso não volta
+// mais (antes reaparecia a cada 24h). Instalar continua no botão do
+// cabeçalho.
 // No iPhone sem instalar nem dá pra pedir notificação, então a única
 // coisa que ajuda ali é a instrução de instalação.
 async function setupPushBanner() {
     const banner = document.getElementById('push-banner');
     if (!banner) return;
 
-    const dismissedAt = parseInt(localStorage.getItem('push_banner_dismissed_at') || '0', 10);
-    if (Date.now() - dismissedAt < 24 * 60 * 60 * 1000) { banner.hidden = true; return; }
+    let dismissed = false;
+    try { dismissed = parseInt(localStorage.getItem('push_banner_dismissed_at') || '0', 10) > 0; } catch (e) { /* sem localStorage */ }
+    if (dismissed) { banner.hidden = true; return; }
 
     const installBtn = banner.querySelector('#push-banner-install');
     const enableBtn = banner.querySelector('#push-banner-enable');
@@ -733,7 +797,7 @@ async function setupPushBanner() {
     banner.hidden = false;
 
     banner.querySelector('#push-banner-dismiss').onclick = () => {
-        localStorage.setItem('push_banner_dismissed_at', String(Date.now()));
+        try { localStorage.setItem('push_banner_dismissed_at', String(Date.now())); } catch (e) { /* sem localStorage: só some nesta abertura */ }
         banner.hidden = true;
     };
     installBtn.onclick = async (e) => {
