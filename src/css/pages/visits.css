@@ -959,3 +959,8 @@
 .ag-mes-toggle-cta { flex-shrink: 0; font-size: 0.82rem; font-weight: 600; color: var(--primary); }
 .ag-mes-lista { margin-top: 0.4rem; }
 .ag-mes-sel-row { display: flex; justify-content: flex-end; margin-bottom: 0.4rem; font-size: 0.82rem; }
+
+/* Visitas: nota "buscando também nas visitas antigas" ao lado da contagem */
+.vis-hist-nota { color: var(--text-muted); font-size: 0.78rem; }
+.vis-hist-nota.is-loading { color: var(--primary, #2563eb); }
+.vis-hist-nota.is-erro { color: var(--danger, #dc2626); }

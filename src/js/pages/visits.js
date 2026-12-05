@@ -378,6 +378,45 @@ export function fillVisitsContent(container, visits) {
     // que está na tela, não a base inteira.
     let lastFilteredVisits = [];
 
+    // Busca com 3+ letras e só a janela de N dias carregada: puxa o histórico
+    // completo sozinho (uma vez; fica em cache 'visits_all'), pra visita de
+    // um ano atrás aparecer sem precisar achar o link em "Mais filtros".
+    // Atualiza só a lista (renderFilteredVisits), sem redesenhar a tela —
+    // assim quem está digitando não perde o foco da busca.
+    let historicoBuscaEstado = ''; // '' | 'carregando' | 'ok' | 'erro'
+    const aplicarHistoricoCompleto = (lista) => {
+        const pendentes = (state.visits || []).filter((v) => v._pending);
+        state.visits = pendentes.length ? [...pendentes, ...lista] : lista;
+        state.visitsScope = 'all';
+        normalizedVisits = state.visits.map((v) => normalizeVisit(v)).sort((a, b) => compareVisitsByDateDesc(a, b));
+    };
+    const garantirHistoricoNaBusca = (searchValue) => {
+        if (searchValue.length < 3 || historicoBuscaEstado === 'carregando') return;
+        if (!state.visitsScope || state.visitsScope === 'all') return;
+        historicoBuscaEstado = 'carregando';
+        const cachedAll = loadCache('visits_all');
+        if (Array.isArray(cachedAll) && cachedAll.length) {
+            // Mostra já com o que está guardado (somado ao que acabou de vir
+            // da janela de N dias, que pode ter visitas mais novas).
+            aplicarHistoricoCompleto(mergeById(cachedAll, state.visits || [], 'ID'));
+        }
+        callAPI('getVisits', { user: state.currentUser, dias: 0 })
+            .then((r) => {
+                if (r.status !== 'success') throw new Error(r.message || 'erro');
+                saveCache('visits_all', r.visits || []);
+                if (typeof r.serverNow === 'number') setSyncTimestamp('visits_all', r.serverNow);
+                aplicarHistoricoCompleto(r.visits || []);
+                historicoBuscaEstado = 'ok';
+            })
+            .catch(() => { historicoBuscaEstado = state.visitsScope === 'all' ? 'ok' : 'erro'; })
+            .finally(() => {
+                if (state.currentPage === 'visits' && document.getElementById('visits-list-container')) {
+                    renderFilteredVisits();
+                    try { updateYearSelect(); } catch (e) {}
+                }
+            });
+    };
+
     const renderFilteredVisits = async () => {
         const dateFromCheck = document.getElementById('visit-filter-date-from')?.value || '';
         if (state.visitsScope !== 'all' && dateFromCheck) {
@@ -410,6 +449,7 @@ export function fillVisitsContent(container, visits) {
         const dateFromValue   = document.getElementById('visit-filter-date-from')?.value || '';
         const dateToValue     = document.getElementById('visit-filter-date-to')?.value || '';
         const { start: periodStart, end: periodEnd } = getDateRangeForPeriod(periodValue);
+        garantirHistoricoNaBusca(searchValue);
 
         const filteredVisits = normalizedVisits.filter((visit) => {
             const matchesSearch = !searchValue || [visit.cliente, visit.contato, visit.observacao, visit.tipoVisita, visit.cidade, visit.vendedorGerente]
@@ -460,9 +500,14 @@ export function fillVisitsContent(container, visits) {
         const shownVisits = filteredVisits.slice(0, shownCount);
         const countLabel = document.getElementById('visits-count-label');
         if (countLabel) {
-            countLabel.innerHTML = filteredVisits.length
-                ? `Mostrando <strong>${shownCount}</strong> de <strong>${filteredVisits.length}</strong> visita${filteredVisits.length === 1 ? '' : 's'}`
+            const histNota = searchValue.length >= 3
+                ? (historicoBuscaEstado === 'carregando' ? ' <span class="vis-hist-nota is-loading">🔎 Buscando também nas visitas antigas…</span>'
+                    : historicoBuscaEstado === 'erro' ? ' <span class="vis-hist-nota is-erro">Não deu pra buscar nas visitas antigas (sem conexão?)</span>'
+                    : state.visitsScope === 'all' ? ' <span class="vis-hist-nota">· todo o histórico</span>' : '')
                 : '';
+            countLabel.innerHTML = (filteredVisits.length
+                ? `Mostrando <strong>${shownCount}</strong> de <strong>${filteredVisits.length}</strong> visita${filteredVisits.length === 1 ? '' : 's'}`
+                : '') + histNota;
         }
 
         if (filteredVisits.length === 0) {
@@ -470,7 +515,7 @@ export function fillVisitsContent(container, visits) {
             const semDados = normalizedVisits.length === 0;
             visitsListContainer.classList.remove('qe-layout');
             visitsListContainer.innerHTML = `<div class="empty-state"><span class="empty-state-icon">🔍</span>
-                <p>${semDados ? 'Nenhuma visita neste período.' : searchValue ? `Nenhuma visita encontrada para "${escapeHtml(searchValue)}".` : 'Nenhuma visita para os filtros selecionados.'}</p>
+                <p>${historicoBuscaEstado === 'carregando' && searchValue.length >= 3 ? `Procurando "${escapeHtml(searchValue)}" nas visitas antigas…` : semDados ? 'Nenhuma visita neste período.' : searchValue ? `Nenhuma visita encontrada para "${escapeHtml(searchValue)}".` : 'Nenhuma visita para os filtros selecionados.'}</p>
                 ${temFiltro ? '<button type="button" class="secondary-button" id="visits-empty-clear" style="width:auto">Limpar busca e filtros</button>' : ''}
                 ${state.visitsScope && state.visitsScope !== 'all' ? `<button type="button" class="text-link" id="visits-empty-history" style="margin-top:0.4rem">Buscar também nas visitas com mais de ${state.loadDias || 90} dias</button>` : ''}
             </div>`;
