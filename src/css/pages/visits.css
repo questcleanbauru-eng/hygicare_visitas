@@ -1030,3 +1030,4 @@
 .lem-tool-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.3rem; }
 .lem-tool.is-collapsed .lem-tool-head { margin-bottom: 0; }
 .lem-tool-toggle { flex-shrink: 0; }
+.vf2-chips-list { display: contents; }

@@ -15,6 +15,7 @@ import {
     wireMultiCheckFilter, syncMultiCheckFilterLabel
 } from '../utils/dom.js';
 import { initPullToRefresh, renderBreadcrumb, updateFunilBadge, ensureStyles, initSearchBarAutoHide, NAV_ICON_SVG } from '../utils/ui.js';
+import { wireCompactFilter, renderFilterChips } from '../utils/compactFilter.js';
 import { trackUpdate, getSummaryCount, openSummaryModal } from '../utils/updateSummary.js';
 import { ensurePropostasForDedup, propostaItemFor, propostaEmAlerta, ensureVisitsForDedup, fetchTudoPropostas, fetchTudoVisitas } from '../utils/funilLink.js';
 import { openLinkPickerModal } from '../utils/linkPicker.js';
@@ -206,68 +207,75 @@ export function fillFunilContent(mainContent, funil) {
                 <input type="text" id="funil-filter-search" placeholder="Cliente, foco ou obs" class="form-input">
             </div>
         </div>
-        <div class="card funil-filter-card">
-            <div class="visits-filter-header">
-                <strong>Filtros</strong>
+        <div class="card visits-filter-card funil-filter-card vf2">
+            <div class="visits-filter-header vf2-head">
+                <div><strong id="funil-filters-title">Filtros</strong></div>
                 <div class="visits-filter-header-actions">
                     ${isAdmGer ? `<button type="button" class="text-link" id="funil-excel-btn" title="Baixar Excel das oportunidades filtradas">📥 Excel</button>` : ''}
-                    <button type="button" class="text-link" id="funil-filter-clear">Limpar</button>
-                    <button type="button" class="mini-button" id="funil-filter-toggle">Ocultar</button>
+                    <button type="button" class="mini-button visits-filter-toggle" id="funil-filter-toggle" aria-expanded="true" aria-controls="funil-filter-panel">Ocultar</button>
                 </div>
             </div>
-            <div class="visits-filter-grid" id="funil-filter-panel">
-                ${multiCheckFilterFieldHtml('Status', 'funil-filter-status')}
-                ${multiCheckFilterFieldHtml('Cidade', 'funil-filter-cidade', 'Todas')}
-                ${multiCheckFilterFieldHtml('Foco', 'funil-filter-foco', 'Todos')}
-                ${multiCheckFilterFieldHtml('Área de Atuação', 'funil-filter-atuacao', 'Todas')}
-                ${multiCheckFilterFieldHtml('Aplicação', 'funil-filter-aplicacao', 'Todas')}
-                ${multiCheckFilterFieldHtml('Motivo da Perda', 'funil-filter-motivo', 'Todos')}
-                <div class="form-group">
-                    <label for="funil-filter-ativo">${filterLabelHtml('Ativo')}</label>
-                    <select id="funil-filter-ativo">
-                        <option value="">Todos</option>
-                        <option value="SIM">Sim</option>
-                        <option value="NAO">Não</option>
-                    </select>
+            <div class="vf2-body" id="funil-filter-panel">
+                <div class="visits-filter-grid vf2-main">
+                    ${multiCheckFilterFieldHtml('Status', 'funil-filter-status')}
+                    <div class="form-group">
+                        <label for="funil-filter-atrasado">${filterLabelHtml('Situação')}</label>
+                        <select id="funil-filter-atrasado">
+                            <option value="">Todas</option>
+                            <option value="sim">Precisam de atualização</option>
+                            <option value="nao">Em dia</option>
+                        </select>
+                    </div>
+                    ${isAdmGer ? multiCheckFilterFieldHtml('Vendedor', 'funil-filter-vendor') : ''}
+                    ${multiCheckFilterFieldHtml('Cidade', 'funil-filter-cidade', 'Todas')}
                 </div>
-                <div class="form-group">
-                    <label for="funil-filter-atrasado">${filterLabelHtml('Situação')}</label>
-                    <select id="funil-filter-atrasado">
-                        <option value="">Todas</option>
-                        <option value="sim">Precisam de atualização</option>
-                        <option value="nao">Em dia</option>
-                    </select>
+                <button type="button" class="text-link vf2-more-btn" id="funil-filters-more" aria-expanded="false" aria-controls="funil-filters-more-panel">+ Mais filtros (foco, aplicação, ativo...)</button>
+                <div class="visits-filter-grid vf2-more" id="funil-filters-more-panel" hidden>
+                    <p class="vf2-more-sub">Tempo</p>
+                    ${scopeYearFilterFieldsHtml({ scopeSelectId: 'funil-scope-select', yearSelectId: 'funil-year-select', loadDias: state.loadDias, scopeAll: state.funilScope === 'all' })}
+                    <div class="form-group">
+                        <label for="funil-filter-period">${filterLabelHtml('Período')}</label>
+                        <select id="funil-filter-period">
+                            <option value="">Todos</option>
+                            <option value="mes-atual">Mês atual</option>
+                            <option value="ultimos-3m">Últimos 3 meses</option>
+                        </select>
+                    </div>
+                    <p class="vf2-more-sub">Oportunidade</p>
+                    ${multiCheckFilterFieldHtml('Foco', 'funil-filter-foco', 'Todos')}
+                    ${multiCheckFilterFieldHtml('Área de Atuação', 'funil-filter-atuacao', 'Todas')}
+                    ${multiCheckFilterFieldHtml('Aplicação', 'funil-filter-aplicacao', 'Todas')}
+                    ${multiCheckFilterFieldHtml('Motivo da Perda', 'funil-filter-motivo', 'Todos')}
+                    <div class="form-group">
+                        <label for="funil-filter-ativo">${filterLabelHtml('Ativo')}</label>
+                        <select id="funil-filter-ativo">
+                            <option value="">Todos</option>
+                            <option value="SIM">Sim</option>
+                            <option value="NAO">Não</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="funil-filter-diversey">${filterLabelHtml('Funil Diversey')}</label>
+                        <select id="funil-filter-diversey">
+                            <option value="">Todos</option>
+                            <option value="sim">Só marcados</option>
+                            <option value="nao">Sem marcação</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="funil-filter-dup">${filterLabelHtml('Duplicidade')}</label>
+                        <select id="funil-filter-dup">
+                            <option value="">Todos</option>
+                            <option value="sim">Só duplicados (mesmo cliente + foco + aplicação)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="funil-filter-vl">${filterLabelHtml('Valor minimo R$')}</label>
+                        <input type="number" id="funil-filter-vl" placeholder="0" min="0">
+                    </div>
                 </div>
-                <div class="form-group">
-                    <label for="funil-filter-diversey">${filterLabelHtml('Funil Diversey')}</label>
-                    <select id="funil-filter-diversey">
-                        <option value="">Todos</option>
-                        <option value="sim">Só marcados</option>
-                        <option value="nao">Sem marcação</option>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label for="funil-filter-dup">${filterLabelHtml('Duplicidade')}</label>
-                    <select id="funil-filter-dup">
-                        <option value="">Todos</option>
-                        <option value="sim">Só duplicados (mesmo cliente + foco + aplicação)</option>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label for="funil-filter-period">${filterLabelHtml('Período')}</label>
-                    <select id="funil-filter-period">
-                        <option value="">Todos</option>
-                        <option value="mes-atual">Mês atual</option>
-                        <option value="ultimos-3m">Últimos 3 meses</option>
-                    </select>
-                </div>
-                ${isAdmGer ? multiCheckFilterFieldHtml('Vendedor', 'funil-filter-vendor') : ''}
-                <div class="form-group">
-                    <label for="funil-filter-vl">${filterLabelHtml('Valor minimo R$')}</label>
-                    <input type="number" id="funil-filter-vl" placeholder="0" min="0">
-                </div>
-                ${scopeYearFilterFieldsHtml({ scopeSelectId: 'funil-scope-select', yearSelectId: 'funil-year-select', loadDias: state.loadDias, scopeAll: state.funilScope === 'all' })}
             </div>
+            <div class="vf2-chips" id="funil-filter-chips" hidden><span class="vf2-chips-list" id="funil-filter-chips-list"></span><button type="button" class="text-link" id="funil-filter-clear">Limpar todos</button></div>
         </div>
         <div id="funil-list-container"></div>
     `;
@@ -276,16 +284,35 @@ export function fillFunilContent(mainContent, funil) {
     // que está na tela, não a base inteira.
     let lastFilteredFunil = [];
 
-    const filterToggle = document.getElementById('funil-filter-toggle');
-    const filterPanel = document.getElementById('funil-filter-panel');
-    const isMobile = window.matchMedia('(max-width: 640px)').matches;
-    let collapsed = isMobile;
-    filterPanel.classList.toggle('collapsed', collapsed);
-    filterToggle.textContent = collapsed ? 'Mostrar' : 'Ocultar';
-    filterToggle.addEventListener('click', () => {
-        collapsed = !collapsed;
-        filterPanel.classList.toggle('collapsed', collapsed);
-        filterToggle.textContent = collapsed ? 'Mostrar' : 'Ocultar';
+    // Filtros no mesmo padrão compacto da tela de Visitas (ver
+    // utils/compactFilter.js): principais à vista, resto em "Mais filtros",
+    // chips dos ativos com ✕.
+    const FUNIL_MORE_IDS = ['funil-filter-period', 'funil-filter-foco', 'funil-filter-atuacao', 'funil-filter-aplicacao',
+        'funil-filter-motivo', 'funil-filter-ativo', 'funil-filter-diversey', 'funil-filter-dup', 'funil-filter-vl'];
+    wireCompactFilter({
+        toggleId: 'funil-filter-toggle', panelId: 'funil-filter-panel',
+        moreBtnId: 'funil-filters-more', morePanelId: 'funil-filters-more-panel',
+        moreLabel: '+ Mais filtros (foco, aplicação, ativo...)', openKey: 'funilFiltersOpen', moreOpenKey: 'funilMoreFiltersOpen',
+        moreIds: FUNIL_MORE_IDS
+    });
+    const FUNIL_FILTER_LABELS = {
+        'funil-filter-status': 'Status', 'funil-filter-atrasado': 'Situação', 'funil-filter-vendor': 'Vendedor', 'funil-filter-cidade': 'Cidade',
+        'funil-filter-period': 'Período', 'funil-filter-foco': 'Foco', 'funil-filter-atuacao': 'Área de Atuação',
+        'funil-filter-aplicacao': 'Aplicação', 'funil-filter-motivo': 'Motivo da Perda', 'funil-filter-ativo': 'Ativo',
+        'funil-filter-diversey': 'Funil Diversey', 'funil-filter-dup': 'Duplicidade', 'funil-filter-vl': 'Valor mínimo R$'
+    };
+    const renderFunilChips = () => renderFilterChips({
+        chipsId: 'funil-filter-chips', listId: 'funil-filter-chips-list', titleId: 'funil-filters-title',
+        labels: FUNIL_FILTER_LABELS,
+        extras: [state.funilYearFilter ? { id: 'year', label: 'Ano', texto: String(state.funilYearFilter) } : null],
+        onRemove: (id) => {
+            if (id === 'year') { state.funilYearFilter = null; updateYearSelect(); renderFiltered(); return; }
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.value = '';
+            syncFunilMultiCheckLabels();
+            el.dispatchEvent(new Event('change'));
+        }
     });
 
 
@@ -333,6 +360,7 @@ export function fillFunilContent(mainContent, funil) {
     };
 
     const renderFiltered = async () => {
+        renderFunilChips();
         const dateFromCheck = document.getElementById('funil-filter-date-from')?.value || '';
         if (state.funilScope !== 'all' && dateFromCheck) {
             const cutoffDias = new Date();
@@ -1403,6 +1431,7 @@ function openFunilInlineStatusEditor(pill, funilId, currentStatus) {
 
 export async function renderFunilPage() {
     ensureStyles('funil');
+    ensureStyles('visits'); // cartão de filtros compacto (vf2-*)
     // Edição rápida sempre começa desligada — o usuário liga clicando.
     try { localStorage.removeItem('funil_quick_edit'); } catch (e) {}
     document.getElementById('main-content')?.classList.remove('qe-focus');

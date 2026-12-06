@@ -18,6 +18,7 @@ import { trackUpdate, getSummaryCount, openSummaryModal } from '../utils/updateS
 import { ensureFunilForDedup, funilItemFor as funilItemForProposta, funilEmAlerta, ensureVisitsForDedup, fetchTudoFunil, fetchTudoVisitas } from '../utils/funilLink.js';
 import { openLinkPickerModal } from '../utils/linkPicker.js';
 import { downloadXLSX } from '../utils/xlsxWriter.js';
+import { wireCompactFilter, renderFilterChips } from '../utils/compactFilter.js';
 import { TILE_CORES } from './dashboard.js';
 
 // Dia da Agenda de onde esta proposta foi aberta (ver agendaReturnTo) —
@@ -151,75 +152,99 @@ export function fillProposalsContent(mainContent, proposals) {
                 📤 Resumo <span class="pending-badge" style="margin-left:0.2rem">${summaryCount}</span>
             </button>` : ''}
         </div>
-        <div class="card visits-filter-card">
-            <div class="visits-filter-header">
-                <strong>Filtros</strong>
+        <div class="card visits-filter-card vf2">
+            <div class="visits-filter-header vf2-head">
+                <div><strong id="proposal-filters-title">Filtros</strong></div>
                 <div class="visits-filter-header-actions">
                     ${isAdmin ? `<button type="button" class="text-link" id="proposals-csv-btn" title="Baixar Excel das propostas filtradas">📥 Excel</button>` : ''}
-                    <button type="button" class="text-link" id="proposal-filter-clear">Limpar</button>
-                    <button type="button" class="mini-button" id="proposal-filter-toggle">Ocultar</button>
+                    <button type="button" class="mini-button visits-filter-toggle" id="proposal-filter-toggle" aria-expanded="true" aria-controls="proposal-filter-panel">Ocultar</button>
                 </div>
             </div>
-            <div class="visits-filter-grid" id="proposal-filter-panel">
-                ${multiCheckFilterFieldHtml('Status', 'pf-status')}
-                ${multiCheckFilterFieldHtml('Cidade', 'pf-cidade', 'Todas')}
-                ${multiCheckFilterFieldHtml('Foco', 'pf-foco', 'Todos')}
-                <div class="form-group">
-                    <label for="pf-atrasada">${filterLabelHtml('Situação')}</label>
-                    <select id="pf-atrasada">
-                        <option value="">Todas</option>
-                        <option value="sim">Atrasadas</option>
-                        <option value="nao">Em dia</option>
-                    </select>
+            <div class="vf2-body" id="proposal-filter-panel">
+                <div class="visits-filter-grid vf2-main">
+                    ${multiCheckFilterFieldHtml('Status', 'pf-status')}
+                    <div class="form-group">
+                        <label for="pf-atrasada">${filterLabelHtml('Situação')}</label>
+                        <select id="pf-atrasada">
+                            <option value="">Todas</option>
+                            <option value="sim">Atrasadas</option>
+                            <option value="nao">Em dia</option>
+                        </select>
+                    </div>
+                    ${isAdmGer ? multiCheckFilterFieldHtml('Vendedor', 'pf-vendor') : ''}
+                    ${multiCheckFilterFieldHtml('Cidade', 'pf-cidade', 'Todas')}
                 </div>
-                <div class="form-group">
-                    <label for="pf-dup">${filterLabelHtml('Duplicidade')}</label>
-                    <select id="pf-dup">
-                        <option value="">Todas</option>
-                        <option value="sim">Só duplicadas (mesmo cliente + foco)</option>
-                    </select>
+                <button type="button" class="text-link vf2-more-btn" id="proposal-filters-more" aria-expanded="false" aria-controls="proposal-filters-more-panel">+ Mais filtros (foco, datas, prazo...)</button>
+                <div class="visits-filter-grid vf2-more" id="proposal-filters-more-panel" hidden>
+                    <p class="vf2-more-sub">Tempo</p>
+                    ${scopeYearFilterFieldsHtml({ scopeSelectId: 'proposal-scope-select', yearSelectId: 'proposal-year-select', loadDias: state.loadDias, scopeAll: state.proposalsScope === 'all' })}
+                    <div class="form-group">
+                        <label for="pf-period">${filterLabelHtml('Período')}</label>
+                        <select id="pf-period">
+                            <option value="">Todos</option>
+                            <option value="mes-atual">Mês atual</option>
+                            <option value="ultimos-3m">Últimos 3 meses</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="pf-date-from">${filterLabelHtml('Criação de')}</label>
+                        <input type="date" id="pf-date-from">
+                    </div>
+                    <div class="form-group">
+                        <label for="pf-date-to">${filterLabelHtml('Criação até')}</label>
+                        <input type="date" id="pf-date-to">
+                    </div>
+                    <div class="form-group">
+                        <label for="pf-prazo-from">${filterLabelHtml('Prazo de')}</label>
+                        <input type="date" id="pf-prazo-from">
+                    </div>
+                    <div class="form-group">
+                        <label for="pf-prazo-to">${filterLabelHtml('Prazo até')}</label>
+                        <input type="date" id="pf-prazo-to">
+                    </div>
+                    <p class="vf2-more-sub">Proposta</p>
+                    ${multiCheckFilterFieldHtml('Foco', 'pf-foco', 'Todos')}
+                    <div class="form-group">
+                        <label for="pf-dup">${filterLabelHtml('Duplicidade')}</label>
+                        <select id="pf-dup">
+                            <option value="">Todas</option>
+                            <option value="sim">Só duplicadas (mesmo cliente + foco)</option>
+                        </select>
+                    </div>
                 </div>
-                <div class="form-group">
-                    <label for="pf-period">${filterLabelHtml('Período')}</label>
-                    <select id="pf-period">
-                        <option value="">Todos</option>
-                        <option value="mes-atual">Mês atual</option>
-                        <option value="ultimos-3m">Últimos 3 meses</option>
-                    </select>
-                </div>
-                ${isAdmGer ? multiCheckFilterFieldHtml('Vendedor', 'pf-vendor') : ''}
-                <div class="form-group">
-                    <label for="pf-date-from">${filterLabelHtml('Criação de')}</label>
-                    <input type="date" id="pf-date-from">
-                </div>
-                <div class="form-group">
-                    <label for="pf-date-to">${filterLabelHtml('Criação até')}</label>
-                    <input type="date" id="pf-date-to">
-                </div>
-                <div class="form-group">
-                    <label for="pf-prazo-from">${filterLabelHtml('Prazo de')}</label>
-                    <input type="date" id="pf-prazo-from">
-                </div>
-                <div class="form-group">
-                    <label for="pf-prazo-to">${filterLabelHtml('Prazo até')}</label>
-                    <input type="date" id="pf-prazo-to">
-                </div>
-                ${scopeYearFilterFieldsHtml({ scopeSelectId: 'proposal-scope-select', yearSelectId: 'proposal-year-select', loadDias: state.loadDias, scopeAll: state.proposalsScope === 'all' })}
             </div>
+            <div class="vf2-chips" id="proposal-filter-chips" hidden><span class="vf2-chips-list" id="proposal-filter-chips-list"></span><button type="button" class="text-link" id="proposal-filter-clear">Limpar todos</button></div>
         </div>
         <div id="proposal-list-container"></div>
     `;
 
-    const filterPanel  = document.getElementById('proposal-filter-panel');
-    const filterToggle = document.getElementById('proposal-filter-toggle');
-    const isMobile = window.matchMedia('(max-width: 640px)').matches;
-    let collapsed = isMobile;
-    filterPanel.classList.toggle('collapsed', collapsed);
-    filterToggle.textContent = collapsed ? 'Mostrar' : 'Ocultar';
-    filterToggle.addEventListener('click', () => {
-        collapsed = !collapsed;
-        filterPanel.classList.toggle('collapsed', collapsed);
-        filterToggle.textContent = collapsed ? 'Mostrar' : 'Ocultar';
+    // Filtros no mesmo padrão compacto da tela de Visitas (ver
+    // utils/compactFilter.js): principais à vista, resto em "Mais filtros",
+    // chips dos ativos com ✕.
+    const PROPOSAL_MORE_IDS = ['pf-period', 'pf-date-from', 'pf-date-to', 'pf-prazo-from', 'pf-prazo-to', 'pf-foco', 'pf-dup'];
+    wireCompactFilter({
+        toggleId: 'proposal-filter-toggle', panelId: 'proposal-filter-panel',
+        moreBtnId: 'proposal-filters-more', morePanelId: 'proposal-filters-more-panel',
+        moreLabel: '+ Mais filtros (foco, datas, prazo...)', openKey: 'proposalFiltersOpen', moreOpenKey: 'proposalMoreFiltersOpen',
+        moreIds: PROPOSAL_MORE_IDS
+    });
+    const PROPOSAL_FILTER_LABELS = {
+        'pf-status': 'Status', 'pf-atrasada': 'Situação', 'pf-vendor': 'Vendedor', 'pf-cidade': 'Cidade',
+        'pf-period': 'Período', 'pf-date-from': 'Criação de', 'pf-date-to': 'Criação até',
+        'pf-prazo-from': 'Prazo de', 'pf-prazo-to': 'Prazo até', 'pf-foco': 'Foco', 'pf-dup': 'Duplicidade'
+    };
+    const renderProposalChips = () => renderFilterChips({
+        chipsId: 'proposal-filter-chips', listId: 'proposal-filter-chips-list', titleId: 'proposal-filters-title',
+        labels: PROPOSAL_FILTER_LABELS,
+        extras: [state.proposalsYearFilter ? { id: 'year', label: 'Ano', texto: String(state.proposalsYearFilter) } : null],
+        onRemove: (id) => {
+            if (id === 'year') { state.proposalsYearFilter = null; updateYearSelect(); renderFiltered(); return; }
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.value = '';
+            syncProposalMultiCheckLabels();
+            el.dispatchEvent(new Event('change'));
+        }
     });
 
     // Lembra os filtros entre navegações (ex.: ir pro Funil e voltar) — Status/
@@ -281,6 +306,7 @@ export function fillProposalsContent(mainContent, proposals) {
 
     const renderFiltered = async () => {
         persistProposalFilters();
+        renderProposalChips();
         const dateFromCheck = document.getElementById('pf-date-from')?.value || '';
         if (state.proposalsScope !== 'all' && dateFromCheck) {
             const cutoffDias = new Date();
@@ -996,6 +1022,7 @@ export function fillProposalsContent(mainContent, proposals) {
 
 export async function renderProposalsPage() {
     ensureStyles('proposals');
+    ensureStyles('visits'); // cartão de filtros compacto (vf2-*)
     // Edição rápida sempre começa desligada — o usuário liga clicando.
     try { localStorage.removeItem('proposals_quick_edit'); } catch (e) {}
     document.getElementById('main-content')?.classList.remove('qe-focus');
