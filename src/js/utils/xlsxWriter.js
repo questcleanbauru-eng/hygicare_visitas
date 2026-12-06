@@ -145,33 +145,40 @@ function sanitizeSheetName(name) {
 }
 
 export function downloadXLSX(data, filename, columns, sheetName) {
-    const headers = columns.map((c) => c.label);
-    // Coluna marcada type:'date' (valor "dd/mm/aaaa") vira nº de série do
-    // Excel ({date: n}, lido por buildSheetXml/cell) — célula numérica de
-    // verdade com formato de data, em vez de texto cru. type:'currency'
-    // (valor "1.234,56", "R$ 60", vazio...) vira número puro ({num: n}) —
-    // sem isso o Excel não deixa somar a coluna, só concatenar texto. Se
-    // não bater o formato esperado, cai pra texto normal igual antes.
-    const rows = (data || []).map((row) => columns.map((c) => {
-        const raw = row[c.key] ?? '';
-        if (c.type === 'date') {
-            const serial = parseDisplayDateToSerial(raw);
-            if (serial !== null) { return { date: serial }; }
-        }
-        if (c.type === 'currency') {
-            // Alguns relatórios já mandam número pronto (ex.: report.js faz
-            // parseCurrencyBR/Math.round antes de chegar aqui) — nesse caso
-            // usa direto. Texto solto ("200,74", "R$ 1.500,00"...) aplica o
-            // parser BR (ponto = milhar, vírgula = decimal); number.toString()
-            // teria ponto como DECIMAL e quebraria se reaproveitasse o mesmo
-            // replace de texto, por isso os dois casos são tratados separado.
-            const n = typeof raw === 'number' ? raw
-                : (String(raw).trim() !== '' ? Number(String(raw).replace(/[R$\s]/g, '').replace(/\./g, '').replace(',', '.')) : NaN);
-            if (!isNaN(n)) { return { num: n }; }
-        }
-        return raw;
-    }));
-    const sheet = sanitizeSheetName(sheetName);
+    downloadXLSXMulti([{ data, columns, sheetName }], filename);
+}
+
+// Mesma coisa, com várias abas num arquivo só: [{ data, columns, sheetName }].
+export function downloadXLSXMulti(abas, filename) {
+    const prontas = abas.map((aba, idx) => {
+        const columns = aba.columns;
+        const headers = columns.map((c) => c.label);
+        // Coluna marcada type:'date' (valor "dd/mm/aaaa") vira nº de série do
+        // Excel ({date: n}, lido por buildSheetXml/cell) — célula numérica de
+        // verdade com formato de data, em vez de texto cru. type:'currency'
+        // (valor "1.234,56", "R$ 60", vazio...) vira número puro ({num: n}) —
+        // sem isso o Excel não deixa somar a coluna, só concatenar texto. Se
+        // não bater o formato esperado, cai pra texto normal igual antes.
+        const rows = (aba.data || []).map((row) => columns.map((c) => {
+            const raw = row[c.key] ?? '';
+            if (c.type === 'date') {
+                const serial = parseDisplayDateToSerial(raw);
+                if (serial !== null) { return { date: serial }; }
+            }
+            if (c.type === 'currency') {
+                // Número pronto usa direto; texto solto ("200,74", "R$ 1.500,00")
+                // aplica o parser BR (ponto = milhar, vírgula = decimal).
+                const n = typeof raw === 'number' ? raw
+                    : (String(raw).trim() !== '' ? Number(String(raw).replace(/[R$\s]/g, '').replace(/\./g, '').replace(',', '.')) : NaN);
+                if (!isNaN(n)) { return { num: n }; }
+            }
+            return raw;
+        }));
+        return { n: idx + 1, nome: sanitizeSheetName(aba.sheetName), xml: buildSheetXml(headers, rows) };
+    });
+    // Nomes de aba precisam ser únicos.
+    const vistos = new Set();
+    prontas.forEach((a) => { let nome = a.nome, k = 2; while (vistos.has(nome)) nome = (a.nome.slice(0, 28) + ' ' + k++); a.nome = nome; vistos.add(nome); });
 
     const files = [
         {
@@ -182,7 +189,7 @@ export function downloadXLSX(data, filename, columns, sheetName) {
                 `<Default Extension="xml" ContentType="application/xml"/>` +
                 `<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>` +
                 `<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>` +
-                `<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>` +
+                prontas.map((a) => `<Override PartName="/xl/worksheets/sheet${a.n}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('') +
                 `</Types>`
         },
         {
@@ -196,23 +203,21 @@ export function downloadXLSX(data, filename, columns, sheetName) {
             name: 'xl/workbook.xml',
             content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
                 `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">` +
-                `<sheets><sheet name="${xmlEscape(sheet)}" sheetId="1" r:id="rId1"/></sheets>` +
+                `<sheets>${prontas.map((a) => `<sheet name="${xmlEscape(a.nome)}" sheetId="${a.n}" r:id="rId${a.n}"/>`).join('')}</sheets>` +
                 `</workbook>`
         },
         {
             name: 'xl/_rels/workbook.xml.rels',
             content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
                 `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
-                `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>` +
-                `<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>` +
+                prontas.map((a) => `<Relationship Id="rId${a.n}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${a.n}.xml"/>`).join('') +
+                `<Relationship Id="rId${prontas.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>` +
                 `</Relationships>`
         },
         {
             // numFmtId 164/165 = primeiros slots "custom" livres (0-163 são
             // reservados/built-in do Excel). cellXfs índice 1 (s="1") = data
-            // dd/mm/aaaa; índice 2 (s="2") = moeda "R$ "#,##0.00 (número de
-            // verdade, soma funciona — símbolos #,##0.00 seguem o separador
-            // do Excel do usuário, por isso vira "R$ 1.234,56" no pt-BR).
+            // dd/mm/aaaa; índice 2 (s="2") = moeda "R$ "#,##0.00.
             name: 'xl/styles.xml',
             content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
                 `<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
@@ -228,7 +233,7 @@ export function downloadXLSX(data, filename, columns, sheetName) {
                 `</cellXfs>` +
                 `</styleSheet>`
         },
-        { name: 'xl/worksheets/sheet1.xml', content: buildSheetXml(headers, rows) }
+        ...prontas.map((a) => ({ name: `xl/worksheets/sheet${a.n}.xml`, content: a.xml }))
     ];
 
     const blob = new Blob([buildZip(files)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });

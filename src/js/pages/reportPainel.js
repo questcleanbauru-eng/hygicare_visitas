@@ -12,6 +12,7 @@ import { callAPI, loadCache, ensureFormData, getDashboardData } from '../api.js'
 import { escapeHtml, titleCase, parseDisplayDate, normalizeVisit, normalizeProposal, parseCurrencyBR, proposalStatusClass, formatDateForInput, formatDateForDisplay } from '../utils/format.js';
 import { loadingState, showToast, shareWhatsApp } from '../utils/dom.js';
 import { ensureStyles, renderBreadcrumb } from '../utils/ui.js';
+import { downloadXLSXMulti } from '../utils/xlsxWriter.js';
 
 const DIA = 86400000;
 const PAGE = 10;
@@ -400,23 +401,14 @@ export async function renderReportPainelPage() {
                     <p class="rpt-export-scope" id="rpt-export-scope"></p>
                     <button type="button" role="menuitem" data-rpt-export="whatsapp">💬 Compartilhar via WhatsApp <small>texto com o resumo da tela</small></button>
                     <button type="button" role="menuitem" data-rpt-export="pdf">📄 Baixar PDF <small>relatório completo (todas as abas), menos o que estiver oculto</small></button>
+                    <button type="button" role="menuitem" data-rpt-export="excel">📥 Baixar Excel <small>visitas, propostas e funil do período (uma aba cada)</small></button>
                     <button type="button" role="menuitem" data-rpt-export="print">🖨️ Imprimir <small>mesmo conteúdo do PDF</small></button>
                 </div>
             </div>
         </div>
         <div class="card rpt-controls no-print" id="rpt-controls"></div>
         <div id="rpt-body">${loadingState('📊', 'Carregando relatório...')}</div>
-        <div class="card rpt-detalhado no-print">
-            <strong>Relatório detalhado</strong>
-            <span class="helper-text">Filtros avançados, tabelas por gerência e Excel.</span>
-            <div class="rpt-detalhado-links">
-                <button type="button" class="text-link" data-nav-det="report-visitas">📋 Visitas</button>
-                <button type="button" class="text-link" data-nav-det="report-propostas">📄 Propostas</button>
-                <button type="button" class="text-link" data-nav-det="report-funil">📊 Funil</button>
-                <button type="button" class="text-link" data-nav-det="report-vendedor">🗂️ Histórico do vendedor</button>
-            </div>
-        </div>`;
-    mainContent.querySelectorAll('[data-nav-det]').forEach((b) => b.addEventListener('click', () => navigateTo(b.dataset.navDet)));
+`;
     wireExportMenu(mainContent);
 
     const [fd, metas] = [await ensureFormData().catch(() => null), await carregarMetas().catch(() => ({}))];
@@ -702,6 +694,53 @@ function textoWhatsApp() {
     return linhas.join('\n');
 }
 
+// Excel do que está na tela: mesmo período e vendedor, uma aba por lista.
+// Mesmas colunas do Excel dos relatórios detalhados antigos.
+function baixarExcel() {
+    const f = filtros();
+    const r = recortarAtual();
+    if (!r) return;
+    if (!r.visitas.length && !r.propostas.length && !r.funil.length) { showToast('Nada no período pra exportar.', true); return; }
+    const stamp = `${f.de}_a_${f.ate}`;
+    const quem = f.vendedor ? '-' + titleCase(f.vendedor).replace(/\s+/g, '-') : '';
+    downloadXLSXMulti([
+        { sheetName: 'Visitas', data: r.visitas.map((v) => ({
+            data: v.dataVisita || '', horario: v.horario || '', vendedor: titleCase(v.vendedorGerente), gerencia: titleCase(v.gerencia),
+            cliente: titleCase(v.cliente), cidade: titleCase(v.cidade), tipoVisita: v.tipoVisita || '', areaAtuacao: v.areaAtuacao || '',
+            contato: v.contato || '', prospeccao: v.prospeccao || '', observacao: v.observacao || ''
+        })), columns: [
+            { key: 'data', label: 'Data', type: 'date' }, { key: 'horario', label: 'Horário' }, { key: 'vendedor', label: 'Vendedor' },
+            { key: 'gerencia', label: 'Gerência' }, { key: 'cliente', label: 'Cliente' }, { key: 'cidade', label: 'Cidade' },
+            { key: 'tipoVisita', label: 'Tipo da Visita' }, { key: 'areaAtuacao', label: 'Área de Atuação' }, { key: 'contato', label: 'Contato' },
+            { key: 'prospeccao', label: 'Prospecção' }, { key: 'observacao', label: 'Observação' }
+        ] },
+        { sheetName: 'Propostas', data: r.propostas.map((p) => ({
+            data: p.data || '', vendedor: titleCase(p.vendedor), gerencia: titleCase(p.gerencia), cliente: titleCase(p.cliente),
+            cidade: titleCase(p.cidade), foco: p.foco || '', produtos: p.produtos || '', status: p.status || '',
+            atualizacao: p.atualizacao || '', dataLimite: p.dataLimite || ''
+        })), columns: [
+            { key: 'data', label: 'Data', type: 'date' }, { key: 'vendedor', label: 'Vendedor' }, { key: 'gerencia', label: 'Gerência' },
+            { key: 'cliente', label: 'Cliente' }, { key: 'cidade', label: 'Cidade' }, { key: 'foco', label: 'Foco' },
+            { key: 'produtos', label: 'Produtos' }, { key: 'status', label: 'Status' },
+            { key: 'atualizacao', label: 'Última atualização', type: 'date' }, { key: 'dataLimite', label: 'Data limite', type: 'date' }
+        ] },
+        { sheetName: 'Funil', data: r.funil.map((x) => ({
+            data: x.data || '', vendedor: titleCase(x.vendedor), gerencia: titleCase(x.gerencia), cliente: titleCase(x.cliente),
+            cidade: titleCase(x.cidade), status: x.status || '', ativo: x.ativo || '', foco: x.foco || '', atuacao: x.atuacao || '',
+            aplicacao: x.aplicacao || '', vlMensal: parseCurrencyBR(x.vlMensal), atualizacao: x.atualizacao || '',
+            conclusao: x.conclusao || '', motivoPerda: x.motivoPerda || ''
+        })), columns: [
+            { key: 'data', label: 'Data', type: 'date' }, { key: 'vendedor', label: 'Vendedor' }, { key: 'gerencia', label: 'Gerência' },
+            { key: 'cliente', label: 'Cliente' }, { key: 'cidade', label: 'Cidade' }, { key: 'status', label: 'Status' },
+            { key: 'ativo', label: 'Ativo' }, { key: 'foco', label: 'Foco' }, { key: 'atuacao', label: 'Atuação' },
+            { key: 'aplicacao', label: 'Aplicação' }, { key: 'vlMensal', label: 'Vl Mensal (R$)', type: 'currency' },
+            { key: 'atualizacao', label: 'Última atualização', type: 'date' }, { key: 'conclusao', label: 'Conclusão prevista', type: 'date' },
+            { key: 'motivoPerda', label: 'Motivo da perda' }
+        ] }
+    ], `relatorio-${stamp}${quem}.xlsx`);
+    showToast(`Excel gerado: ${r.visitas.length} visita(s), ${r.propostas.length} proposta(s), ${r.funil.length} do funil.`);
+}
+
 let _ctxAtual = null;
 function recortarAtual() { return _ctxAtual && _ctxAtual.dados ? recortar(_ctxAtual.dados, filtros()) : null; }
 
@@ -731,6 +770,7 @@ function wireExportMenu(mainContent) {
         if (f.modelo === 'vendedor' && !f.vendedor) { showToast('Escolha um vendedor primeiro.', true); return; }
         const tipo = b.dataset.rptExport;
         if (tipo === 'whatsapp') { shareWhatsApp(textoWhatsApp()); return; }
+        if (tipo === 'excel') { baixarExcel(); return; }
         if (tipo === 'pdf') showToast('Na janela que abrir, escolha "Salvar como PDF".');
         setTimeout(imprimir, tipo === 'pdf' ? 400 : 0);
     }));
