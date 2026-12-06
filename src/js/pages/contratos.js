@@ -316,7 +316,7 @@ function renderAnexosBlock(wrapEl, anexos, { onRemove } = {}) {
     wrapEl.innerHTML = anexos.length
         ? anexos.map((a, i) => `
             <div class="ct-anexo-item">
-                <span class="ct-anexo-name">📎 ${escapeHtml(a.nome || 'Anexo')}</span>
+                <span class="ct-anexo-name">📎 ${escapeHtml(a.nome || 'Anexo')}${a.origem ? `<small class="ct-anexo-origem">${escapeHtml(a.origem)}${a.data ? ' · ' + escapeHtml(a.data) : ''}</small>` : ''}</span>
                 <div class="ct-anexo-actions">
                     <button type="button" class="mini-button" data-anexo-ver="${i}">Ver</button>
                     <button type="button" class="mini-button mini-button-danger" data-anexo-del="${i}">Remover</button>

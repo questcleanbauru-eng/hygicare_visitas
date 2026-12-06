@@ -94,3 +94,79 @@
 .comodato-conf-btn.is-active-no { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger); }
 
 .comodato-empty-icon svg { width: 36px; height: 36px; }
+
+/* ── Repaginação: link do Kadu com leitura do documento ───────────────── */
+.cmd-doc { display: flex; align-items: center; gap: 0.7rem; padding: 0.7rem 0.8rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); }
+.cmd-doc-vazio { border-style: dashed; border-width: 1.5px; border-color: var(--border-focus); background: var(--primary-light); cursor: pointer; }
+.cmd-doc-ico { font-size: 1.35rem; flex-shrink: 0; }
+.cmd-doc-txt, .cmd-doc.is-lendo > div { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; flex: 1; font-size: 0.8rem; }
+.cmd-doc-txt b, .cmd-doc.is-lendo b { font-size: 0.84rem; overflow-wrap: anywhere; }
+.cmd-doc-txt span, .cmd-doc.is-lendo span:not(.dots-spinner) { color: var(--text-muted-strong); font-size: 0.75rem; }
+.cmd-doc .text-link { flex-shrink: 0; }
+.cmd-lido { margin: 0.35rem 0 0; font-size: 0.74rem; font-weight: 600; }
+.cmd-ok { color: var(--success); }
+.cmd-warn { color: var(--warning); }
+.cmd-lido-badge { position: absolute; top: 6px; left: 6px; font-size: 0.62rem; font-weight: 700; padding: 0.05rem 0.4rem; border-radius: 999px; background: var(--success-bg); color: var(--success); border: 1px solid var(--success-border); }
+.cmd-lido-badge.cmd-inline { position: static; margin-left: 0.3rem; vertical-align: middle; }
+.comodato-cardapio-card { position: relative; }
+.cmd-aviso { margin-top: 0.45rem; padding: 0.6rem 0.7rem; border-radius: 10px; background: var(--warning-bg); border: 1px solid var(--warning-border); font-size: 0.78rem; }
+.cmd-aviso p { margin: 0 0 0.35rem; }
+.cmd-aviso-sub { margin: 0.35rem 0 0 !important; color: var(--text-muted-strong); font-size: 0.72rem; }
+.cmd-candidatos { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.cmd-candidatos .mini-button.is-on { background: var(--primary); color: #fff; border-color: var(--primary); }
+.cmd-tag-pend { display: inline-block; margin-left: 0.35rem; font-size: 0.62rem; font-weight: 700; letter-spacing: 0; text-transform: none; padding: 0.08rem 0.45rem; border-radius: 999px; background: var(--warning-bg); color: var(--warning); border: 1px solid var(--warning-border); }
+.cmd-texto-lido { margin: 0.4rem 0 0.6rem; font-size: 0.75rem; }
+.cmd-texto-lido summary { cursor: pointer; color: var(--primary); font-weight: 600; padding: 0.2rem 0; }
+.cmd-texto-lido ul { margin: 0.3rem 0 0; padding-left: 1.1rem; color: var(--text-muted-strong); }
+.cmd-texto-lido pre { white-space: pre-wrap; font-size: 0.7rem; max-height: 220px; overflow: auto; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 0.5rem; margin: 0.3rem 0 0; }
+.cmd-modal { text-align: left; max-width: 480px; }
+.cmd-modal h3 { margin-top: 0; }
+.cmd-rev { padding: 0.6rem 0; border-bottom: 1px solid var(--border); }
+.cmd-rev:last-of-type { border-bottom: 0; }
+.cmd-rev-cli { margin: 0 0 0.2rem; font-size: 0.86rem; }
+.cmd-rev-l { margin: 0.15rem 0 0; font-size: 0.78rem; color: var(--text-muted-strong); }
+.cmd-radio { display: flex; align-items: center; gap: 0.45rem; font-size: 0.78rem; margin-top: 0.25rem; cursor: pointer; }
+.cmd-radio input { width: auto; accent-color: var(--primary); }
+.cmd-modal-acoes { display: flex; gap: 0.5rem; justify-content: flex-end; margin-top: 0.8rem; flex-wrap: wrap; }
+.cmd-modal-acoes button { width: auto; }
+
+/* ── Repaginação: tela Comodatos (visão semanal) ──────────────────────── */
+.cmd-abas { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--border); margin: 0.4rem 0 0.6rem; overflow-x: auto; }
+.cmd-aba { background: none; border: 0; border-bottom: 2px solid transparent; padding: 0.55rem 0.8rem; font: inherit; font-size: 0.82rem; font-weight: 600; color: var(--text-muted-strong); cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 0.35rem; }
+.cmd-aba span { font-size: 0.68rem; font-weight: 700; padding: 0.05rem 0.45rem; border-radius: 999px; background: var(--bg); border: 1px solid var(--border); }
+.cmd-aba.is-on { color: var(--primary); border-bottom-color: var(--primary); }
+.cmd-aba.is-on span { background: var(--primary-light); border-color: var(--border-focus); color: var(--primary); }
+.cmd-busca { width: 100%; margin-bottom: 0.75rem; font-size: 0.82rem; }
+.cmd-dia { margin-bottom: 0.8rem; }
+.cmd-dia-titulo { margin: 0 0 0.4rem; font-size: 0.74rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); display: flex; align-items: center; gap: 0.4rem; }
+.cmd-dia-titulo span { font-size: 0.66rem; padding: 0 0.4rem; border-radius: 999px; background: var(--bg); border: 1px solid var(--border); letter-spacing: 0; }
+.cmd-selo { font-size: 0.68rem; font-weight: 700; padding: 0.18rem 0.6rem; border-radius: 999px; border: 1px solid var(--border); white-space: nowrap; }
+.cmd-selo.is-ativo { background: var(--success-bg); color: var(--success); border-color: var(--success-border); }
+.cmd-selo.is-retirado { background: var(--bg); color: var(--text-muted-strong); }
+.cmd-selo.is-pend { background: var(--warning-bg); color: var(--warning); border-color: var(--warning-border); }
+.comodato-grupo-card.is-pend { border-color: var(--warning-border); }
+.cmd-chip-muted { color: var(--text-muted-strong); background: var(--bg); border-color: var(--border); }
+.cmd-pend-motivo { margin: 0; padding-left: 2.6rem; font-size: 0.74rem; color: var(--warning); }
+.cmd-anexo { align-self: flex-start; margin-left: 2.6rem; background: none; border: 1px dashed var(--border); border-radius: 8px; padding: 0.3rem 0.6rem; font: inherit; font-size: 0.75rem; color: var(--text-muted-strong); cursor: pointer; max-width: calc(100% - 2.6rem); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmd-anexo:hover { color: var(--primary); border-color: var(--border-focus); }
+.cmd-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; padding-left: 2.6rem; }
+.cmd-acoes .mini-button { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.76rem; min-height: 34px; }
+.cmd-acoes .mini-button svg, .cmd-gerar svg { width: 14px; height: 14px; }
+.cmd-gerar { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.4rem 0.9rem; font-size: 0.78rem; min-height: 34px; }
+.cmd-retirar { margin-left: auto; font-size: 0.75rem; }
+.cmd-pend-banner { margin: 0 0 0.6rem; padding: 0.6rem 0.8rem; border-radius: 10px; background: var(--warning-bg); border: 1px solid var(--warning-border); color: var(--warning); font-size: 0.8rem; }
+.cmd-links { margin-top: 1.2rem; }
+.cmd-links-titulo { cursor: pointer; padding: 0.75rem 0.9rem; font-weight: 700; font-size: 0.85rem; list-style: none; display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; }
+.cmd-links-titulo::-webkit-details-marker { display: none; }
+.cmd-links-titulo span { font-weight: 400; font-size: 0.74rem; color: var(--text-muted); }
+.cmd-links[open] .cmd-links-titulo { border-bottom: 1px solid var(--border); }
+.comodato-lembrete-ativo-tag.is-atrasado { color: var(--warning); background: var(--warning-bg); border-color: var(--warning-border); }
+.cmd-confirma-gerar { margin: 0.6rem 0 0; padding: 0.55rem 0.7rem; border-radius: 10px; background: var(--primary-light); font-size: 0.78rem; }
+@media (max-width: 480px) {
+    .comodato-grupo-itens, .cmd-acoes, .cmd-pend-motivo { padding-left: 0; }
+    .cmd-anexo { margin-left: 0; max-width: 100%; }
+}
+.modal-card.cmd-modal p.cmd-rev-cli { margin: 0 0 0.15rem; color: var(--text); }
+.modal-card.cmd-modal p.cmd-rev-l { margin: 0.1rem 0 0; line-height: 1.35; }
+.modal-card.cmd-modal .cmd-aviso p { margin: 0 0 0.3rem; color: var(--text); }
+.modal-card.cmd-modal h3 { margin-bottom: 0.4rem; }

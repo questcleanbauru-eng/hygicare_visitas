@@ -57,7 +57,8 @@ import {
 } from '../lib/handlers/lembretesAdmin.js';
 import {
     handleGetComodatos, handleCreateComodatoLote, handleMarcarComodatoRetirado,
-    handleRegistrarConferenciaComodato, handleGerarContratoComodato
+    handleRegistrarConferenciaComodato, handleGerarContratoComodato,
+    handleLerDocumentoComodato, handleVerificarAnexoComodato, handleAnexarArquivoComodato, handleResolverComodatoPendente
 } from '../lib/handlers/comodatos.js';
 import {
     handleGetComodatoCatalogo, handleSaveComodatoCatalogoItem,
@@ -203,6 +204,10 @@ const HANDLERS = {
     deleteLembreteAdmin: handleDeleteLembreteAdmin,
     criarLembreteSistemaComodato: handleCriarLembreteSistemaComodato,
     getComodatos: handleGetComodatos,
+    lerDocumentoComodato: handleLerDocumentoComodato,
+    verificarAnexoComodato: handleVerificarAnexoComodato,
+    anexarArquivoComodato: handleAnexarArquivoComodato,
+    resolverComodatoPendente: handleResolverComodatoPendente,
     createComodatoLote: handleCreateComodatoLote,
     marcarComodatoRetirado: handleMarcarComodatoRetirado,
     registrarConferenciaComodato: handleRegistrarConferenciaComodato,

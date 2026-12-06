@@ -3517,3 +3517,4 @@ input:disabled {
     .dl-acao span:last-child { white-space: normal; line-height: 1.15; text-align: left; overflow: visible; }
 }
 .dl-acoes .dl-vinc-menu { margin-left: 0 !important; }
+.ct-anexo-origem { display: block; font-size: 0.7rem; color: var(--text-muted); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
