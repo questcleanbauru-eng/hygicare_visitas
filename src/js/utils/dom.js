@@ -713,6 +713,7 @@ export function skeletonDetail(rows = 10) {
             <div class="skel-line" style="width:160px;height:1rem;border-radius:6px"></div>
             <div style="width:56px"></div>
         </div>
+        <div class="skel-loading" role="status" aria-label="Carregando"><span class="dots-spinner"></span></div>
         <div class="card detail-card">
             ${Array.from({length: rows}, (_, i) => `
                 <div class="detail-row">

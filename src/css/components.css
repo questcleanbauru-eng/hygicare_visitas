@@ -3348,3 +3348,49 @@ input:disabled {
 .busca-hist-nota { margin: 0 0 0.5rem; font-size: 0.8rem; color: var(--primary, #2563eb); }
 .busca-hist-nota.is-erro { color: var(--danger, #dc2626); }
 .funil-parados-txt { color: var(--danger, #dc2626); font-weight: 600; }
+
+/* ── Carregando: anel de 12 bolinhas em tons de cinza girando (estilo
+   "loading" clássico). Um elemento só: a bolinha central é transparente e
+   as 12 do anel são box-shadow; o tamanho sai do font-size (anel ≈ 6.6em)
+   e a cor de currentColor. Vale pra todo "carregando" do app: telas
+   (loadingState), formulários, sincronização e .loading. ── */
+@keyframes dotsSpin { to { transform: rotate(360deg); } }
+.contextual-loading-spinner,
+.form-loading-spinner,
+.sync-spinner,
+.pending-sync-spinner,
+.loading::after,
+.dots-spinner {
+    width: 1em !important;
+    height: 1em !important;
+    border: 0 !important;
+    border-radius: 50% !important;
+    background: transparent !important;
+    margin: 2.8em;
+    color: var(--text, #0f172a);
+    box-shadow:
+        2.800em 0.000em 0 0 color-mix(in srgb, currentColor 100%, transparent),
+        2.425em 1.400em 0 0 color-mix(in srgb, currentColor 12%, transparent),
+        1.400em 2.425em 0 0 color-mix(in srgb, currentColor 20%, transparent),
+        0.000em 2.800em 0 0 color-mix(in srgb, currentColor 28%, transparent),
+        -1.400em 2.425em 0 0 color-mix(in srgb, currentColor 36%, transparent),
+        -2.425em 1.400em 0 0 color-mix(in srgb, currentColor 44%, transparent),
+        -2.800em 0.000em 0 0 color-mix(in srgb, currentColor 52%, transparent),
+        -2.425em -1.400em 0 0 color-mix(in srgb, currentColor 60%, transparent),
+        -1.400em -2.425em 0 0 color-mix(in srgb, currentColor 68%, transparent),
+        -0.000em -2.800em 0 0 color-mix(in srgb, currentColor 76%, transparent),
+        1.400em -2.425em 0 0 color-mix(in srgb, currentColor 84%, transparent),
+        2.425em -1.400em 0 0 color-mix(in srgb, currentColor 92%, transparent);
+    animation: dotsSpin 1s steps(12) infinite !important;
+    flex-shrink: 0;
+}
+.contextual-loading-spinner { font-size: 9px; }
+.form-loading-spinner { font-size: 5.5px; }
+.loading::after { font-size: 6px; }
+.dots-spinner { font-size: 6px; }
+.sync-spinner { font-size: 2.8px; color: var(--primary); }
+.pending-sync-spinner { font-size: 2.2px; color: #fff; }
+@media (prefers-reduced-motion: reduce) {
+    .contextual-loading-spinner, .form-loading-spinner, .sync-spinner, .pending-sync-spinner, .loading::after, .dots-spinner { animation-duration: 2.4s !important; }
+}
+.skel-loading { display: flex; justify-content: center; padding: 0.25rem 0 0.75rem; }
