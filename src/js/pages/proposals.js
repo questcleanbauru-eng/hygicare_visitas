@@ -223,6 +223,9 @@ export function fillProposalsContent(mainContent, proposals) {
             </div>
             <div class="vf2-chips" id="proposal-filter-chips" hidden><span class="vf2-chips-list" id="proposal-filter-chips-list"></span><button type="button" class="text-link" id="proposal-filter-clear">Limpar todos</button></div>
         </div>
+        <div class="vl-toolbar" id="proposal-toolbar">
+            <span id="proposal-count-label" aria-live="polite"></span>
+        </div>
         <div id="proposal-list-container"></div>
     `;
 
@@ -395,9 +398,11 @@ export function fillProposalsContent(mainContent, proposals) {
 
         const container = document.getElementById('proposal-list-container');
         if (!container) { return; }
+        const countLabelP = document.getElementById('proposal-count-label');
 
         if (filtered.length === 0) {
             lastFilteredProposals = [];
+            if (countLabelP) countLabelP.innerHTML = '';
             container.innerHTML = `<div class="empty-state"><span class="empty-state-icon">🔍</span><p>Nenhuma proposta para os filtros selecionados.</p></div>`;
             return;
         }
@@ -414,9 +419,30 @@ export function fillProposalsContent(mainContent, proposals) {
         // ordem/filtro de quando o usuário saiu da lista, sem recalcular.
         state.proposalsNavOrder = sorted.map((p) => p.id);
 
-        const byMonth = sorted.reduce((groups, p) => {
+        // Carregamento por partes (mesmo padrão de Visitas): desenha no
+        // máximo PROPOSALS_PAGE_SIZE cartões por vez; "Carregar mais" soma
+        // outro bloco. Busca, filtros, ordem e contadores continuam usando a
+        // lista inteira — só o desenho é parcial. Mudou busca/filtro, volta
+        // pro primeiro bloco; refresh ou voltar do detalhe mantém o que já
+        // estava aberto.
+        const filterSig = JSON.stringify([search, statusSel, cidade, foco, atrasada, period, vendor, dateFrom, dateTo, prazoFrom, prazoTo, dupFilter, state.proposalsYearFilter || null]);
+        if (state.proposalsFilterSig !== filterSig || !state.proposalsShownCount) {
+            state.proposalsFilterSig = filterSig;
+            state.proposalsShownCount = PROPOSALS_PAGE_SIZE;
+        }
+        const shownCount = Math.min(state.proposalsShownCount, sorted.length);
+        const shown = sorted.slice(0, shownCount);
+        if (countLabelP) {
+            countLabelP.innerHTML = `Mostrando <strong>${shownCount}</strong> de <strong>${sorted.length}</strong> proposta${sorted.length === 1 ? '' : 's'}`;
+        }
+        const mesDe = (p) => {
             const d = parseDisplayDate(p.data) || parseDisplayDate(p.atualizacao);
-            const key = d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` : 'Sem data';
+            return d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` : 'Sem data';
+        };
+        // Total real de cada mês (não só o que já está desenhado).
+        const totalPorMes = sorted.reduce((acc, p) => { const k = mesDe(p); acc[k] = (acc[k] || 0) + 1; return acc; }, {});
+        const byMonth = shown.reduce((groups, p) => {
+            const key = mesDe(p);
             if (!groups[key]) { groups[key] = []; }
             groups[key].push(p);
             return groups;
@@ -426,7 +452,7 @@ export function fillProposalsContent(mainContent, proposals) {
             <section class="visit-month-group">
                 <div class="visit-month-header">
                     <h3>${escapeHtml(formatMonthKey(key))}</h3>
-                    <span>${byMonth[key].length} proposta(s)</span>
+                    <span>${totalPorMes[key]} proposta(s)</span>
                 </div>
                 <div class="visits-list">${byMonth[key].map((p) => `
                     <button type="button" class="proposal-card item-row ${p.atrasada ? 'proposal-card-alert' : ''}${selectMode && selectedIds.has(String(p.id)) ? ' is-selected' : ''}${isDup(p) ? ' funil-card-dup' : ''}" data-proposal-id="${escapeHtml(p.id)}">
@@ -458,17 +484,31 @@ export function fillProposalsContent(mainContent, proposals) {
             </section>
         `).join('');
 
+        const restantes = sorted.length - shownCount;
+        const loadMoreHtml = restantes > 0 ? `
+            <div class="vl-more-wrap">
+                <button type="button" class="secondary-button" id="proposals-load-more">Carregar mais propostas</button>
+                <span>Próximas ${Math.min(PROPOSALS_PAGE_SIZE, restantes)} de ${restantes} restante${restantes === 1 ? '' : 's'}</span>
+            </div>` : '';
+
         if (qeActive()) {
             container.classList.add('qe-layout');
             container.innerHTML = `
-                <div class="qe-list">${groupsHtml}</div>
+                <div class="qe-list">${groupsHtml}${loadMoreHtml}</div>
                 <div class="qe-panel" id="qe-panel">
                     <p class="helper-text" style="padding:1.25rem;text-align:left">Clique numa proposta da lista para editar aqui — o painel fica fixo, é só ir clicando de uma pra outra.</p>
                 </div>`;
         } else {
             container.classList.remove('qe-layout');
-            container.innerHTML = groupsHtml;
+            container.innerHTML = groupsHtml + loadMoreHtml;
         }
+        document.getElementById('proposals-load-more')?.addEventListener('click', () => {
+            const primeiroNovo = shownCount;
+            state.proposalsShownCount = shownCount + PROPOSALS_PAGE_SIZE;
+            renderFiltered().then(() => {
+                document.querySelectorAll('#proposal-list-container .proposal-card')[primeiroNovo]?.focus({ preventScroll: true });
+            });
+        });
         if (selectMode) {
             container.insertAdjacentHTML('afterbegin', `
                 <div class="funil-sel-bar" id="proposal-sel-bar">
@@ -1046,6 +1086,10 @@ function marcarNaoDupNoCache(chaves, id, ehOItem, listaState) {
         if (mudou) saveCache(k, c);
     });
 }
+
+// Quantos cartões a lista de Propostas desenha por vez ("Carregar mais"),
+// mesmo número da lista de Visitas.
+const PROPOSALS_PAGE_SIZE = 50;
 
 export async function renderProposalsPage() {
     ensureStyles('proposals');

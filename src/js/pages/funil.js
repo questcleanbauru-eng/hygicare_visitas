@@ -211,7 +211,7 @@ export function fillFunilContent(mainContent, funil) {
         <div class="search-bar-wrapper">
             <div class="search-bar-input-group">
                 <span class="search-bar-icon">🔍</span>
-                <input type="text" id="funil-filter-search" placeholder="Cliente, foco ou obs" class="form-input">
+                <input type="text" id="funil-filter-search" placeholder="Buscar cliente, cidade ou foco..." class="form-input" aria-label="Buscar oportunidades por cliente, cidade ou foco">
             </div>
         </div>
         <div class="card visits-filter-card funil-filter-card vf2">
@@ -283,6 +283,9 @@ export function fillFunilContent(mainContent, funil) {
                 </div>
             </div>
             <div class="vf2-chips" id="funil-filter-chips" hidden><span class="vf2-chips-list" id="funil-filter-chips-list"></span><button type="button" class="text-link" id="funil-filter-clear">Limpar todos</button></div>
+        </div>
+        <div class="vl-toolbar" id="funil-toolbar">
+            <span id="funil-count-label" aria-live="polite"></span>
         </div>
         <div id="funil-list-container"></div>
     `;
@@ -430,7 +433,9 @@ export function fillFunilContent(mainContent, funil) {
         const dupDe = (f) => dupMarkedIds.get(String(f.id));
 
         const filtered = funilData.filter((f) => {
-            const matchSearch  = !search || [f.cliente, f.cidade, f.foco, f.atuacao, f.comentarios].some((v) => String(v || '').toLowerCase().includes(search));
+            // Mesmos campos-base da busca de Propostas (cliente, cidade, foco,
+            // vendedor, observação) + os que só o Funil tem.
+            const matchSearch  = !search || [f.cliente, f.cidade, f.foco, f.vendedor, f.comentarios, f.atuacao, f.aplicacao, f.infImportantes].some((v) => String(v || '').toLowerCase().includes(search));
             const matchStatus  = !statusFilter.length || statusFilter.includes(f.status);
             const matchCidade  = !cidadeFilter.length || cidadeFilter.includes(f.cidade);
             const matchFoco    = !focoFilter.length || focoFilter.includes(f.foco);
@@ -455,9 +460,11 @@ export function fillFunilContent(mainContent, funil) {
 
         const container = document.getElementById('funil-list-container');
         if (!container) { return; }
+        const countLabelF = document.getElementById('funil-count-label');
 
         if (filtered.length === 0) {
             lastFilteredFunil = [];
+            if (countLabelF) countLabelF.innerHTML = '';
             container.innerHTML = `<div class="empty-state"><p>Nenhum registro encontrado para os filtros.</p></div>`;
             return;
         }
@@ -484,9 +491,25 @@ export function fillFunilContent(mainContent, funil) {
         // de abril e reaparece lá em cima, em setembro, confundindo quem
         // está passando por um lote antigo. A ordem de mais recente primeiro
         // (acima) já continua valendo DENTRO de cada mês.
-        const byMonth = sorted.reduce((groups, f) => {
+        // Carregamento por partes (mesmo padrão de Visitas) — ver comentário
+        // igual em proposals.js.
+        const filterSig = JSON.stringify([search, statusFilter, cidadeFilter, focoFilter, atuacaoFilter, aplicacaoFilter, motivoFilter, ativoFilter, atrasadoFilter, diverseyFilter, period, vendorFilter, vlMin, dupFilter, state.funilYearFilter || null]);
+        if (state.funilFilterSig !== filterSig || !state.funilShownCount) {
+            state.funilFilterSig = filterSig;
+            state.funilShownCount = FUNIL_PAGE_SIZE;
+        }
+        const shownCount = Math.min(state.funilShownCount, sorted.length);
+        const shown = sorted.slice(0, shownCount);
+        if (countLabelF) {
+            countLabelF.innerHTML = `Mostrando <strong>${shownCount}</strong> de <strong>${sorted.length}</strong> oportunidade${sorted.length === 1 ? '' : 's'}`;
+        }
+        const mesDe = (f) => {
             const d = parseDisplayDate(f.data) || parseDisplayDate(f.atualizacao);
-            const key = d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` : 'Sem data';
+            return d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` : 'Sem data';
+        };
+        const totalPorMes = sorted.reduce((acc, f) => { const k = mesDe(f); acc[k] = (acc[k] || 0) + 1; return acc; }, {});
+        const byMonth = shown.reduce((groups, f) => {
+            const key = mesDe(f);
             if (!groups[key]) { groups[key] = []; }
             groups[key].push(f);
             return groups;
@@ -496,7 +519,7 @@ export function fillFunilContent(mainContent, funil) {
             <section class="visit-month-group">
                 <div class="visit-month-header">
                     <h3>${escapeHtml(formatMonthKey(key))}</h3>
-                    <span>${byMonth[key].length} oportunidade(s)</span>
+                    <span>${totalPorMes[key]} oportunidade(s)</span>
                 </div>
                 <div class="visits-list">${byMonth[key].map((f) => {
                     const overdue = String(f.ativo || '').toLowerCase() === 'sim'
@@ -532,17 +555,31 @@ export function fillFunilContent(mainContent, funil) {
             </section>
         `).join('');
 
+        const restantes = sorted.length - shownCount;
+        const loadMoreHtml = restantes > 0 ? `
+            <div class="vl-more-wrap">
+                <button type="button" class="secondary-button" id="funil-load-more">Carregar mais oportunidades</button>
+                <span>Próximas ${Math.min(FUNIL_PAGE_SIZE, restantes)} de ${restantes} restante${restantes === 1 ? '' : 's'}</span>
+            </div>` : '';
+
         if (qeActive()) {
             container.classList.add('qe-layout');
             container.innerHTML = `
-                <div class="qe-list">${groupsHtml}</div>
+                <div class="qe-list">${groupsHtml}${loadMoreHtml}</div>
                 <div class="qe-panel" id="qe-panel">
                     <p class="helper-text" style="padding:1.25rem;text-align:left">Clique numa oportunidade da lista para editar aqui — o painel fica fixo, é só ir clicando de uma pra outra.</p>
                 </div>`;
         } else {
             container.classList.remove('qe-layout');
-            container.innerHTML = groupsHtml;
+            container.innerHTML = groupsHtml + loadMoreHtml;
         }
+        document.getElementById('funil-load-more')?.addEventListener('click', () => {
+            const primeiroNovo = shownCount;
+            state.funilShownCount = shownCount + FUNIL_PAGE_SIZE;
+            renderFiltered().then(() => {
+                document.querySelectorAll('#funil-list-container .funil-card')[primeiroNovo]?.focus({ preventScroll: true });
+            });
+        });
         if (selectMode) {
             container.insertAdjacentHTML('afterbegin', `
                 <div class="funil-sel-bar" id="funil-sel-bar">
@@ -1446,6 +1483,10 @@ function openFunilInlineStatusEditor(pill, funilId, currentStatus) {
 }
 
 
+
+// Quantos cartões a lista do Funil desenha por vez ("Carregar mais"),
+// mesmo número da lista de Visitas.
+const FUNIL_PAGE_SIZE = 50;
 
 export async function renderFunilPage() {
     ensureStyles('funil');

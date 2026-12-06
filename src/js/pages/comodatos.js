@@ -432,6 +432,9 @@ export async function renderComodatoPreencherPage() {
 }
 
 // ── Painel admin ─────────────────────────────────────────────────────────
+// "Ativo"/"ativo"/" ATIVO " — tudo conta como ativo (planilha editada à mão).
+const ehAtivo = (st) => String(st || '').trim().toLowerCase() === 'ativo';
+
 function agruparComodatos(comodatos) {
     const grupos = new Map();
     comodatos.forEach((c) => {
@@ -440,7 +443,7 @@ function agruparComodatos(comodatos) {
             grupos.set(key, {
                 key, loteId: c.loteId, cliente: c.cliente, cidade: c.cidade, vendedor: c.vendedor,
                 dataInstalacao: c.dataInstalacao, dataRetirada: c.dataRetirada, observacao: c.observacao,
-                visitaId: c.visitaId, contratoUrl: c.contratoUrl, status: c.status, itens: [],
+                visitaId: c.visitaId, contratoUrl: c.contratoUrl, status: ehAtivo(c.status) ? 'Ativo' : (c.status || 'Retirado'), itens: [],
                 origem: c.origem || '', anexoUrl: c.anexoUrl || '', anexoNome: c.anexoNome || '',
                 contratoId: c.contratoId || '', pendencia: c.pendencia || '', criadoEm: c.criadoEm || ''
             });
@@ -448,7 +451,7 @@ function agruparComodatos(comodatos) {
         const g = grupos.get(key);
         g.itens.push(c);
         // Se algum item do grupo ainda está ativo, o grupo aparece como ativo.
-        if (c.status === 'Ativo') g.status = 'Ativo';
+        if (ehAtivo(c.status)) g.status = 'Ativo';
         if (c.pendencia && !g.pendencia) g.pendencia = c.pendencia;
     });
     return Array.from(grupos.values()).sort((a, b) => (dataDe(b.dataInstalacao) || 0) - (dataDe(a.dataInstalacao) || 0) || Number(b.loteId) - Number(a.loteId));
@@ -539,8 +542,12 @@ function fillComodatosAdmin(mainContent) {
     const ativos = grupos.filter((g) => g.status === 'Ativo');
     const retirados = grupos.filter((g) => g.status !== 'Ativo');
     const pendentes = gruposReg.filter((g) => g.pendencia);
-    const totalEquipamentosAtivos = (state.comodatos || []).filter((c) => c.status === 'Ativo').reduce((sum, c) => sum + (c.quantidade || 1), 0);
+    // Contadores do topo saem da MESMA lista da aba Ativos (antes o de
+    // equipamentos lia as linhas cruas e o de clientes lia os cartões —
+    // por isso chegavam a divergir).
+    const totalEquipamentosAtivos = ativos.reduce((sum, g) => sum + g.itens.filter((it) => ehAtivo(it.status)).reduce((s2, it) => s2 + (Number(it.quantidade) || 1), 0), 0);
     const clientesAtivos = new Set(ativos.map((g) => normCli(g.cliente))).size;
+    const soNoContrato = ativos.filter((g) => g.doContrato).length;
 
     const q = normCli(comodatoBusca);
     const casaBusca = (g) => !q || normCli(g.cliente).includes(q) || g.itens.some((it) => normCli(nomeEquipamentoExibicao(it.equipamento)).includes(q) || normCli(it.equipamento).includes(q));
@@ -587,8 +594,8 @@ function fillComodatosAdmin(mainContent) {
         </div>
 
         <div class="comodato-stats-row">
-            <div class="comodato-stat-tile"><span class="comodato-stat-label">Equipamentos ativos</span><span class="comodato-stat-value">${totalEquipamentosAtivos}</span></div>
-            <div class="comodato-stat-tile"><span class="comodato-stat-label">Clientes atendidos</span><span class="comodato-stat-value">${clientesAtivos}</span></div>
+            <div class="comodato-stat-tile"><span class="comodato-stat-label">Equipamentos ativos</span><span class="comodato-stat-value">${totalEquipamentosAtivos}</span>${soNoContrato ? `<span class="cmd-stat-nota">+ ${soNoContrato} cliente${soNoContrato === 1 ? '' : 's'} com equipamento só no contrato</span>` : ''}</div>
+            <div class="comodato-stat-tile"><span class="comodato-stat-label">Clientes ativos</span><span class="comodato-stat-value">${clientesAtivos}</span>${clientesAtivos !== ativos.length ? `<span class="cmd-stat-nota">${ativos.length} registros na aba Ativos</span>` : ''}</div>
         </div>
 
         ${pendentes.length ? `<div class="cmd-pend-banner">⚠️ <b>${pendentes.length}</b> registro${pendentes.length > 1 ? 's' : ''} aguardando conferência — toque em “Conferir” no cartão.</div>` : ''}

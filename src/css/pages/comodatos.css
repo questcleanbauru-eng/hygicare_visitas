@@ -176,3 +176,4 @@
 .cmd-ed-item { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.35rem 0; border-bottom: 1px solid var(--border); font-size: 0.84rem; }
 .cmd-ed-item.is-off span:first-child { color: var(--text-muted); text-decoration: line-through; }
 .cmd-btn-perigo { background: var(--danger) !important; border-color: var(--danger) !important; }
+.cmd-stat-nota { display: block; margin-top: 0.15rem; font-size: 0.7rem; color: var(--text-muted); }

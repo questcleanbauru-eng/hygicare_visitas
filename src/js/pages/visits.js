@@ -1942,6 +1942,27 @@ export async function renderCalendarPage(options) {
     // persiste enquanto a pessoa navega entre meses/filtros na mesma visita
     // à tela, igual activeFilter.
     let activeTipoFilter = '';
+    // Tipos com grafia variante (PREVENTIVA/Preventiva, CLOSE MANUTENÇÃO/
+    // CLOSE-MANUTENÇÃO) viram UM botão só: a chave ignora maiúscula, acento,
+    // hífen e espaços. O nome mostrado é o da lista oficial (Admin > Listas)
+    // quando existe; senão, a grafia mais usada. Os registros antigos não
+    // mudam — ao filtrar, entram todos os que têm a mesma chave.
+    const chaveTipo = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const tiposOficiais = new Map(((fdCalendar && fdCalendar.tiposVisita) || []).map((it) => [chaveTipo(it.tipo), it.tipo]));
+    const tiposDoFiltro = () => {
+        const grupos = new Map();
+        visits.forEach((v) => {
+            const k = chaveTipo(v.tipoVisita);
+            if (!k) return;
+            if (!grupos.has(k)) grupos.set(k, new Map());
+            const g = grupos.get(k);
+            g.set(v.tipoVisita, (g.get(v.tipoVisita) || 0) + 1);
+        });
+        return Array.from(grupos.entries()).map(([k, variantes]) => ({
+            chave: k,
+            rotulo: tiposOficiais.get(k) || Array.from(variantes.entries()).sort((a, b) => b[1] - a[1])[0][0]
+        })).sort((a, b) => a.rotulo.localeCompare(b.rotulo, 'pt-BR'));
+    };
 
     const render = () => {
         const firstDay  = new Date(viewYear, viewMonth, 1);
@@ -1986,7 +2007,7 @@ export async function renderCalendarPage(options) {
                 .sort((a, b) => (parseDisplayDate(a.dataAgendada)?.getTime() || 0) - (parseDisplayDate(b.dataAgendada)?.getTime() || 0))
             : [];
 
-        const visitsParaGrade = activeTipoFilter ? visits.filter((v) => v.tipoVisita === activeTipoFilter) : visits;
+        const visitsParaGrade = activeTipoFilter ? visits.filter((v) => chaveTipo(v.tipoVisita) === activeTipoFilter) : visits;
         if (showVisitas) visitsParaGrade.forEach((v) => {
             const d = parseDisplayDate(v.dataVisita);
             if (!d || d.getFullYear() !== viewYear || d.getMonth() !== viewMonth) { return; }
@@ -2088,7 +2109,7 @@ export async function renderCalendarPage(options) {
         const tipoFilterHtml = showVisitas && types.length ? `
             <div class="cal-filtro-linha">
                 <span class="cal-filtro-rotulo">Tipo da visita</span>
-                <div class="cal-filtro-scroll" role="group" aria-label="Tipo da visita">${tipoPill('', 'Todos')}${types.map((t) => tipoPill(t, t)).join('')}</div>
+                <div class="cal-filtro-scroll" role="group" aria-label="Tipo da visita">${tipoPill('', 'Todos')}${tiposDoFiltro().map((t) => tipoPill(t.chave, t.rotulo)).join('')}</div>
             </div>` : '';
         const todosLigados = shownKinds.size === CAL_KINDS.length;
         const filtrosCardHtml = `
