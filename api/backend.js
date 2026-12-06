@@ -58,7 +58,8 @@ import {
 import {
     handleGetComodatos, handleCreateComodatoLote, handleMarcarComodatoRetirado,
     handleRegistrarConferenciaComodato, handleGerarContratoComodato,
-    handleLerDocumentoComodato, handleVerificarAnexoComodato, handleAnexarArquivoComodato, handleResolverComodatoPendente
+    handleLerDocumentoComodato, handleVerificarAnexoComodato, handleAnexarArquivoComodato, handleResolverComodatoPendente,
+    handleEditarComodato, handleExcluirComodato
 } from '../lib/handlers/comodatos.js';
 import {
     handleGetComodatoCatalogo, handleSaveComodatoCatalogoItem,
@@ -208,6 +209,8 @@ const HANDLERS = {
     verificarAnexoComodato: handleVerificarAnexoComodato,
     anexarArquivoComodato: handleAnexarArquivoComodato,
     resolverComodatoPendente: handleResolverComodatoPendente,
+    editarComodato: handleEditarComodato,
+    excluirComodato: handleExcluirComodato,
     createComodatoLote: handleCreateComodatoLote,
     marcarComodatoRetirado: handleMarcarComodatoRetirado,
     registrarConferenciaComodato: handleRegistrarConferenciaComodato,

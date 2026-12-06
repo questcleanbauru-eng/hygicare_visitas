@@ -1,7 +1,7 @@
 import { state, navigateTo } from '../app.js';
 import { callAPI, attemptOrQueue, ensureFormData } from '../api.js';
 import { escapeHtml, clienteSearchItem, findClienteByNome, isAdminOrGerenteUser, fieldIconSvg } from '../utils/format.js';
-import { showToast, setSaving, loadingState, initializeSearchableInput } from '../utils/dom.js';
+import { showToast, setSaving, loadingState, initializeSearchableInput, actionIcon } from '../utils/dom.js';
 import { ensureStyles, NAV_ICON_SVG } from '../utils/ui.js';
 import { TILE_CORES } from './dashboard.js';
 
@@ -643,6 +643,8 @@ function fillComodatosAdmin(mainContent) {
     mainContent.querySelectorAll('[data-obs-grupo]').forEach((btn) => btn.addEventListener('click', () => { const g = acha(btn.dataset.obsGrupo); if (g) showObservacaoPopup(g); }));
     mainContent.querySelectorAll('[data-retirar-grupo]').forEach((btn) => btn.addEventListener('click', () => marcarRetirado(btn, grupos)));
     mainContent.querySelectorAll('[data-contrato-grupo]').forEach((btn) => btn.addEventListener('click', () => { const g = acha(btn.dataset.contratoGrupo); if (g) abrirModalContrato(g); }));
+    mainContent.querySelectorAll('[data-editar-grupo]').forEach((btn) => btn.addEventListener('click', () => { const g = acha(btn.dataset.editarGrupo); if (g) abrirEditarComodato(g); }));
+    mainContent.querySelectorAll('[data-excluir-grupo]').forEach((btn) => btn.addEventListener('click', () => { const g = acha(btn.dataset.excluirGrupo); if (g) excluirComodato(g); }));
     mainContent.querySelectorAll('[data-conferir-grupo]').forEach((btn) => btn.addEventListener('click', () => { const g = acha(btn.dataset.conferirGrupo); if (g) abrirConferirPendencia(g); }));
     mainContent.querySelectorAll('[data-visita-grupo]').forEach((btn) => btn.addEventListener('click', () => navigateTo('visit-detail', { id: btn.dataset.visitaGrupo })));
     mainContent.querySelectorAll('[data-ver-contrato]').forEach((btn) => btn.addEventListener('click', () => navigateTo('contrato-detail', { id: btn.dataset.verContrato })));
@@ -728,9 +730,132 @@ function grupoCardHtml(g) {
                 ${verContrato}
                 ${g.visitaId ? `<button type="button" class="mini-button" data-visita-grupo="${escapeHtml(g.visitaId)}">${fieldIconSvg('clipboard')} Ver visita</button>` : ''}
                 ${g.observacao ? `<button type="button" class="mini-button" data-obs-grupo="${escapeHtml(g.key)}">${fieldIconSvg('note')} Observação</button>` : ''}
+                ${!g.doContrato ? `<button type="button" class="mini-button" data-editar-grupo="${escapeHtml(g.key)}">${actionIcon('edit', 14)} Editar</button>` : ''}
                 ${isAtivo && !g.doContrato ? `<button type="button" class="text-link cmd-retirar" data-retirar-grupo="${escapeHtml(g.key)}">Marcar retirado</button>` : ''}
+                ${!g.doContrato ? `<button type="button" class="text-link cmd-excluir" data-excluir-grupo="${escapeHtml(g.key)}">Excluir</button>` : ''}
             </div>
         </div>`;
+}
+
+function dataInput(v) {
+    const d = dataDe(v);
+    return d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : '';
+}
+
+// Editar: cliente, data, observação e equipamentos (quantidade 0 tira o
+// item; dá pra acrescentar equipamento da lista). Visita, anexo e contrato
+// ligados continuam iguais.
+async function abrirEditarComodato(g) {
+    const itens = g.itens.map((it) => ({ id: it.id, nome: it.equipamento, quantidade: it.quantidade }));
+    let lista = [];
+    try {
+        const [fd, cat] = await Promise.all([ensureFormData(), callAPI('getComodatoCatalogo', { user: state.currentUser }).catch(() => null)]);
+        const nomesCat = ((cat && cat.status === 'success') ? cat.itens : []).map((x) => x.nome);
+        lista = Array.from(new Set([...nomesCat, ...((fd && fd.data && fd.data.equipamentos) || [])]));
+        var clientesFd = (fd && fd.data && fd.data.clientes) || [];
+    } catch (e) { var clientesFd = []; }
+    const overlay = document.createElement('div');
+    overlay.className = 'modal-overlay';
+    const desenharItens = () => {
+        overlay.querySelector('#ed-itens').innerHTML = itens.map((it, i) => `
+            <div class="cmd-ed-item${it.quantidade === 0 ? ' is-off' : ''}">
+                <span>${escapeHtml(nomeEquipamentoExibicao(it.nome))}${it.quantidade === 0 ? ' <small>(sai)</small>' : ''}</span>
+                <div class="comodato-qty-stepper">
+                    <button type="button" data-ed-menos="${i}" aria-label="Diminuir">−</button>
+                    <span class="comodato-qty-value">${it.quantidade}</span>
+                    <button type="button" data-ed-mais="${i}" aria-label="Aumentar">+</button>
+                </div>
+            </div>`).join('');
+        overlay.querySelectorAll('[data-ed-menos]').forEach((b) => b.addEventListener('click', () => { const it = itens[Number(b.dataset.edMenos)]; it.quantidade = Math.max(0, it.quantidade - 1); desenharItens(); }));
+        overlay.querySelectorAll('[data-ed-mais]').forEach((b) => b.addEventListener('click', () => { itens[Number(b.dataset.edMais)].quantidade += 1; desenharItens(); }));
+        const sel = overlay.querySelector('#ed-add');
+        const usados = new Set(itens.map((it) => it.nome));
+        sel.innerHTML = '<option value="">+ Acrescentar equipamento...</option>' + lista.filter((n) => !usados.has(n)).map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(nomeEquipamentoExibicao(n))}</option>`).join('');
+    };
+    overlay.innerHTML = `
+        <div class="modal-card newag-modal" style="max-width:440px">
+            <div class="newag-modal-header">
+                <span class="newag-modal-header-icon" aria-hidden="true">✏️</span>
+                <h3>Editar comodato</h3>
+                <button type="button" class="newag-modal-close" data-x aria-label="Fechar">✕</button>
+            </div>
+            <div class="newag-modal-body">
+                <div class="form-group">
+                    <label for="ed-cliente">Cliente</label>
+                    <div class="searchable-select">
+                        <input type="text" id="ed-cliente" value="${escapeHtml(g.cliente)}" autocomplete="off">
+                        <div class="searchable-select-menu" id="ed-cliente-menu"></div>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>Equipamentos</label>
+                    <div id="ed-itens"></div>
+                    <select id="ed-add" style="margin-top:0.4rem"></select>
+                </div>
+                <div class="form-group">
+                    <label for="ed-data">Data da instalação</label>
+                    <input type="date" id="ed-data" value="${escapeHtml(dataInput(g.dataInstalacao))}">
+                </div>
+                <div class="form-group">
+                    <label for="ed-obs">Observação</label>
+                    <textarea id="ed-obs" rows="2">${escapeHtml(g.observacao || '')}</textarea>
+                </div>
+                <div class="form-actions full-width" style="display:flex;gap:0.5rem">
+                    <button type="button" class="secondary-button" data-x>Cancelar</button>
+                    <button type="button" class="primary-button" id="ed-salvar">Salvar alterações</button>
+                </div>
+            </div>
+        </div>`;
+    document.body.appendChild(overlay);
+    overlay.querySelectorAll('[data-x]').forEach((b) => b.addEventListener('click', () => overlay.remove()));
+    desenharItens();
+    overlay.querySelector('#ed-add').addEventListener('change', (e) => { if (e.target.value) { itens.push({ id: '', nome: e.target.value, quantidade: 1 }); desenharItens(); } });
+    initializeSearchableInput({ input: overlay.querySelector('#ed-cliente'), menu: overlay.querySelector('#ed-cliente-menu'), items: clientesFd.map((c) => clienteSearchItem(c)), allowFreeText: true, onSelect: (v) => { overlay.querySelector('#ed-cliente').value = v; } });
+    overlay.querySelector('#ed-salvar').addEventListener('click', async (e) => {
+        const btn = e.currentTarget;
+        if (!itens.some((it) => it.quantidade > 0)) { showToast('Deixe pelo menos um equipamento — ou use Excluir.', true); return; }
+        const dataVal = overlay.querySelector('#ed-data').value;
+        if (!dataVal) { showToast('Informe a data da instalação.', true); return; }
+        setSaving(true, btn, 'Salvando...');
+        const r = await callAPI('editarComodato', {
+            user: state.currentUser, loteId: g.loteId, cliente: g.cliente,
+            novoCliente: overlay.querySelector('#ed-cliente').value.trim(), dataInstalacao: dataVal,
+            observacao: overlay.querySelector('#ed-obs').value, itens
+        }).catch((err) => ({ status: 'error', message: err.message }));
+        if (!r || r.status !== 'success') { setSaving(false, btn); showToast((r && r.message) || 'Não foi possível salvar.', true); return; }
+        overlay.remove();
+        showToast('Comodato atualizado.');
+        renderComodatosAdminPage();
+    });
+}
+
+// Excluir: pede confirmação mostrando o que sai. A visita gerada e o anexo
+// no contrato do cliente continuam.
+function excluirComodato(g) {
+    const overlay = document.createElement('div');
+    overlay.className = 'modal-overlay';
+    overlay.innerHTML = `
+        <div class="modal-card cmd-modal" role="dialog" aria-modal="true">
+            <h3>Excluir comodato?</h3>
+            <p class="cmd-rev-l"><b>${escapeHtml(g.cliente)}</b> · ${g.itens.map((it) => `${it.quantidade}× ${escapeHtml(nomeEquipamentoExibicao(it.equipamento))}`).join(', ')} · ${escapeHtml(dataBR(g.dataInstalacao))}</p>
+            <p class="cmd-rev-l">O registro sai da tela Comodatos. A visita gerada e o anexo no contrato do cliente continuam. Não dá pra desfazer.</p>
+            <div class="cmd-modal-acoes">
+                <button type="button" class="secondary-button" data-x>Cancelar</button>
+                <button type="button" class="primary-button cmd-btn-perigo" data-ok>Excluir</button>
+            </div>
+        </div>`;
+    document.body.appendChild(overlay);
+    overlay.querySelector('[data-x]').addEventListener('click', () => overlay.remove());
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
+    overlay.querySelector('[data-ok]').addEventListener('click', async (e) => {
+        const btn = e.currentTarget;
+        setSaving(true, btn, 'Excluindo...');
+        const r = await callAPI('excluirComodato', { user: state.currentUser, loteId: g.loteId, cliente: g.cliente }).catch((err) => ({ status: 'error', message: err.message }));
+        if (!r || r.status !== 'success') { setSaving(false, btn); showToast((r && r.message) || 'Não foi possível excluir.', true); return; }
+        overlay.remove();
+        showToast('Comodato excluído.');
+        renderComodatosAdminPage();
+    });
 }
 
 // Registro "aguardando conferência": admin confirma/corrige o cliente e

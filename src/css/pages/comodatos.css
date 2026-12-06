@@ -170,3 +170,9 @@
 .modal-card.cmd-modal p.cmd-rev-l { margin: 0.1rem 0 0; line-height: 1.35; }
 .modal-card.cmd-modal .cmd-aviso p { margin: 0 0 0.3rem; color: var(--text); }
 .modal-card.cmd-modal h3 { margin-bottom: 0.4rem; }
+.cmd-excluir { color: var(--danger) !important; font-size: 0.75rem; }
+.cmd-retirar + .cmd-excluir, .cmd-acoes .cmd-retirar { margin-left: auto; }
+.cmd-retirar + .cmd-excluir { margin-left: 0.4rem; }
+.cmd-ed-item { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.35rem 0; border-bottom: 1px solid var(--border); font-size: 0.84rem; }
+.cmd-ed-item.is-off span:first-child { color: var(--text-muted); text-decoration: line-through; }
+.cmd-btn-perigo { background: var(--danger) !important; border-color: var(--danger) !important; }

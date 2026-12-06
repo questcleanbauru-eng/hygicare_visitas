@@ -22,7 +22,8 @@ const TILE_DESCRICOES = {
     report: 'Métricas e exportações',
     radar: 'Encontre e reserve novos clientes na região',
     campanhas: 'Avisos e pesquisas pro time responder',
-    admin: 'Usuários, equipe e configurações do app'
+    admin: 'Usuários, equipe e configurações do app',
+    comodatos: 'Equipamentos emprestados aos clientes'
 };
 
 // Cor do ícone de cada card — só decoração/escaneabilidade (bate com os
@@ -122,6 +123,10 @@ function renderAcessarSection(data, user) {
     if (isAdminOrGerente) {
         const pendentes = data.campanhasPendentes || 0;
         tiles.push(acessarTileHtml({ nav: 'campanhas', label: 'Campanhas', stat: pendentes ? `${pendentes} aguardando` : `${data.campanhasTotal || 0} criada(s)`, urgent: pendentes > 0 }));
+        // Comodatos: mesma regra do menu lateral (Admin e Gerente).
+        if (!telasBloqueadas.includes('comodatos')) {
+            tiles.push(acessarTileHtml({ nav: 'comodatos', label: 'Comodatos' }));
+        }
     }
     if (isAdmin) {
         tiles.push(acessarTileHtml({ nav: 'admin', label: 'Admin' }));
