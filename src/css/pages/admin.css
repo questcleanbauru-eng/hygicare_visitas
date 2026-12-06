@@ -1126,3 +1126,20 @@
 .cfg-ferramentas { font-size: 0.74rem; }
 .cfg-campo label { font-size: 0.72rem; font-weight: 500; }
 .lk-dirty, .cfg-dirty { font-size: 0.68rem; font-weight: 600; }
+
+/* Clientes Principais / Catálogo: mesma escala dos cartões das Listas. */
+#admin-tab-listas .adm-extra { padding: 0; margin-top: 0.9rem !important; }
+#admin-tab-listas .adm-extra .section-title-row { margin: 0 0 0.4rem; padding: 0 0.15rem; }
+#admin-tab-listas .adm-extra .section-title-row h3,
+#admin-tab-listas .adm-extra .section-title { font-size: 0.82rem; font-weight: 600; margin: 0; }
+#admin-tab-listas .adm-extra > .card { padding: 0.7rem 0.85rem !important; box-shadow: none; border-color: rgba(148,163,184,0.3); }
+#admin-tab-listas .adm-extra .helper-text { font-size: 0.72rem; color: var(--text-muted); text-align: left; margin: 0 0 0.55rem !important; }
+#admin-tab-listas .adm-extra input { font-size: 0.8rem; min-height: 38px; padding-top: 0.35rem; padding-bottom: 0.35rem; }
+#admin-tab-listas .adm-extra .searchable-select { margin-bottom: 0.6rem !important; }
+#admin-tab-listas .adm-extra .primary-btn { font-size: 0.76rem; font-weight: 500; padding: 0.4rem 0.9rem; min-height: 34px; margin-bottom: 0.6rem !important; }
+#admin-tab-listas .adm-extra .cp-row { font-size: 0.76rem; padding: 0.45rem 0; }
+#admin-tab-listas .adm-extra .cp-row-info strong { font-size: 0.8rem; font-weight: 600; }
+#admin-tab-listas .adm-extra .cp-row-info .helper-text { margin: 0 !important; }
+#admin-tab-listas .adm-extra .status-pill { font-size: 0.66rem; }
+#admin-tab-listas .adm-extra .mini-button { min-height: 32px; min-width: 32px; font-size: 0.75rem; }
+#admin-tab-listas .adm-extra .cp-erro { font-size: 0.74rem; }

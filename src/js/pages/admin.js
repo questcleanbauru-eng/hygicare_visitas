@@ -314,7 +314,7 @@ function fillAdminContent(mainContent, data, emailConfig, options = {}) {
                 ${renderLookupEditor('Tipos de Visita', 'tiposVisita', data.lookups.tiposVisita || [])}
             </div>
 
-            <div class="admin-section" style="margin-top:1.25rem">
+            <div class="admin-section adm-extra" style="margin-top:1.25rem">
                 <div class="section-title-row"><h3 class="section-title">⭐ Clientes Principais</h3></div>
                 <div class="card" style="padding:1rem">
                     <p class="helper-text" style="text-align:left;margin:0 0 0.75rem">Clientes que precisam de Relatório de Manutenção todo mês — o vendedor é avisado quando falta o do mês.</p>
@@ -326,7 +326,7 @@ function fillAdminContent(mainContent, data, emailConfig, options = {}) {
                 </div>
             </div>
 
-            <div class="admin-section" style="margin-top:1.25rem">
+            <div class="admin-section adm-extra" style="margin-top:1.25rem">
                 <div class="section-title-row"><h3 class="section-title">🔧 Catálogo de Equipamentos (Comodato)</h3></div>
                 <div class="card" style="padding:1rem">
                     <p class="helper-text" style="text-align:left;margin:0 0 0.75rem">Foto + descrição de cada equipamento, usadas no registro do comodato semanal.</p>
