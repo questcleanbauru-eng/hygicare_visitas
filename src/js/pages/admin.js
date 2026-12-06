@@ -6,29 +6,14 @@ import { ensureStyles } from '../utils/ui.js';
 
 let activeAdminTab = 'users';
 
-// Mesmo índice do Date.getDay() (0=domingo...6=sábado) — é o que
-// api/pendencias-whatsapp.js devolve em "schedule.diasSemana" pro robô.
-const WHATSAPP_DIAS_SEMANA = [
-    { v: 1, l: 'Seg' }, { v: 2, l: 'Ter' }, { v: 3, l: 'Qua' }, { v: 4, l: 'Qui' },
-    { v: 5, l: 'Sex' }, { v: 6, l: 'Sáb' }, { v: 0, l: 'Dom' }
-];
-
-// Cada categoria de pendência manda num horário próprio, como mensagem
-// separada (ver api/pendencias-whatsapp.js) — "key" vira o sufixo da chave
-// de config (whatsapp_hora_<key>) e do id do campo (whatsapp-hora-<key>).
-const WHATSAPP_CATEGORIAS = [
-    { key: 'agendamentos', label: `<span class="item-name-icon" aria-hidden="true">${fieldIconSvg('calendar')}</span> Agendamentos` },
-    { key: 'propostas', label: `<span class="item-name-icon" aria-hidden="true">${fieldIconSvg('file')}</span> Propostas` },
-    { key: 'funil', label: `<span class="item-name-icon" aria-hidden="true">${fieldIconSvg('barChart')}</span> Funil` },
-    { key: 'campanhas', label: `<span class="item-name-icon" aria-hidden="true">${fieldIconSvg('link')}</span> Campanhas` },
-    { key: 'inatividade', label: `<span class="item-name-icon" aria-hidden="true">${fieldIconSvg('clock')}</span> Inatividade` },
-    { key: 'contratos', label: `<span class="item-name-icon" aria-hidden="true">${fieldIconSvg('file')}</span> Contratos` },
-    { key: 'lembretes', label: `<span class="item-name-icon" aria-hidden="true">${fieldIconSvg('bell')}</span> Lembretes` }
-];
-const WHATSAPP_HORA_PADRAO = {
-    agendamentos: '08:00', propostas: '08:30', funil: '09:00',
-    campanhas: '09:30', inatividade: '10:00', contratos: '10:30', lembretes: '11:00'
-};
+// WhatsApp guardado só com números (com ou sem o 55 na frente) → "(14) 99999-8888".
+function mascaraWhatsapp(raw) {
+    let d = String(raw || '').replace(/\D/g, '');
+    if (d.startsWith('55') && d.length > 11) d = d.slice(2);
+    if (d.length === 11) return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+    if (d.length === 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+    return String(raw || '').trim();
+}
 
 // A API do Sheets pode devolver "TRUE" (maiúsculo) em vez do "true" que o
 // app grava, quando a célula vira um tipo booleano de verdade na planilha
@@ -208,12 +193,8 @@ export async function renderAdminPage(options = {}) {
 }
 
 function fillAdminContent(mainContent, data, emailConfig, options = {}) {
-    const whatsappDiasAtivos = String(emailConfig.whatsapp_dias_semana || '1,2,3,4,5').split(',').map((d) => Number(d.trim())).filter((d) => !Number.isNaN(d));
-    const whatsappDiasPorCategoria = {};
-    WHATSAPP_CATEGORIAS.forEach(({ key }) => {
-        whatsappDiasPorCategoria[key] = String(emailConfig[`whatsapp_dias_${key}`] || '1,2,3,4,5').split(',').map((d) => Number(d.trim())).filter((d) => !Number.isNaN(d));
-    });
-    const whatsappResumoManutencaoEmails = String(emailConfig.whatsapp_resumo_manutencao_emails || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
+    const usuariosPerfis = [...new Set(data.users.map((u) => String(u.perfil || u.Perfil || u.profile || '').trim().toLowerCase()).filter(Boolean))].sort();
+    const usuariosRegioes = [...new Set(data.users.map((u) => String(u.gerencia || u.Gerencia || '').trim()).filter((g) => g && g !== '-'))].sort((x, y) => x.localeCompare(y, 'pt-BR'));
 
     mainContent.innerHTML = `
         <div class="admin-hero">
@@ -255,11 +236,18 @@ function fillAdminContent(mainContent, data, emailConfig, options = {}) {
 
         <!-- Tab: Usuários -->
         <div class="admin-tab-panel${activeAdminTab === 'users' ? ' active' : ''} card" id="admin-tab-users" style="padding:1rem">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.85rem">
-                <span style="font-size:0.82rem;color:var(--text-muted-strong)">${data.users.length} usuário(s)</span>
-                <div style="display:flex;gap:0.5rem">
-                    <button type="button" class="secondary-button" id="btn-comunicado-geral" style="padding:0.4rem 0.85rem;font-size:0.82rem;width:auto">📢 Comunicado geral</button>
-                    <button type="button" class="primary-btn" id="btn-new-user" style="padding:0.4rem 0.85rem;font-size:0.82rem">+ Novo Usuário</button>
+            <div class="au-toolbar">
+                <div class="au-toolbar-top">
+                    <span class="au-count" id="au-count">${data.users.length} usuário(s)</span>
+                    <div class="au-toolbar-btns">
+                        <button type="button" class="secondary-button" id="btn-comunicado-geral" style="padding:0.4rem 0.85rem;font-size:0.82rem;width:auto">📢 Comunicado geral</button>
+                        <button type="button" class="primary-btn" id="btn-new-user" style="padding:0.4rem 0.85rem;font-size:0.82rem">+ Novo Usuário</button>
+                    </div>
+                </div>
+                <div class="au-filtros">
+                    <input type="search" id="au-busca" class="au-busca" placeholder="Buscar por nome, e-mail ou WhatsApp..." autocomplete="off" aria-label="Buscar usuário">
+                    ${usuariosPerfis.length > 1 ? `<select id="au-f-perfil" aria-label="Filtrar por cargo"><option value="">Todos os cargos</option>${usuariosPerfis.map((x) => `<option value="${escapeHtml(x)}">${escapeHtml(titleCase(x))}</option>`).join('')}</select>` : ''}
+                    ${usuariosRegioes.length > 1 ? `<select id="au-f-regiao" aria-label="Filtrar por região"><option value="">Todas as regiões</option>${usuariosRegioes.map((x) => `<option value="${escapeHtml(x)}">${escapeHtml(x)}</option>`).join('')}</select>` : ''}
                 </div>
             </div>
             <div class="admin-user-table-wrap">
@@ -278,31 +266,31 @@ function fillAdminContent(mainContent, data, emailConfig, options = {}) {
                             const nome = user.nomeVendedor || user.NomeVendedor || user.name || '';
                             const email = user.emailLogin || user.EmailLogin || user.email || '';
                             const perfil = user.perfil || user.Perfil || user.profile || '';
-                            const gerencia = user.gerencia || user.Gerencia || '-';
+                            const gerenciaReal = String(user.gerencia || user.Gerencia || '').trim();
+                            const gerencia = gerenciaReal && gerenciaReal !== '-' ? gerenciaReal : '';
                             const ultimoLogin = user.ultimoLogin || user.UltimoLogin || '';
                             const inativo = user.ativo === false;
                             const pc = profileClass(perfil);
-                            // Mostra sem o "55" na frente, igual o formulário de edição —
-                            // é como o admin normalmente digitou/reconhece o número.
-                            const whatsappRaw = String(user.telefoneWhatsapp || user.TelefoneWhatsapp || '').trim();
-                            const whatsapp = whatsappRaw.startsWith('55') && whatsappRaw.length > 11 ? whatsappRaw.slice(2) : whatsappRaw;
-                            return `<tr class="admin-user-row row-collapsed${inativo ? ' admin-user-row-inativo' : ''}">
+                            const whatsapp = mascaraWhatsapp(user.telefoneWhatsapp || user.TelefoneWhatsapp || '');
+                            const busca = [nome, email, perfil, gerencia, String(user.telefoneWhatsapp || user.TelefoneWhatsapp || '')].join(' ').toLowerCase();
+                            return `<tr class="admin-user-row row-collapsed${inativo ? ' admin-user-row-inativo' : ''}" data-au-busca="${escapeHtml(busca)}" data-au-perfil="${escapeHtml(String(perfil).trim().toLowerCase())}" data-au-regiao="${escapeHtml(gerencia)}">
                                 <td data-label=""><div class="user-avatar-cell">
                                     <div class="user-avatar-initials ${pc}">${escapeHtml(getInitials(nome))}</div>
-                                    <span>${escapeHtml(titleCase(nome))}</span>
+                                    <div class="au-nome">
+                                        <span>${escapeHtml(titleCase(nome))}</span>
+                                        <small class="au-nome-sub">${escapeHtml([titleCase(perfil), gerencia].filter(Boolean).join(' · '))}</small>
+                                    </div>
                                     ${inativo ? '<span class="admin-inativo-badge">Inativo</span>' : ''}
                                     <button type="button" class="row-toggle-btn" data-row-toggle aria-label="Mostrar detalhes de ${escapeHtml(nome)}" aria-expanded="false">
                                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
                                     </button>
                                 </div></td>
                                 <td data-label="Cargo"><span class="profile-badge ${pc}">${escapeHtml(titleCase(perfil))}</span></td>
-                                <td data-label="Região" style="font-size:0.85rem;color:var(--text-muted-strong)">${escapeHtml(gerencia)}</td>
-                                <td data-label="Último acesso" style="font-size:0.85rem;color:var(--text-muted-strong)">${escapeHtml(ultimoLogin || '-')}</td>
-                                <td data-label="E-mail">
-                                    <button type="button" class="admin-icon-btn email-copy-btn" title="${escapeHtml(email)}" aria-label="Copiar e-mail de ${escapeHtml(nome)}" data-email="${escapeHtml(email)}">✉</button>
-                                </td>
-                                <td data-label="WhatsApp" style="font-size:0.85rem;color:${whatsapp ? 'var(--text-muted-strong)' : '#dc2626'}">${whatsapp ? escapeHtml(whatsapp) : '— sem número'}</td>
-                                <td data-label="Editar">
+                                <td data-label="Região" class="au-muted">${escapeHtml(gerencia || '—')}</td>
+                                <td data-label="Último acesso" class="au-muted">${escapeHtml(ultimoLogin || '—')}</td>
+                                <td data-label="E-mail">${email ? `<button type="button" class="au-email email-copy-btn" data-email="${escapeHtml(email)}" title="Toque para copiar">${escapeHtml(email)}</button>` : '<span class="au-muted">—</span>'}</td>
+                                <td data-label="WhatsApp" class="${whatsapp ? 'au-muted' : 'au-sem'}">${whatsapp ? escapeHtml(whatsapp) : 'sem número'}</td>
+                                <td data-label="Ações" class="au-acoes">
                                     <button type="button" class="admin-icon-btn" data-notify-email="${escapeHtml(email)}" data-notify-nome="${escapeHtml(nome)}" title="Mandar notificação" aria-label="Mandar notificação pra ${escapeHtml(nome)}">🔔</button>
                                     <button type="button" class="admin-icon-btn" data-user-index="${index}" title="Editar" aria-label="Editar usuário ${escapeHtml(nome)}">✏️</button>
                                 </td>
@@ -310,16 +298,18 @@ function fillAdminContent(mainContent, data, emailConfig, options = {}) {
                         }).join('')}
                     </tbody>
                 </table>
+                <p class="helper-text au-vazio" id="au-vazio" hidden>Nenhum usuário com esse filtro.</p>
             </div>
         </div>
 
         <!-- Tab: Listas de Apoio -->
         <div class="admin-tab-panel${activeAdminTab === 'listas' ? ' active' : ''} card" id="admin-tab-listas" style="padding:1rem">
-            <div class="lookup-grid">
+            <p class="lk-intro">Listas usadas nos formulários. Toque numa lista para ver, buscar e editar.</p>
+            <div class="lookup-grid lk-grid">
                 ${renderLookupEditor('Cidades', 'cidades', data.lookups.cidades)}
-                ${renderLookupEditor('Areas de Atuacao', 'areasAtuacao', data.lookups.areasAtuacao)}
-                ${renderLookupEditor('Potenciais Cliente', 'potenciaisCliente', data.lookups.potenciaisCliente)}
-                ${renderLookupEditor('Aplicacoes', 'aplicacoes', data.lookups.aplicacoes || [])}
+                ${renderLookupEditor('Áreas de Atuação', 'areasAtuacao', data.lookups.areasAtuacao)}
+                ${renderLookupEditor('Potenciais do Cliente', 'potenciaisCliente', data.lookups.potenciaisCliente)}
+                ${renderLookupEditor('Aplicações', 'aplicacoes', data.lookups.aplicacoes || [])}
                 ${renderLookupEditor('Equipamentos', 'equipamentos', data.lookups.equipamentos || [])}
                 ${renderLookupEditor('Tipos de Visita', 'tiposVisita', data.lookups.tiposVisita || [])}
             </div>
@@ -327,7 +317,7 @@ function fillAdminContent(mainContent, data, emailConfig, options = {}) {
             <div class="admin-section" style="margin-top:1.25rem">
                 <div class="section-title-row"><h3 class="section-title">⭐ Clientes Principais</h3></div>
                 <div class="card" style="padding:1rem">
-                    <p class="helper-text" style="text-align:left;margin:0 0 0.75rem">Clientes que devem receber um Relatório de Manutenção todo mês. O app avisa o vendedor responsável (painel no Início + notificação) quando um deles ainda não tem relatório no mês corrente.</p>
+                    <p class="helper-text" style="text-align:left;margin:0 0 0.75rem">Clientes que precisam de Relatório de Manutenção todo mês — o vendedor é avisado quando falta o do mês.</p>
                     <div class="searchable-select" style="margin-bottom:0.9rem">
                         <input type="text" id="cp-add-input" class="form-input" placeholder="Buscar cliente pra adicionar..." autocomplete="off">
                         <div class="searchable-select-menu" id="cp-add-menu"></div>
@@ -339,7 +329,7 @@ function fillAdminContent(mainContent, data, emailConfig, options = {}) {
             <div class="admin-section" style="margin-top:1.25rem">
                 <div class="section-title-row"><h3 class="section-title">🔧 Catálogo de Equipamentos (Comodato)</h3></div>
                 <div class="card" style="padding:1rem">
-                    <p class="helper-text" style="text-align:left;margin:0 0 0.75rem">Foto + descrição de cada equipamento — aparece como cardápio visual pro Kadu escolher na hora de registrar o comodato semanal.</p>
+                    <p class="helper-text" style="text-align:left;margin:0 0 0.75rem">Foto + descrição de cada equipamento, usadas no registro do comodato semanal.</p>
                     <button type="button" class="primary-btn" id="catalogo-comodato-novo" style="margin-bottom:0.9rem">+ Novo equipamento</button>
                     <div id="catalogo-comodato-content"><p class="helper-text">Carregando...</p></div>
                 </div>
@@ -348,247 +338,73 @@ function fillAdminContent(mainContent, data, emailConfig, options = {}) {
 
         <!-- Tab: Configurações -->
         <div class="admin-tab-panel${activeAdminTab === 'config' ? ' active' : ''}" id="admin-tab-config">
-            <div class="admin-section" style="margin-bottom:1.25rem">
-                <div class="section-title-row"><h3 class="section-title">Configurações Gerais</h3></div>
-                <div class="card" style="padding:1rem">
-                    <div class="form-group" style="max-width:280px">
-                        <label for="config-load-dias">Período padrão de carregamento</label>
-                        <select id="config-load-dias">
+            <div class="cfg-grid">
+                ${cfgCard('📆', 'Período padrão', 'Quanto as listas de visitas, propostas e funil carregam ao abrir.', `
+                    <div class="cfg-row">
+                        <label for="config-load-dias">Carregar os últimos</label>
+                        <select id="config-load-dias" class="cfg-select">
                             <option value="15" ${emailConfig.load_dias === '15' ? 'selected' : ''}>15 dias</option>
                             <option value="30" ${!emailConfig.load_dias || emailConfig.load_dias === '30' ? 'selected' : ''}>30 dias</option>
                             <option value="60" ${emailConfig.load_dias === '60' ? 'selected' : ''}>60 dias</option>
                             <option value="90" ${emailConfig.load_dias === '90' ? 'selected' : ''}>90 dias</option>
                         </select>
-                        <p style="margin:0.35rem 0 0;font-size:0.8rem;color:var(--text-muted-strong)">Aplica a todas as listas: visitas, propostas, funil</p>
-                    </div>
-                    <button type="button" id="save-load-dias" class="primary-button" style="margin-top:0.75rem">Salvar</button>
-                </div>
-            </div>
-            <div class="admin-section" style="margin-bottom:1.25rem">
-                <div class="section-title-row"><h3 class="section-title">Nova Visita</h3></div>
-                <div class="card" style="padding:1rem;display:flex;flex-direction:column;gap:0.85rem">
-                    <label style="display:flex;align-items:center;gap:0.6rem;font-size:0.87rem;font-weight:500;cursor:pointer">
-                        <input type="checkbox" id="config-visita-multi-tipo" style="width:auto;accent-color:var(--primary)" ${isConfigOn(emailConfig.visita_multi_tipo) ? 'checked' : ''}>
-                        Permitir escolher até 3 tipos por visita (cria uma visita separada para cada tipo)
-                    </label>
-                    <p class="helper-text" style="text-align:left;margin:0">Desligado: cada registro envia só 1 tipo de visita. Ligado: o vendedor pode marcar até 3 tipos de uma vez.</p>
-                    <button type="button" id="save-visita-multi-tipo" class="primary-button" style="align-self:flex-start">Salvar</button>
-                </div>
-            </div>
-            <div class="admin-section" style="margin-bottom:1.25rem">
-                <div class="section-title-row"><h3 class="section-title">📋 Resumo diário</h3></div>
-                <div class="card" style="padding:1rem;display:flex;flex-direction:column;gap:0.85rem">
-                    <p class="helper-text" style="text-align:left;margin:0">Todo dia de manhã, um resumo do dia anterior (visitas, agendamentos, relatórios, campanhas) por e-mail + notificação. Escolha quem recebe.</p>
-                    <label style="display:flex;align-items:center;gap:0.6rem;font-size:0.87rem;font-weight:500;cursor:pointer">
-                        <input type="checkbox" id="config-resumo-admin" style="width:auto;accent-color:var(--primary)" ${isConfigOn(emailConfig.resumo_diario_admin) ? 'checked' : ''}>
-                        Admins
-                    </label>
-                    <label style="display:flex;align-items:center;gap:0.6rem;font-size:0.87rem;font-weight:500;cursor:pointer">
-                        <input type="checkbox" id="config-resumo-gerente" style="width:auto;accent-color:var(--primary)" ${isConfigOn(emailConfig.resumo_diario_gerente) ? 'checked' : ''}>
-                        Gerentes
-                    </label>
-                    <label style="display:flex;align-items:center;gap:0.6rem;font-size:0.87rem;font-weight:500;cursor:pointer">
-                        <input type="checkbox" id="config-resumo-vendedor" style="width:auto;accent-color:var(--primary)" ${isConfigOn(emailConfig.resumo_diario_vendedor) ? 'checked' : ''}>
-                        Vendedores
-                    </label>
-                    <div style="display:flex;gap:0.5rem">
-                        <button type="button" id="save-resumo-diario" class="primary-button">Salvar</button>
-                        <button type="button" id="test-resumo-diario" class="secondary-button" title="Manda o resumo de ontem só pra você (e-mail + notificação), sem esperar o horário programado">Testar agora</button>
-                    </div>
-                </div>
-            </div>
-            <div class="admin-section" style="margin-bottom:1.25rem">
-                <div class="section-title-row"><h3 class="section-title">📅 Lembrete de agendamento</h3></div>
-                <div class="card" style="padding:1rem;display:flex;flex-direction:column;gap:0.85rem">
-                    <p class="helper-text" style="text-align:left;margin:0">Todo dia de manhã, quem tem um agendamento pendente marcado pra daqui a exatamente 7 dias recebe um aviso (e-mail + notificação) — vale pra qualquer dono de agendamento (admin, gerente ou vendedor), inclusive os gerados automaticamente por prazo de campanha.</p>
-                    <label style="display:flex;align-items:center;gap:0.6rem;font-size:0.87rem;font-weight:500;cursor:pointer">
-                        <input type="checkbox" id="config-lembrete-agendamento" style="width:auto;accent-color:var(--primary)" ${isConfigOn(emailConfig.lembrete_agendamento_ativo) ? 'checked' : ''}>
-                        Ativo (7 dias antes)
-                    </label>
-                    <label style="display:flex;align-items:center;gap:0.6rem;font-size:0.87rem;font-weight:500;cursor:pointer">
-                        <input type="checkbox" id="config-lembrete-agendamento-dia" style="width:auto;accent-color:var(--primary)" ${isConfigOn(emailConfig.lembrete_agendamento_dia_ativo) ? 'checked' : ''}>
-                        Avisar também no dia do retorno (notificação no celular, de manhã)
-                    </label>
-                    <div style="display:flex;gap:0.5rem;flex-wrap:wrap">
-                        <button type="button" id="save-lembrete-agendamento" class="primary-button">Salvar</button>
-                        <button type="button" id="test-lembrete-agendamento" class="secondary-button" title="Manda pra você (e-mail + notificação) os agendamentos reais de daqui a 7 dias, sem esperar o horário programado">Testar agora</button>
-                    </div>
-                    <hr style="width:100%;border:none;border-top:1px solid var(--border);margin:0.15rem 0">
-                    <p class="helper-text" style="text-align:left;margin:0">Campanha aberta com prazo, criada ANTES desse recurso existir, não ganhou agendamento automático — rode uma vez pra cobrir as que já estavam abertas (pode rodar de novo sem duplicar).</p>
-                    <button type="button" id="backfill-agendamentos-campanha" class="secondary-button" style="align-self:flex-start">🔗 Aplicar às campanhas já abertas</button>
-                    <p class="helper-text" style="text-align:left;margin:0.4rem 0 0">Campanha concluída (todo item respondido) ANTES do prazo continuava cobrando quem já tinha respondido tudo — rode uma vez pra fechar os lembretes que ficaram presos nas campanhas já concluídas (pode rodar de novo sem problema).</p>
-                    <button type="button" id="close-agendamentos-campanha-concluida" class="secondary-button" style="align-self:flex-start">🔒 Fechar lembretes de campanhas já concluídas</button>
-                </div>
-            </div>
-            <div class="admin-section" style="margin-bottom:1.25rem">
-                <div class="section-title-row"><h3 class="section-title">📋 Lembrete: Base de Clientes</h3></div>
-                <div class="card" style="padding:1rem;display:flex;flex-direction:column;gap:0.85rem">
-                    <p class="helper-text" style="text-align:left;margin:0">A cada 30 dias, um aviso simples pro(s) admin(s) lembrando de revisar/atualizar a Base de Clientes (Admin → Listas) — não depende de nenhum dado, é só um lembrete.</p>
-                    <label style="display:flex;align-items:center;gap:0.6rem;font-size:0.87rem;font-weight:500;cursor:pointer">
-                        <input type="checkbox" id="config-lembrete-clientes" style="width:auto;accent-color:var(--primary)" ${isConfigOn(emailConfig.lembrete_atualizar_clientes_ativo) ? 'checked' : ''}>
-                        Ativo
-                    </label>
-                    <div style="display:flex;gap:0.5rem;flex-wrap:wrap">
-                        <button type="button" id="save-lembrete-clientes" class="primary-button">Salvar</button>
-                        <button type="button" id="test-lembrete-clientes" class="secondary-button" title="Manda a notificação pra você agora, sem esperar o horário programado">Testar agora</button>
-                    </div>
-                </div>
-            </div>
-            <div class="admin-section" style="margin-bottom:1.25rem">
-                <div class="section-title-row"><h3 class="section-title">Permissões</h3></div>
-                <div class="card" style="padding:1rem;display:flex;flex-direction:column;gap:0.85rem">
-                    <label style="display:flex;align-items:center;gap:0.6rem;font-size:0.87rem;font-weight:500;cursor:pointer">
-                        <input type="checkbox" id="config-permitir-apagar" style="width:auto;accent-color:var(--primary)" ${isConfigOn(emailConfig.permitir_apagar_outros) ? 'checked' : ''}>
-                        Permitir que Gerentes e Vendedores apaguem visitas, propostas e funil
-                    </label>
-                    <label style="display:flex;align-items:center;gap:0.6rem;font-size:0.87rem;font-weight:500;cursor:pointer">
-                        <input type="checkbox" id="config-permitir-criar" style="width:auto;accent-color:var(--primary)" ${isConfigOn(emailConfig.permitir_criar_proposta_funil) ? 'checked' : ''}>
-                        Permitir que Gerentes e Vendedores criem novas Propostas e Funil
-                    </label>
-                    <label style="display:flex;align-items:center;gap:0.6rem;font-size:0.87rem;font-weight:500;cursor:pointer">
-                        <input type="checkbox" id="config-permitir-radar" style="width:auto;accent-color:var(--primary)" ${isConfigOn(emailConfig.permitir_acesso_radar) ? 'checked' : ''}>
-                        Permitir que Gerentes e Vendedores acessem o Radar de Clientes
-                    </label>
-                    <label style="display:flex;align-items:center;gap:0.6rem;font-size:0.87rem;font-weight:500;cursor:pointer">
-                        <input type="checkbox" id="config-permitir-editar-manutencao" style="width:auto;accent-color:var(--primary)" ${isConfigOn(emailConfig.permitir_editar_manutencao_assinada) ? 'checked' : ''}>
-                        Permitir editar Relatório de Manutenção depois de assinado (fica pendente de aprovação)
-                    </label>
-                    <label style="display:flex;align-items:center;gap:0.6rem;font-size:0.87rem;font-weight:500;cursor:pointer">
-                        <input type="checkbox" id="config-desativar-radar" style="width:auto;accent-color:var(--primary)" ${isConfigOn(emailConfig.radar_desativado) ? 'checked' : ''}>
-                        Desativar o Radar de Clientes (some pra todo mundo, inclusive admin — nenhuma leitura pesada roda mais)
-                    </label>
-                    <p class="helper-text" style="text-align:left;margin:0">Admin sempre pode criar/apagar/acessar o Radar e editar qualquer Relatório de Manutenção, mesmo assinado — exceto se "Desativar o Radar" acima estiver marcado, que desliga pra todo mundo sem exceção. Nova Visita continua liberada pra todos. As outras opções afetam Proposta, Funil, Radar de Clientes e Relatório de Manutenção.</p>
-                    <button type="button" id="save-permissoes" class="primary-button" style="align-self:flex-start">Salvar</button>
-                </div>
-            </div>
-            <div class="admin-section" style="margin-bottom:1.25rem">
-                <div class="section-title-row"><h3 class="section-title">Logo da Empresa</h3></div>
-                <div class="card" style="padding:1rem;display:flex;flex-direction:column;gap:0.85rem">
-                    <p class="helper-text" style="text-align:left;margin:0">Aparece no cabeçalho do Relatório de Manutenção. A imagem é redimensionada automaticamente ao enviar — não precisa mandar já pequena.</p>
-                    <div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap">
-                        <div id="logo-empresa-preview" style="width:64px;height:64px;border:1px solid var(--border);border-radius:var(--radius-sm);display:flex;align-items:center;justify-content:center;overflow:hidden;background:#fff;flex-shrink:0">
+                    </div>`, '<button type="button" id="save-load-dias" class="primary-button cfg-save">Salvar</button>')}
+
+                ${cfgCard('📝', 'Nova visita', 'Ligado: o vendedor marca até 3 tipos e vira uma visita por tipo.', `
+                    ${cfgToggle('config-visita-multi-tipo', 'Até 3 tipos por visita', isConfigOn(emailConfig.visita_multi_tipo))}`,
+                    '<button type="button" id="save-visita-multi-tipo" class="primary-button cfg-save">Salvar</button>')}
+
+                ${cfgCard('📋', 'Resumo diário', 'De manhã, o resumo de ontem por e-mail + notificação. Quem recebe:', `
+                    ${cfgToggle('config-resumo-admin', 'Admins', isConfigOn(emailConfig.resumo_diario_admin))}
+                    ${cfgToggle('config-resumo-gerente', 'Gerentes', isConfigOn(emailConfig.resumo_diario_gerente))}
+                    ${cfgToggle('config-resumo-vendedor', 'Vendedores', isConfigOn(emailConfig.resumo_diario_vendedor))}`,
+                    `<button type="button" id="save-resumo-diario" class="primary-button cfg-save">Salvar</button>
+                     <button type="button" id="test-resumo-diario" class="secondary-button cfg-btn" title="Manda o resumo de ontem só pra você (e-mail + notificação), sem esperar o horário programado">Testar agora</button>`)}
+
+                ${cfgCard('📅', 'Lembrete de agendamento', 'Aviso por e-mail + notificação para o dono de cada retorno pendente.', `
+                    ${cfgToggle('config-lembrete-agendamento', '7 dias antes', isConfigOn(emailConfig.lembrete_agendamento_ativo))}
+                    ${cfgToggle('config-lembrete-agendamento-dia', 'No dia do retorno (de manhã)', isConfigOn(emailConfig.lembrete_agendamento_dia_ativo))}
+                    <details class="cfg-ferramentas">
+                        <summary>Ferramentas de campanhas</summary>
+                        <p class="cfg-hint">Rodar uma vez: cria os lembretes das campanhas abertas antigas e fecha os de campanhas já concluídas. Pode repetir sem duplicar.</p>
+                        <div class="cfg-ferramentas-btns">
+                            <button type="button" id="backfill-agendamentos-campanha" class="secondary-button cfg-btn">🔗 Aplicar às campanhas abertas</button>
+                            <button type="button" id="close-agendamentos-campanha-concluida" class="secondary-button cfg-btn">🔒 Fechar das concluídas</button>
+                        </div>
+                    </details>`,
+                    `<button type="button" id="save-lembrete-agendamento" class="primary-button cfg-save">Salvar</button>
+                     <button type="button" id="test-lembrete-agendamento" class="secondary-button cfg-btn" title="Manda pra você os agendamentos reais de daqui a 7 dias, sem esperar o horário programado">Testar agora</button>`)}
+
+                ${cfgCard('🗂️', 'Lembrete: Base de Clientes', 'A cada 30 dias, avisa os admins para revisar a Base de Clientes.', `
+                    ${cfgToggle('config-lembrete-clientes', 'Ativo', isConfigOn(emailConfig.lembrete_atualizar_clientes_ativo))}`,
+                    `<button type="button" id="save-lembrete-clientes" class="primary-button cfg-save">Salvar</button>
+                     <button type="button" id="test-lembrete-clientes" class="secondary-button cfg-btn" title="Manda a notificação pra você agora">Testar agora</button>`)}
+
+                ${cfgCard('🔐', 'Permissões', 'Valem para Gerentes e Vendedores. Admin sempre pode tudo (exceto com o Radar desativado).', `
+                    ${cfgToggle('config-permitir-apagar', 'Apagar visitas, propostas e funil', isConfigOn(emailConfig.permitir_apagar_outros))}
+                    ${cfgToggle('config-permitir-criar', 'Criar Propostas e Funil', isConfigOn(emailConfig.permitir_criar_proposta_funil))}
+                    ${cfgToggle('config-permitir-radar', 'Acessar o Radar de Clientes', isConfigOn(emailConfig.permitir_acesso_radar))}
+                    ${cfgToggle('config-permitir-editar-manutencao', 'Editar Relatório de Manutenção assinado', isConfigOn(emailConfig.permitir_editar_manutencao_assinada), 'fica pendente de aprovação')}
+                    ${cfgToggle('config-desativar-radar', 'Desativar o Radar para todos', isConfigOn(emailConfig.radar_desativado), 'inclusive admin')}`,
+                    '<button type="button" id="save-permissoes" class="primary-button cfg-save">Salvar</button>')}
+
+                ${cfgCard('🖼️', 'Logo da empresa', 'Aparece no Relatório de Manutenção. É redimensionada ao enviar.', `
+                    <div class="cfg-logo">
+                        <div id="logo-empresa-preview" class="cfg-logo-preview">
                             ${emailConfig.logo_empresa ? `<img src="${escapeHtml(emailConfig.logo_empresa)}" alt="Logo atual" style="max-width:100%;max-height:100%;object-fit:contain">` : '<span class="helper-text" style="margin:0;font-size:0.65rem;text-align:center">Sem logo</span>'}
                         </div>
-                        <div style="display:flex;flex-direction:column;gap:0.5rem">
-                            <input type="file" id="logo-empresa-input" accept="image/*">
-                            <div style="display:flex;gap:0.5rem">
-                                <button type="button" id="save-logo-empresa" class="primary-button" disabled>Enviar logo</button>
-                                <button type="button" id="remove-logo-empresa" class="secondary-button" ${emailConfig.logo_empresa ? '' : 'style="display:none"'}>Remover</button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="admin-section" style="margin-bottom:1.25rem">
-                <div class="section-title-row"><h3 class="section-title">🔧 Modo Manutenção</h3></div>
-                <div class="card" style="padding:1rem;display:flex;flex-direction:column;gap:0.85rem">
-                    <p class="helper-text" style="text-align:left;margin:0">Quando ativo, apenas Admins conseguem acessar o app. Os demais usuários veem uma tela de manutenção com a mensagem abaixo.</p>
-                    <label style="display:flex;align-items:center;gap:0.6rem;font-size:0.87rem;font-weight:500;cursor:pointer">
-                        <input type="checkbox" id="manutencao-ativa" style="width:auto;accent-color:var(--primary)" ${isConfigOn(emailConfig.manutencao_ativa) ? 'checked' : ''}>
-                        Ativar modo manutenção
-                    </label>
-                    <div class="form-group" style="margin:0">
-                        <label for="manutencao-mensagem">Mensagem exibida para os usuários</label>
-                        <textarea id="manutencao-mensagem" rows="3">${escapeHtml(emailConfig.manutencao_mensagem || '')}</textarea>
-                    </div>
-                    <button type="button" id="save-manutencao" class="primary-button" style="align-self:flex-start">Salvar</button>
-                </div>
-            </div>
-            <div class="admin-section" style="margin-bottom:1.25rem">
-                <div class="section-title-row"><h3 class="section-title">📱 Avisos de pendência por WhatsApp</h3></div>
-                <div class="card" style="padding:1rem;display:flex;flex-direction:column;gap:0.85rem">
-                    <p class="helper-text" style="text-align:left;margin:0">Controla o robô de WhatsApp que roda separado (fora deste app, no computador configurado) — ele busca horário e dias aqui a cada checagem, não precisa mexer no computador pra ajustar. Cada categoria manda como uma mensagem SEPARADA, no próprio horário.</p>
-                    <div id="whatsapp-aprovacao-aviso" style="display:${isConfigOn(emailConfig.whatsapp_aprovacao_manual) ? 'flex' : 'none'};align-items:center;gap:0.6rem;background:#eef2ff;border:1px solid #c7d2fe;border-radius:10px;padding:0.7rem 0.9rem">
-                        <span style="font-size:1.1rem">🔒</span>
-                        <p style="margin:0;font-size:0.84rem;font-weight:700;color:#3730a3">Modo aprovação manual ATIVO — nenhuma pendência sai sozinha, precisa aprovar pelo painel do robô (botão "Agora" em cada card).</p>
-                    </div>
-                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:0.7rem">
-                        ${WHATSAPP_CATEGORIAS.map(({ key, label }) => `
-                            <div class="form-group" style="margin:0">
-                                <label for="whatsapp-hora-${key}" style="display:flex;align-items:center;justify-content:space-between;gap:0.4rem">
-                                    <span>${label}</span>
-                                    <label class="toggle-switch" title="Ligar/desligar envio dessa categoria por WhatsApp">
-                                        <input type="checkbox" class="whatsapp-ativo-check" data-categoria="${key}" ${isConfigOn(emailConfig[`whatsapp_ativo_${key}`]) ? 'checked' : ''}>
-                                        <span class="toggle-slider"></span>
-                                    </label>
-                                </label>
-                                <input type="time" id="whatsapp-hora-${key}" value="${escapeHtml(emailConfig[`whatsapp_hora_${key}`] || WHATSAPP_HORA_PADRAO[key])}">
-                                <div style="display:flex;gap:0.2rem;margin-top:0.35rem;flex-wrap:wrap">
-                                    ${WHATSAPP_DIAS_SEMANA.map(({ v, l }) => `
-                                        <button type="button" class="pill whatsapp-dia-cat-pill${whatsappDiasPorCategoria[key].includes(v) ? ' active' : ''}" data-categoria="${key}" data-dia="${v}" title="${l}" style="padding:2px 6px;font-size:10px">${l[0]}</button>`).join('')}
-                                </div>
-                            </div>`).join('')}
-                    </div>
-                    <p class="helper-text" style="text-align:left;margin:0">Não é um limite rígido: se o computador ficar desligado na hora configurada, o robô manda assim que ligar de novo (mesmo depois), contanto que ainda seja o dia certo e já tenha passado do horário.</p>
-                    <div class="form-row-pair">
-                        <div class="form-group">
-                            <label for="whatsapp-dias-parado">Proposta/Funil "parado" após</label>
-                            <input type="number" id="whatsapp-dias-parado" min="1" value="${escapeHtml(String(emailConfig.whatsapp_dias_parado || '30'))}"> <span class="helper-text" style="display:inline">dias sem atualização</span>
-                        </div>
-                        <div class="form-group">
-                            <label for="whatsapp-limite-inatividade-dias">"Sem atividade" após</label>
-                            <input type="number" id="whatsapp-limite-inatividade-dias" min="1" value="${escapeHtml(String(emailConfig.whatsapp_limite_inatividade_dias || '60'))}"> <span class="helper-text" style="display:inline">dias sem visita/prospecção</span>
-                        </div>
-                        <div class="form-group">
-                            <label for="whatsapp-dias-contrato-vencendo">Contrato "vencendo" com</label>
-                            <input type="number" id="whatsapp-dias-contrato-vencendo" min="1" value="${escapeHtml(String(emailConfig.whatsapp_dias_contrato_vencendo || '30'))}"> <span class="helper-text" style="display:inline">dias ou menos pro fim (0 = já vencido)</span>
-                        </div>
-                    </div>
-                    <div class="form-group full-width" style="text-align:left;margin:0">
-                        <label>Dias que envia</label>
-                        <div style="display:flex;flex-wrap:wrap;gap:0.6rem;margin-top:0.3rem">
-                            ${WHATSAPP_DIAS_SEMANA.map(({ v, l }) => `
-                                <label style="display:flex;align-items:center;gap:0.35rem;font-size:0.85rem;font-weight:500;cursor:pointer">
-                                    <input type="checkbox" class="whatsapp-dia-check" value="${v}" style="width:auto;accent-color:var(--primary)" ${whatsappDiasAtivos.includes(v) ? 'checked' : ''}>
-                                    ${l}
-                                </label>`).join('')}
-                        </div>
-                    </div>
-                    <label style="display:flex;align-items:center;gap:0.6rem;font-size:0.87rem;font-weight:500;cursor:pointer">
-                        <input type="checkbox" id="whatsapp-pendencias-pausado" style="width:auto;accent-color:var(--primary)" ${isConfigOn(emailConfig.whatsapp_pendencias_pausado) ? 'checked' : ''}>
-                        ⏸️ Pausar envio de pendências por WhatsApp
-                    </label>
-                    <p class="helper-text" style="text-align:left;margin:0">A pausa tem prioridade sobre horário/dias — útil pra férias ou feriado prolongado sem precisar mexer no resto.</p>
-                    <label style="display:flex;align-items:center;gap:0.6rem;font-size:0.87rem;font-weight:500;cursor:pointer">
-                        <input type="checkbox" id="whatsapp-aprovacao-manual" style="width:auto;accent-color:var(--primary)" ${isConfigOn(emailConfig.whatsapp_aprovacao_manual) ? 'checked' : ''}>
-                        🔒 Modo aprovação manual
-                    </label>
-                    <p class="helper-text" style="text-align:left;margin:0">Nada sai sozinho enquanto estiver ligado — o painel do robô continua mostrando tudo, mas cada envio precisa do botão "Agora" no card. Bom pra período de confiança; desligue quando quiser voltar ao envio automático.</p>
-                    <button type="button" id="save-whatsapp-pendencias" class="primary-button" style="align-self:flex-start">Salvar</button>
+                        <input type="file" id="logo-empresa-input" accept="image/*" class="cfg-file">
+                    </div>`,
+                    `<button type="button" id="save-logo-empresa" class="primary-button cfg-save" disabled>Enviar logo</button>
+                     <button type="button" id="remove-logo-empresa" class="secondary-button cfg-btn" ${emailConfig.logo_empresa ? '' : 'style="display:none"'}>Remover</button>`, { semAviso: true })}
 
-                    <hr style="width:100%;border:none;border-top:1px solid var(--border);margin:0.2rem 0">
-                    <p class="helper-text" style="text-align:left;margin:0"><strong>📋 Resumo por WhatsApp</strong> — gerente ativo com WhatsApp cadastrado recebe automaticamente, toda <strong>segunda-feira</strong>, o resumo da semana anterior do próprio time (visitas, agendamentos, propostas/funil parado, relatórios, meta mensal); não precisa marcar ninguém, e não depende dos "Dias que envia" de cima (é sempre segunda). O resumo de manutenção (Open/Close) abaixo continua diário, nos dias configurados acima.</p>
-                    <div class="form-group" style="margin:0;max-width:160px">
-                        <label for="whatsapp-hora-resumo">Horário do resumo</label>
-                        <input type="time" id="whatsapp-hora-resumo" value="${escapeHtml(emailConfig.whatsapp_hora_resumo || '07:30')}">
-                    </div>
-                    <div class="form-group full-width" style="text-align:left;margin:0">
-                        <label>Quem mais recebe o resumo de manutenção (Open/Close), empresa inteira</label>
-                        <div style="display:flex;flex-direction:column;gap:0.4rem;margin-top:0.3rem">
-                            ${data.users.filter((u) => ['admin', 'tecnico', 'administrativo'].includes(String(u.Perfil || '').trim().toLowerCase())).map((u) => `
-                                <label style="display:flex;align-items:center;gap:0.5rem;font-size:0.85rem;font-weight:500;cursor:pointer">
-                                    <input type="checkbox" class="whatsapp-resumo-manutencao-check" value="${escapeHtml(u.EmailLogin || '')}" style="width:auto;accent-color:var(--primary)" ${whatsappResumoManutencaoEmails.includes(String(u.EmailLogin || '').trim().toLowerCase()) ? 'checked' : ''}>
-                                    ${escapeHtml(u.NomeVendedor || u.EmailLogin || '')}
-                                </label>`).join('') || '<span class="helper-text" style="margin:0">Nenhum admin cadastrado.</span>'}
-                        </div>
-                    </div>
-                    <label style="display:flex;align-items:center;gap:0.6rem;font-size:0.87rem;font-weight:500;cursor:pointer">
-                        <input type="checkbox" id="whatsapp-resumo-pausado" style="width:auto;accent-color:var(--primary)" ${isConfigOn(emailConfig.whatsapp_resumo_pausado) ? 'checked' : ''}>
-                        ⏸️ Pausar resumo diário por WhatsApp
-                    </label>
-                    <button type="button" id="save-whatsapp-resumo" class="primary-button" style="align-self:flex-start">Salvar resumo</button>
-                    <div class="form-group full-width" style="text-align:left;margin:0.4rem 0 0">
-                        <label for="testar-whatsapp-alvo">🧪 Testar envio pro WhatsApp de</label>
-                        <div style="display:flex;gap:0.6rem;flex-wrap:wrap">
-                            <select id="testar-whatsapp-alvo" style="flex:1;min-width:180px">
-                                <option value="">— Eu mesmo —</option>
-                                ${data.users.map((u) => `<option value="${escapeHtml(u.EmailLogin || '')}">${escapeHtml(u.NomeVendedor || u.EmailLogin || '')}</option>`).join('')}
-                            </select>
-                            <button type="button" id="testar-whatsapp" class="secondary-button">Enviar teste</button>
-                        </div>
-                    </div>
-                    <p class="helper-text" style="text-align:left;margin:0">O teste manda uma mensagem avulsa só pra confirmar que está chegando — a pessoa escolhida precisa ter WhatsApp cadastrado em Admin &gt; Usuários. Depende do robô local estar rodando.</p>
-                </div>
+                ${cfgCard('🔧', 'Modo manutenção', 'Ligado: só Admins entram; os demais veem a mensagem abaixo.', `
+                    ${cfgToggle('manutencao-ativa', 'Ativar modo manutenção', isConfigOn(emailConfig.manutencao_ativa))}
+                    <div class="form-group cfg-campo">
+                        <label for="manutencao-mensagem">Mensagem para os usuários</label>
+                        <textarea id="manutencao-mensagem" rows="2">${escapeHtml(emailConfig.manutencao_mensagem || '')}</textarea>
+                    </div>`,
+                    '<button type="button" id="save-manutencao" class="primary-button cfg-save">Salvar</button>')}
             </div>
         </div>
 
@@ -665,6 +481,55 @@ function fillAdminContent(mainContent, data, emailConfig, options = {}) {
 }
 
 
+// ── Configurações: cartão compacto + linha com chave liga/desliga ────────
+function cfgToggle(id, rotulo, ligado, dica = '') {
+    return `
+        <label class="cfg-row cfg-toggle-row" for="${id}">
+            <span class="cfg-row-txt">${escapeHtml(rotulo)}${dica ? `<small>${escapeHtml(dica)}</small>` : ''}</span>
+            <span class="toggle-switch"><input type="checkbox" id="${id}" ${ligado ? 'checked' : ''}><span class="toggle-slider"></span></span>
+        </label>`;
+}
+
+function cfgCard(icone, titulo, desc, corpo, rodape, { semAviso = false } = {}) {
+    return `
+        <section class="card cfg-card"${semAviso ? '' : ' data-cfg-card'}>
+            <div class="cfg-head">
+                <h3 class="cfg-title"><span aria-hidden="true">${icone}</span> ${escapeHtml(titulo)}</h3>
+                <p class="cfg-desc">${escapeHtml(desc)}</p>
+            </div>
+            <div class="cfg-body">${corpo}</div>
+            <div class="cfg-foot">${rodape}<span class="cfg-dirty" hidden>● Alterações não salvas</span></div>
+        </section>`;
+}
+
+// Aviso de "alterações não salvas" por cartão: compara com o valor de
+// quando a tela abriu e some quando aquele cartão é salvo.
+function ligarAvisoNaoSalvo() {
+    document.querySelectorAll('[data-cfg-card]').forEach((card) => {
+        const campos = () => [...card.querySelectorAll('.cfg-body input:not([type=file]), .cfg-body select, .cfg-body textarea')];
+        const valor = (el) => (el.type === 'checkbox' ? String(el.checked) : el.value);
+        let base = campos().map(valor).join('|');
+        const aviso = card.querySelector('.cfg-dirty');
+        const atualizar = () => {
+            const sujo = campos().map(valor).join('|') !== base;
+            aviso.hidden = !sujo;
+            card.classList.toggle('is-dirty', sujo);
+        };
+        card.addEventListener('input', atualizar);
+        card.addEventListener('change', atualizar);
+        // Só "limpa" quando o salvar deste cartão deu certo (saveEmailConfig
+        // avisa com o evento 'cfg-salvo').
+        let pendente = null;
+        let pendenteEm = 0;
+        card.querySelector('.cfg-save')?.addEventListener('click', () => { pendente = campos().map(valor).join('|'); pendenteEm = Date.now(); }, true);
+        document.addEventListener('cfg-salvo', () => {
+            if (pendente === null || Date.now() - pendenteEm > 35000) { pendente = null; return; }
+            base = pendente; pendente = null; atualizar();
+        });
+    });
+}
+
+
 let _saudeData = null;
 
 async function loadSaudeTab() {
@@ -723,52 +588,74 @@ async function loadSaudeTab() {
 
 
 let _clientesPrincipaisData = null;
-let _clientesPrincipaisSearchWired = false;
+
+// Antes: a lista só carregava DEPOIS da busca de clientes (formData) e a
+// resposta caía no contêiner antigo quando a tela era redesenhada no meio
+// (dados frescos chegando) — ficava "Carregando..." pra sempre. Agora a
+// lista carrega sozinha, com limite de tempo, escreve no contêiner que
+// estiver na tela e mostra erro claro com "Tentar de novo".
+let _clientesPrincipaisPromise = null;
+const CP_LIMITE_MS = 20000;
+
+function wireClientesPrincipaisBusca() {
+    const input = document.getElementById('cp-add-input');
+    const menu = document.getElementById('cp-add-menu');
+    if (!input || !menu || input.dataset.wired) return;
+    input.dataset.wired = '1';
+    ensureFormData().then((fd) => {
+        const clientes = (fd && fd.data && fd.data.clientes) || [];
+        initializeSearchableInput({
+            input, menu,
+            items: clientes.map((c) => clienteSearchItem(c)),
+            onSelect: async (nome) => {
+                input.value = '';
+                const result = await callAPI('addClientePrincipal', { cliente: nome, user: state.currentUser }).catch((e) => ({ status: 'error', message: e.message }));
+                if (result.status === 'success') {
+                    showToast(`"${nome}" adicionado aos Clientes Principais.`);
+                    _clientesPrincipaisData = null;
+                    loadClientesPrincipaisTab();
+                } else {
+                    showToast(result.message || 'Não foi possível adicionar.', true);
+                }
+            }
+        });
+    }).catch(() => { input.placeholder = 'Busca de clientes indisponível agora'; });
+}
 
 async function loadClientesPrincipaisTab() {
-    const container = document.getElementById('clientes-principais-content');
-    if (!container) return;
-
-    // A busca de "adicionar cliente" só precisa ser configurada uma vez —
-    // ensureFormData() já cacheia por si só, então não custa nada chamar de
-    // novo aqui se a pessoa voltar pra essa aba.
-    if (!_clientesPrincipaisSearchWired) {
-        _clientesPrincipaisSearchWired = true;
-        try {
-            const fd = await ensureFormData();
-            const clientes = (fd.data && fd.data.clientes) || [];
-            const input = document.getElementById('cp-add-input');
-            const menu = document.getElementById('cp-add-menu');
-            if (input && menu) {
-                initializeSearchableInput({
-                    input, menu,
-                    items: clientes.map((c) => clienteSearchItem(c)),
-                    onSelect: async (nome) => {
-                        input.value = '';
-                        const result = await callAPI('addClientePrincipal', { cliente: nome, user: state.currentUser });
-                        if (result.status === 'success') {
-                            showToast(`"${nome}" adicionado aos Clientes Principais.`);
-                            _clientesPrincipaisData = null;
-                            loadClientesPrincipaisTab();
-                        } else {
-                            showToast(result.message || 'Não foi possível adicionar.', true);
-                        }
-                    }
-                });
-            }
-        } catch (e) { /* autocomplete falha silenciosamente — a lista abaixo ainda carrega */ }
-    }
+    if (!document.getElementById('clientes-principais-content')) return;
+    wireClientesPrincipaisBusca();
+    const alvo = () => document.getElementById('clientes-principais-content');
 
     if (!_clientesPrincipaisData) {
+        const c = alvo();
+        if (c && !c.querySelector('.cp-row')) c.innerHTML = '<div class="dl-loading" style="margin:0"><span class="dots-spinner"></span> Carregando clientes principais...</div>';
+        if (!_clientesPrincipaisPromise) {
+            const limite = new Promise((_, rej) => setTimeout(() => rej(new Error('O servidor demorou para responder.')), CP_LIMITE_MS));
+            _clientesPrincipaisPromise = Promise.race([callAPI('getClientesPrincipais', { user: state.currentUser }), limite])
+                .then((r) => {
+                    if (!r || r.status !== 'success') throw new Error((r && r.message) || 'Resposta inválida do servidor.');
+                    _clientesPrincipaisData = r.clientesPrincipais || [];
+                })
+                .finally(() => { _clientesPrincipaisPromise = null; });
+        }
         try {
-            const result = await callAPI('getClientesPrincipais', { user: state.currentUser });
-            _clientesPrincipaisData = result.status === 'success' ? result.clientesPrincipais : [];
+            await _clientesPrincipaisPromise;
         } catch (e) {
-            container.innerHTML = '<p class="helper-text">Não foi possível carregar os clientes principais.</p>';
+            const c2 = alvo();
+            if (c2) {
+                c2.innerHTML = `
+                    <div class="cp-erro" role="alert">
+                        <span>⚠️ Não foi possível carregar os Clientes Principais. ${escapeHtml(e.message || '')}</span>
+                        <button type="button" class="mini-button" id="cp-tentar">Tentar de novo</button>
+                    </div>`;
+                c2.querySelector('#cp-tentar').addEventListener('click', () => loadClientesPrincipaisTab());
+            }
             return;
         }
     }
-    renderClientesPrincipaisList(container, _clientesPrincipaisData);
+    const c3 = alvo();
+    if (c3) renderClientesPrincipaisList(c3, _clientesPrincipaisData);
 }
 
 function renderClientesPrincipaisList(container, list) {
@@ -1336,6 +1223,35 @@ export function bindAdminEvents(data) {
         btn.addEventListener('click', () => openNotifyUserModal(btn.dataset.notifyEmail, btn.dataset.notifyNome));
     });
 
+    // Busca + filtros de Usuários (só escondem linhas; nada muda no cadastro).
+    {
+        const busca = document.getElementById('au-busca');
+        const fPerfil = document.getElementById('au-f-perfil');
+        const fRegiao = document.getElementById('au-f-regiao');
+        const norm = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+        const aplicar = () => {
+            const q = norm(busca?.value).trim();
+            const qd = q.replace(/\D/g, '');
+            const pf = fPerfil?.value || '';
+            const rg = fRegiao?.value || '';
+            let n = 0;
+            const linhas = document.querySelectorAll('#admin-tab-users .admin-user-row');
+            linhas.forEach((tr) => {
+                const txt = norm(tr.dataset.auBusca);
+                const okBusca = !q || txt.includes(q) || (qd.length >= 3 && txt.replace(/\D/g, '').includes(qd));
+                const ok = okBusca && (!pf || tr.dataset.auPerfil === pf) && (!rg || tr.dataset.auRegiao === rg);
+                tr.hidden = !ok;
+                if (ok) n++;
+            });
+            const filtrando = q || pf || rg;
+            document.getElementById('au-count').textContent = filtrando ? `${n} de ${linhas.length} usuário(s)` : `${linhas.length} usuário(s)`;
+            document.getElementById('au-vazio').hidden = n > 0;
+        };
+        busca?.addEventListener('input', aplicar);
+        fPerfil?.addEventListener('change', aplicar);
+        fRegiao?.addEventListener('change', aplicar);
+    }
+
     document.querySelectorAll('[data-row-toggle]').forEach((btn) => {
         btn.addEventListener('click', () => {
             const row = btn.closest('.admin-user-row');
@@ -1344,17 +1260,7 @@ export function bindAdminEvents(data) {
         });
     });
 
-    // Lookup save buttons
-    document.querySelectorAll('[data-lookup-key]').forEach((button) => {
-        button.addEventListener('click', async () => {
-            const key = button.dataset.lookupKey;
-            const textarea = document.getElementById(`lookup-${key}`);
-            const values = textarea.value.split('\n').map((item) => item.trim()).filter(Boolean);
-            const result = await saveLookupList({ key, values });
-            if (result.status === 'success') { showToast(`Lista ${key} atualizada.`); await renderAdminPage(); }
-            else { showToast(result.message || 'Não foi possível salvar.', true); }
-        });
-    });
+    ligarListas(data);
 
     // Configurações gerais: período de carregamento
     document.getElementById('save-load-dias')?.addEventListener('click', async () => {
@@ -1546,75 +1452,7 @@ export function bindAdminEvents(data) {
         else { showToast(result.message || 'Não foi possível salvar.', true); setSaving(false, btn); }
     });
 
-    // Aviso "modo aprovação manual ATIVO" reage na hora (sem precisar salvar
-    // e recarregar) — só pra quem está configurando já ver o efeito.
-    document.getElementById('whatsapp-aprovacao-manual')?.addEventListener('change', (ev) => {
-        const aviso = document.getElementById('whatsapp-aprovacao-aviso');
-        if (aviso) aviso.style.display = ev.target.checked ? 'flex' : 'none';
-    });
-
-    // Pílula de dia por categoria (ex.: Funil só quarta) — clique alterna
-    // ".active", igual outros ".pill" do app; a coleta de quais dias cada
-    // categoria tem marcado acontece só na hora de salvar, abaixo.
-    document.querySelectorAll('.whatsapp-dia-cat-pill').forEach((btn) => {
-        btn.addEventListener('click', () => btn.classList.toggle('active'));
-    });
-
-    // Pausa do robô de WhatsApp
-    document.getElementById('save-whatsapp-pendencias')?.addEventListener('click', async () => {
-        const btn = document.getElementById('save-whatsapp-pendencias');
-        const diasMarcados = Array.from(document.querySelectorAll('.whatsapp-dia-check:checked')).map((c) => c.value);
-        if (!diasMarcados.length) { showToast('Marque pelo menos um dia da semana.', true); return; }
-        const diasParado = Number(document.getElementById('whatsapp-dias-parado').value) || 30;
-        const limiteInatividadeDias = Number(document.getElementById('whatsapp-limite-inatividade-dias').value) || 60;
-        const diasContratoVencendo = Number(document.getElementById('whatsapp-dias-contrato-vencendo').value) || 30;
-        const horarios = {};
-        const ativos = {};
-        const diasPorCategoria = {};
-        WHATSAPP_CATEGORIAS.forEach(({ key }) => {
-            horarios[`whatsapp_hora_${key}`] = document.getElementById(`whatsapp-hora-${key}`).value || WHATSAPP_HORA_PADRAO[key];
-            ativos[`whatsapp_ativo_${key}`] = document.querySelector(`.whatsapp-ativo-check[data-categoria="${key}"]`).checked ? 'true' : 'false';
-            const diasCat = Array.from(document.querySelectorAll(`.whatsapp-dia-cat-pill.active[data-categoria="${key}"]`)).map((p) => p.dataset.dia);
-            diasPorCategoria[`whatsapp_dias_${key}`] = diasCat.join(',');
-        });
-        setSaving(true, btn, 'Salvando...');
-        const result = await saveEmailConfig({
-            whatsapp_pendencias_pausado: document.getElementById('whatsapp-pendencias-pausado').checked ? 'true' : 'false',
-            whatsapp_aprovacao_manual: document.getElementById('whatsapp-aprovacao-manual').checked ? 'true' : 'false',
-            ...horarios,
-            ...diasPorCategoria,
-            ...ativos,
-            whatsapp_dias_semana: diasMarcados.join(','),
-            whatsapp_dias_parado: String(diasParado),
-            whatsapp_limite_inatividade_dias: String(limiteInatividadeDias),
-            whatsapp_dias_contrato_vencendo: String(diasContratoVencendo)
-        });
-        if (result.status === 'success') { showToast('Preferência salva.'); setSaving(false, btn); }
-        else { showToast(result.message || 'Não foi possível salvar.', true); setSaving(false, btn); }
-    });
-
-    document.getElementById('save-whatsapp-resumo')?.addEventListener('click', async () => {
-        const btn = document.getElementById('save-whatsapp-resumo');
-        const emails = Array.from(document.querySelectorAll('.whatsapp-resumo-manutencao-check:checked')).map((c) => c.value);
-        setSaving(true, btn, 'Salvando...');
-        const result = await saveEmailConfig({
-            whatsapp_resumo_pausado: document.getElementById('whatsapp-resumo-pausado').checked ? 'true' : 'false',
-            whatsapp_hora_resumo: document.getElementById('whatsapp-hora-resumo').value || '07:30',
-            whatsapp_resumo_manutencao_emails: emails.join(',')
-        });
-        if (result.status === 'success') { showToast('Preferência salva.'); setSaving(false, btn); }
-        else { showToast(result.message || 'Não foi possível salvar.', true); setSaving(false, btn); }
-    });
-
-    document.getElementById('testar-whatsapp')?.addEventListener('click', async () => {
-        const btn = document.getElementById('testar-whatsapp');
-        const targetEmail = document.getElementById('testar-whatsapp-alvo')?.value || '';
-        setSaving(true, btn, 'Enviando pedido...');
-        const result = await solicitarTesteWhatsapp(targetEmail);
-        if (result.status === 'success') { showToast(result.message || 'Pedido de teste enviado.'); }
-        else { showToast(result.message || 'Não foi possível pedir o teste.', true); }
-        setSaving(false, btn);
-    });
+    ligarAvisoNaoSalvo();
 
     bindImportarTab();
     bindContratosLegacyImport();
@@ -2393,16 +2231,9 @@ export async function getEmailConfig() {
 
 export async function saveEmailConfig(config) {
     try {
-        return await callAPI('saveEmailConfig', { config, user: state.currentUser });
-    } catch (error) {
-        return { status: 'error', message: error.message };
-    }
-}
-
-
-export async function solicitarTesteWhatsapp(targetEmail) {
-    try {
-        return await callAPI('solicitarTesteWhatsapp', { user: state.currentUser, targetEmail: targetEmail || undefined });
+        const r = await callAPI('saveEmailConfig', { config, user: state.currentUser });
+        if (r && r.status === 'success') document.dispatchEvent(new CustomEvent('cfg-salvo'));
+        return r;
     } catch (error) {
         return { status: 'error', message: error.message };
     }
@@ -2410,12 +2241,207 @@ export async function solicitarTesteWhatsapp(targetEmail) {
 
 
 export function renderLookupEditor(title, key, values = []) {
+    const lista = (values || []).map((v) => String(v).trim()).filter(Boolean);
+    const dups = gruposDuplicados(lista);
     return `
-        <div class="lookup-editor">
-            <label for="lookup-${key}">${escapeHtml(title)}</label>
-            <textarea id="lookup-${key}" rows="6">${escapeHtml((values || []).join('\n'))}</textarea>
-            <button type="button" class="secondary-button" data-lookup-key="${key}">Salvar lista</button>
+        <div class="lk-card card" data-lk="${key}" data-lk-titulo="${escapeHtml(title)}">
+            <button type="button" class="lk-head" data-lk-toggle aria-expanded="false">
+                <span class="lk-nome">${escapeHtml(title)}</span>
+                <span class="lk-count" data-lk-count>${lista.length} ${lista.length === 1 ? 'item' : 'itens'}</span>
+                ${dups.length ? `<span class="lk-dup-badge" title="Itens repetidos (maiúscula/acento/espaço)">${dups.length} repetido${dups.length > 1 ? 's' : ''}</span>` : ''}
+                <span class="lk-chev" aria-hidden="true">▾</span>
+            </button>
+            <div class="lk-body" hidden>
+                <div class="lk-tools">
+                    <input type="search" class="lk-busca" placeholder="Buscar em ${escapeHtml(title.toLowerCase())}..." aria-label="Buscar em ${escapeHtml(title)}">
+                    <span class="lk-mostrando" data-lk-mostrando></span>
+                </div>
+                <ul class="lk-itens" data-lk-itens></ul>
+                <textarea id="lookup-${key}" class="lk-texto" rows="8" hidden>${escapeHtml(lista.join('\n'))}</textarea>
+                <div class="lk-add">
+                    <input type="text" class="lk-novo" placeholder="Novo item" aria-label="Novo item em ${escapeHtml(title)}">
+                    <button type="button" class="mini-button" data-lk-add>Adicionar</button>
+                </div>
+                <div class="lk-foot">
+                    <button type="button" class="text-link" data-lk-dedup>Revisar repetidos</button>
+                    <button type="button" class="text-link" data-lk-modo>Editar como texto</button>
+                    <span class="lk-dirty" data-lk-dirty hidden>● Não salvo</span>
+                    <button type="button" class="primary-button lk-salvar" data-lookup-key="${key}">Salvar lista</button>
+                </div>
+            </div>
         </div>
     `;
 }
 
+// Chave pra achar repetidos: ignora maiúscula/minúscula, acento e espaços sobrando.
+function chaveLista(v) {
+    return String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+function gruposDuplicados(lista) {
+    const m = new Map();
+    lista.forEach((v, i) => { const k = chaveLista(v); if (!k) return; if (!m.has(k)) m.set(k, []); m.get(k).push({ v, i }); });
+    return [...m.values()].filter((g) => g.length > 1);
+}
+
+function modalRevisao({ titulo, corpoHtml, botao, aoConfirmar }) {
+    const overlay = document.createElement('div');
+    overlay.className = 'modal-overlay';
+    overlay.innerHTML = `
+        <div class="modal-card lk-modal" role="dialog" aria-modal="true">
+            <h3>${escapeHtml(titulo)}</h3>
+            <div class="lk-modal-corpo">${corpoHtml}</div>
+            <div class="lk-modal-acoes">
+                <button type="button" class="secondary-button" data-x>Cancelar</button>
+                <button type="button" class="primary-button" data-ok>${escapeHtml(botao)}</button>
+            </div>
+        </div>`;
+    document.body.appendChild(overlay);
+    const fechar = () => overlay.remove();
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) fechar(); });
+    overlay.querySelector('[data-x]').addEventListener('click', fechar);
+    overlay.querySelector('[data-ok]').addEventListener('click', async (e) => {
+        const ok = await aoConfirmar(overlay, e.currentTarget);
+        if (ok !== false) fechar();
+    });
+    return overlay;
+}
+
+// Listas de apoio: cartão recolhido (nome + contagem) que abre com busca,
+// itens, adicionar, remover (marca e só tira ao salvar, com revisão),
+// "Editar como texto" (o modo antigo) e revisão de repetidos.
+function ligarListas(data) {
+    document.querySelectorAll('.lk-card').forEach((card) => {
+        const key = card.dataset.lk;
+        const titulo = card.dataset.lkTitulo;
+        const original = ((data.lookups && data.lookups[key]) || []).map((v) => String(v).trim()).filter(Boolean);
+        let itens = original.map((v) => ({ v, removido: false, novo: false }));
+        let modoTexto = false;
+        const ul = card.querySelector('[data-lk-itens]');
+        const busca = card.querySelector('.lk-busca');
+        const texto = card.querySelector('.lk-texto');
+        const ativos = () => itens.filter((x) => !x.removido).map((x) => x.v);
+
+        const desenhar = () => {
+            const q = chaveLista(busca.value);
+            const vis = itens.map((x, i) => ({ ...x, i })).filter((x) => !q || chaveLista(x.v).includes(q));
+            ul.innerHTML = vis.length ? vis.map((x) => `
+                <li class="lk-item${x.removido ? ' is-removido' : ''}${x.novo ? ' is-novo' : ''}">
+                    <span>${escapeHtml(x.v)}</span>
+                    <button type="button" class="lk-item-btn" data-lk-rm="${x.i}" title="${x.removido ? 'Desfazer' : 'Remover'}" aria-label="${x.removido ? 'Desfazer remoção de' : 'Remover'} ${escapeHtml(x.v)}">${x.removido ? '↺' : '✕'}</button>
+                </li>`).join('') : '<li class="lk-item lk-item-vazio">Nada encontrado.</li>';
+            const total = ativos().length;
+            card.querySelector('[data-lk-mostrando]').textContent = q ? `${vis.length} de ${itens.length} linhas` : `${itens.length} linhas`;
+            card.querySelector('[data-lk-count]').textContent = `${total} ${total === 1 ? 'item' : 'itens'}`;
+            const sujo = ativos().join('\n') !== original.join('\n');
+            card.querySelector('[data-lk-dirty]').hidden = !sujo;
+            const nd = gruposDuplicados(ativos()).length;
+            const bd = card.querySelector('[data-lk-dedup]');
+            bd.textContent = nd ? `Revisar repetidos (${nd})` : 'Sem repetidos';
+            bd.disabled = !nd;
+        };
+
+        card.querySelector('[data-lk-toggle]').addEventListener('click', (e) => {
+            const body = card.querySelector('.lk-body');
+            body.hidden = !body.hidden;
+            e.currentTarget.setAttribute('aria-expanded', String(!body.hidden));
+            card.classList.toggle('is-open', !body.hidden);
+            if (!body.hidden) { desenhar(); busca.focus({ preventScroll: true }); }
+        });
+        busca.addEventListener('input', desenhar);
+        ul.addEventListener('click', (e) => {
+            const b = e.target.closest('[data-lk-rm]');
+            if (!b) return;
+            const it = itens[Number(b.dataset.lkRm)];
+            if (it.novo) itens.splice(Number(b.dataset.lkRm), 1); else it.removido = !it.removido;
+            desenhar();
+        });
+        const adicionar = () => {
+            const inp = card.querySelector('.lk-novo');
+            const v = inp.value.trim();
+            if (!v) return;
+            const ja = itens.find((x) => !x.removido && chaveLista(x.v) === chaveLista(v));
+            if (ja) { showToast(`"${ja.v}" já está na lista.`, true); return; }
+            itens.push({ v, removido: false, novo: true });
+            inp.value = '';
+            busca.value = '';
+            desenhar();
+        };
+        card.querySelector('[data-lk-add]').addEventListener('click', adicionar);
+        card.querySelector('.lk-novo').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); adicionar(); } });
+
+        card.querySelector('[data-lk-modo]').addEventListener('click', (e) => {
+            modoTexto = !modoTexto;
+            if (modoTexto) {
+                texto.value = ativos().join('\n');
+            } else {
+                const linhas = texto.value.split('\n').map((x) => x.trim()).filter(Boolean);
+                const setOrig = new Set(original);
+                const setNovo = new Set(linhas);
+                itens = [...linhas.map((v) => ({ v, removido: false, novo: !setOrig.has(v) })),
+                    ...original.filter((v) => !setNovo.has(v)).map((v) => ({ v, removido: true, novo: false }))];
+            }
+            texto.hidden = !modoTexto;
+            ul.hidden = modoTexto;
+            card.querySelector('.lk-tools').hidden = modoTexto;
+            card.querySelector('.lk-add').hidden = modoTexto;
+            e.currentTarget.textContent = modoTexto ? 'Voltar para a lista' : 'Editar como texto';
+            if (!modoTexto) desenhar();
+        });
+
+        card.querySelector('[data-lk-dedup]').addEventListener('click', () => {
+            const grupos = gruposDuplicados(ativos());
+            if (!grupos.length) return;
+            modalRevisao({
+                titulo: `Repetidos em ${titulo}`,
+                botao: 'Aplicar na lista',
+                corpoHtml: `
+                    <p class="helper-text" style="text-align:left;margin:0 0 0.6rem">Escolha qual grafia fica. As outras saem só desta lista — visitas e registros antigos continuam com o texto que já têm. Nada é salvo até você tocar em "Salvar lista".</p>
+                    ${grupos.map((g, gi) => `
+                        <fieldset class="lk-grupo">
+                            ${g.map((x, xi) => `<label><input type="radio" name="lk-g${gi}" value="${escapeHtml(x.v)}" ${xi === 0 ? 'checked' : ''}> ${escapeHtml(x.v)}</label>`).join('')}
+                        </fieldset>`).join('')}`,
+                aoConfirmar: (ov) => {
+                    grupos.forEach((g, gi) => {
+                        const fica = ov.querySelector(`input[name="lk-g${gi}"]:checked`)?.value;
+                        let manteve = false;
+                        itens.forEach((it) => {
+                            if (it.removido || chaveLista(it.v) !== chaveLista(fica)) return;
+                            if (it.v === fica && !manteve) { manteve = true; return; }
+                            it.removido = true;
+                        });
+                    });
+                    desenhar();
+                    showToast('Repetidos marcados. Confira e toque em "Salvar lista".');
+                }
+            });
+        });
+
+        card.querySelector('[data-lookup-key]').addEventListener('click', () => {
+            if (modoTexto) card.querySelector('[data-lk-modo]').click();
+            const novos = ativos();
+            const setNovos = new Set(novos);
+            const setOrig = new Set(original);
+            const add = novos.filter((v) => !setOrig.has(v));
+            const rem = original.filter((v) => !setNovos.has(v));
+            if (!add.length && !rem.length && novos.join('\n') === original.join('\n')) { showToast('Nenhuma alteração nesta lista.'); return; }
+            const li = (arr) => arr.slice(0, 30).map((v) => `<li>${escapeHtml(v)}</li>`).join('') + (arr.length > 30 ? `<li>… e mais ${arr.length - 30}</li>` : '');
+            modalRevisao({
+                titulo: `Salvar ${titulo}?`,
+                botao: 'Salvar lista',
+                corpoHtml: `
+                    ${add.length ? `<p class="lk-rev-t lk-rev-add">+ ${add.length} adicionado(s)</p><ul class="lk-rev">${li(add)}</ul>` : ''}
+                    ${rem.length ? `<p class="lk-rev-t lk-rev-rem">− ${rem.length} removido(s) da lista</p><ul class="lk-rev">${li(rem)}</ul>` : ''}
+                    ${!add.length && !rem.length ? '<p class="helper-text" style="text-align:left">Só a ordem mudou.</p>' : ''}
+                    <p class="helper-text" style="text-align:left;margin:0.5rem 0 0">Registros antigos que usam um item removido não mudam.</p>`,
+                aoConfirmar: async (_ov, btn) => {
+                    setSaving(true, btn, 'Salvando...');
+                    const result = await saveLookupList({ key, values: novos });
+                    if (result.status === 'success') { showToast(`${titulo}: lista salva.`); await renderAdminPage(); return true; }
+                    showToast(result.message || 'Não foi possível salvar.', true);
+                    setSaving(false, btn);
+                    return false;
+                }
+            });
+        });
+    });
+}
