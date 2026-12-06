@@ -771,7 +771,11 @@ function wireExportMenu(mainContent) {
         const tipo = b.dataset.rptExport;
         if (tipo === 'whatsapp') { shareWhatsApp(textoWhatsApp()); return; }
         if (tipo === 'excel') { baixarExcel(); return; }
+        // window.print() precisa ser chamado direto no toque — com setTimeout
+        // (mesmo 0) o iPhone/Android consideram que não veio do usuário e
+        // ignoram em silêncio, e a janela não abre. Mesmo jeito que
+        // Manutenção/Relatório Técnico já fazem.
         if (tipo === 'pdf') showToast('Na janela que abrir, escolha "Salvar como PDF".');
-        setTimeout(imprimir, tipo === 'pdf' ? 400 : 0);
+        imprimir();
     }));
 }
