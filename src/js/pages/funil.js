@@ -6,7 +6,7 @@ import {
     funilStatusIconSvg, filterLabelHtml, formatCurrency, parseCurrencyBR, wireCurrencyInput, normalizeProposal, normalizeVisit,
     datedNoteHeader, withDatedNoteHeader, stripEmptyDatedLine, selectNoteHint,
     clienteSearchItem, findClienteByNome, multiCheckFilterFieldHtml, resolveNotifyOptions,
-    scopeYearFilterFieldsHtml
+    scopeYearFilterFieldsHtml, fieldIconSvg
 } from '../utils/format.js';
 import {
     debounce, renderDetailRow, actionIcon, showToast, renderSimpleOptions,
@@ -21,6 +21,13 @@ import { ensurePropostasForDedup, propostaItemFor, propostaEmAlerta, ensureVisit
 import { openLinkPickerModal } from '../utils/linkPicker.js';
 import { downloadXLSX } from '../utils/xlsxWriter.js';
 import { TILE_CORES } from './dashboard.js';
+import {
+    resumoHtml, acoesHtml, ligarMenus, vincularMenuHtml, secaoHtml, linhasHtml, maisDetalhesHtml,
+    proximoPassoHtml, proximoRetorno, carregarAgendamentos, abrirAgendarRetorno, timelineHtml, ligarTimeline,
+    eventosDeAgendamentos, eventoUltimaAlteracao, entradasDatadas, ligarComuns, confirmar, patchCaches, podeVerTela,
+    mesmoCliente, prazoRelativo, carregarContratosDoCliente, contratosHtml, sugestoesHtml, anexosHtml, anexosDeContratos,
+    agendamentosDoCliente
+} from '../utils/detailLayout.js';
 
 // Lembra o filtro escolhido entre re-renders da tela (recarregar dados em
 // 2º plano, sync automático, voltar de outra tela...) — sem isso, qualquer
@@ -1808,6 +1815,7 @@ export async function renderFunilCreatePage() {
 
 export async function renderFunilDetailPage(id, _revalidated) {
     ensureStyles('funil');
+    ensureStyles('visits'); // menu ⋯ (ag-more-wrap) dos detalhes
     if (state.agendaReturnTo) {
         _funilDetailAgendaReturn = { id: String(id), ...state.agendaReturnTo };
         state.agendaReturnTo = null;
@@ -1871,6 +1879,47 @@ export async function renderFunilDetailPage(id, _revalidated) {
     const navNextId = navIdx >= 0 && navIdx < navOrder.length - 1 ? navOrder[navIdx + 1] : null;
     const showNav = navIdx >= 0 && navOrder.length > 1;
 
+    const STATUS_FUNIL = ['IDENTIFICAR', 'PROPOSTA', 'NEGOCIAR', 'CONCLUIDO', 'PERDIDO', 'RETOMAR'];
+    const statusAtual = String(f.status || '').trim();
+    const statusUp = statusAtual.toUpperCase();
+    const opcoesStatus = (STATUS_FUNIL.includes(statusUp) ? STATUS_FUNIL : [statusAtual, ...STATUS_FUNIL].filter(Boolean))
+        .map((st) => `<option value="${escapeHtml(st)}"${st.toUpperCase() === statusUp ? ' selected' : ''}>${escapeHtml(st)}</option>`).join('');
+    const statusSelect = `<select id="dl-status-funil" class="status-pill funil-status-${escapeHtml(statusUp.toLowerCase())} dl-status-select" aria-label="Status da oportunidade (toque para trocar)" title="Trocar status">${statusAtual ? '' : '<option value="" selected disabled>Sem status</option>'}${opcoesStatus}</select>`;
+    const fechada = statusUp === 'CONCLUIDO' || statusUp === 'PERDIDO';
+    const prazo = !fechada && f.conclusao ? prazoRelativo(f.conclusao, { futuro: 'conclui', passado: 'conclusão venceu' }) : null;
+    const vl = parseCurrencyBR(String(f.vlMensal || ''));
+    const valorTxt = Number.isFinite(vl) && vl > 0 ? `${formatCurrency(vl)}/mês` : null;
+    const camposFunil = [
+        ['Ativo', f.ativo, 'activity'],
+        ['Foco', f.foco, 'target'],
+        ['Área de Atuação', f.atuacao, 'factory'],
+        ['Aplicação', f.aplicacao, 'flask'],
+        ['Equipamentos', f.equipamentos, 'box'],
+        ['Gerência', f.gerencia, 'building'],
+        ['Valor Mensal', valorTxt ? formatCurrency(vl) : '', 'coin'],
+        ['Conclusão', f.conclusao, 'calendar'],
+        ['Última Atualização', f.atualizacao, 'clock'],
+        ['Informações Importantes', f.infImportantes, 'bulb'],
+        ['Comentários', f.comentarios, 'note'],
+        ['Funil Diversey', f.funilDiversey === 'Sim' ? '⭐ Sim — acompanhar de perto' : '', 'star'],
+        ...(statusUp === 'PERDIDO' ? [['Motivo da Perda', f.motivoPerda, 'xCircle']] : [])
+    ];
+    const proximoDoFunil = (ags) => proximoPassoHtml(proximoRetorno(ags, { cliente: f.cliente }));
+    const eventosFunil = (ags) => [
+        { data: f.data, titulo: 'Oportunidade criada', detalhe: [f.foco, f.aplicacao].filter(Boolean).join(' · '), quem: f.vendedor, tipo: 'criacao', ordem: 9 },
+        eventoUltimaAlteracao(f.syncTimestamp, f.atualizacao, `Última atualização${statusAtual ? ' · status atual: ' + statusAtual : ''}`),
+        ...entradasDatadas(f.comentarios).map((e) => ({ data: e.data, titulo: 'Comentário registrado', detalhe: e.texto, tipo: 'nota' })),
+        ...propostasLinkadas.map((p) => ({ data: p.data, hora: p.hora, titulo: `Proposta vinculada${p.foco ? ' · ' + p.foco : ''}`, detalhe: p.status ? `Status: ${p.status}` : '', quem: p.vendedor, tipo: 'vinculo' })),
+        ...visitasLinkadas.map((v) => ({ data: v.dataVisita, hora: v.horario, titulo: `Visita vinculada${v.tipoVisita ? ' · ' + v.tipoVisita : ''}`, quem: v.vendedorGerente, tipo: 'vinculo' })),
+        ...eventosDeAgendamentos(agendamentosDoCliente(ags, { cliente: f.cliente }))
+    ].filter(Boolean);
+    const rodapeTl = '<p class="dl-tl-nota-rodape">Mudanças de status não ficam registradas com data; aparecem só a data da última atualização e os comentários.</p>';
+    const vinculoMenu = vincularMenuHtml([
+        { id: 'dl-vinc-proposta', label: '📄 Vincular a uma Proposta', desabilitado: !podeVerTela('proposals') },
+        { id: 'dl-vinc-visita', label: '📋 Vincular a uma Visita', desabilitado: !podeVerTela('visits') }
+    ]);
+    const agsIniciais = state.agendamentos || [];
+
     mainContent.innerHTML = `
         ${renderBreadcrumb([{ label: 'Funil', page: 'funil' }, { label: f.cliente || 'Oportunidade' }])}
         <div class="page-header compact-header">
@@ -1886,38 +1935,38 @@ export async function renderFunilDetailPage(id, _revalidated) {
                 </button>
             </div>` : ''}
             <h2>Funil de Vendas</h2>
-            <div class="header-actions-group">
-                ${f.cliente ? `<button type="button" class="mini-button mini-button-icon" id="funil-c360" aria-label="Cliente 360°" title="Ver histórico completo do cliente">${actionIcon('user')}</button>` : ''}
-                <button type="button" class="mini-button mini-button-icon funil-diversey-btn${f.funilDiversey === 'Sim' ? ' is-on' : ''}" id="toggle-funil-diversey" aria-label="Funil Diversey" title="Funil Diversey — acompanhar de perto">⭐</button>
-                <button type="button" class="mini-button mini-button-icon" id="edit-funil" aria-label="Editar" title="Editar">${actionIcon('edit')}</button>
-                ${state.canCreateProposalFunil ? `<button type="button" class="mini-button mini-button-icon" id="duplicate-funil" aria-label="Duplicar" title="Criar uma cópia desta oportunidade — útil pra mesmo cliente, outra aplicação">${actionIcon('copy')}</button>` : ''}
-                <button type="button" class="mini-button mini-button-icon mini-button-whatsapp" id="share-funil-whatsapp" aria-label="Compartilhar no WhatsApp" title="Compartilhar no WhatsApp">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
-                </button>
-                ${state.canDelete ? `<button type="button" class="mini-button mini-button-icon mini-button-danger" id="delete-funil" aria-label="Apagar" title="Apagar">${actionIcon('trash')}</button>` : ''}
-            </div>
         </div>
-        <div class="funil-status-banner funil-status-${escapeHtml((f.status || '').toLowerCase())}">
-            ${escapeHtml(f.status || '-')}
-        </div>
+        ${resumoHtml({
+            tipo: 'Oportunidade · Funil',
+            cliente: f.cliente,
+            statusHtml: statusSelect,
+            data: f.data, hora: '',
+            cidade: f.cidade, vendedor: f.vendedor,
+            prazo,
+            valor: valorTxt,
+            selos: [
+                f.foco ? `<span class="dl-selo">${escapeHtml(f.foco)}</span>` : '',
+                f.funilDiversey === 'Sim' ? '<span class="dl-selo">⭐ Funil Diversey</span>' : '',
+                String(f.ativo || '').toLowerCase().startsWith('n') ? '<span class="dl-selo">Inativa</span>' : ''
+            ].filter(Boolean),
+            proximoHtml: proximoDoFunil(agsIniciais),
+            acoesHtml: acoesHtml([
+                { id: 'edit-funil', label: 'Editar', icone: actionIcon('edit', 15) },
+                { id: 'funil-agendar', label: 'Agendar retorno', icone: fieldIconSvg('calendar') },
+                { html: vinculoMenu },
+                { id: 'share-funil-whatsapp', label: 'WhatsApp', icone: '💬', cls: 'mini-button-whatsapp' },
+                f.cliente ? { id: 'funil-c360', label: 'Cliente 360°', icone: actionIcon('user', 15), title: 'Ver histórico completo do cliente' } : null,
+                state.canCreateProposalFunil ? { id: 'duplicate-funil', label: 'Duplicar', icone: actionIcon('copy', 15), title: 'Criar uma cópia desta oportunidade — útil pra mesmo cliente, outra aplicação' } : null
+            ], [
+                { id: 'toggle-funil-diversey', label: f.funilDiversey === 'Sim' ? '⭐ Desmarcar Funil Diversey' : '⭐ Marcar Funil Diversey' },
+                state.canDelete ? { id: 'delete-funil', label: '🗑️ Excluir oportunidade', perigo: true } : null
+            ])
+        })}
         <div class="card detail-card">
-            ${renderDetailRow('Cliente', f.cliente)}
-            ${renderDetailRow('Vendedor', f.vendedor)}
-            ${renderDetailRow('Cidade', f.cidade)}
-            ${renderDetailRow('Data', f.data)}
-            ${renderDetailRow('Ativo', f.ativo)}
-            ${renderDetailRow('Foco', f.foco)}
-            ${renderDetailRow('Área de Atuação', f.atuacao)}
-            ${renderDetailRow('Aplicação', f.aplicacao)}
-            ${renderDetailRow('Equipamentos', f.equipamentos)}
-            ${renderDetailRow('Gerência', f.gerencia)}
-            ${renderDetailRow('Valor Mensal', formatCurrency(f.vlMensal) || '-')}
-            ${renderDetailRow('Conclusão', f.conclusao || '-')}
-            ${renderDetailRow('Informações Importantes', f.infImportantes || '-')}
-            ${renderDetailRow('Comentários', f.comentarios || '-')}
-            ${renderDetailRow('Funil Diversey', f.funilDiversey === 'Sim' ? '⭐ Sim — acompanhar de perto' : 'Não')}
-            ${f.status === 'PERDIDO' ? renderDetailRow('Motivo da Perda', f.motivoPerda || '-') : ''}
+            ${linhasHtml(camposFunil)}
+            ${maisDetalhesHtml({ id: f.id, campos: camposFunil.filter(([r]) => r !== 'Funil Diversey'), extrasHtml: f.funilDiversey === 'Sim' ? '' : '<p class="dl-vazios"><b>Funil Diversey:</b> Não</p>' })}
         </div>
+        ${secaoHtml('Vínculos', `
         <div class="card detail-card funil-link-card">
             <div class="funil-readonly-row">
                 <span>Propostas vinculadas${propostasLinkadas.length ? ` (${propostasLinkadas.length})` : ''}</span>
@@ -1948,7 +1997,58 @@ export async function renderFunilDetailPage(id, _revalidated) {
                 </div>
             `).join('') : `<p class="helper-text" style="margin:0.5rem 0 0;text-align:left">Nenhuma visita vinculada ainda.</p>`}
         </div>
+
+            <div id="dl-vinc-extra"><div class="dl-loading"><span class="dots-spinner"></span> Procurando contratos e sugestões do cliente...</div></div>
+        `, { contagem: propostasLinkadas.length + visitasLinkadas.length })}
+        <div id="dl-anexos">${secaoHtml('Anexos', '<div class="dl-loading"><span class="dots-spinner"></span> Carregando...</div>', { aberta: false })}</div>
+        <div id="dl-timeline">${secaoHtml('Linha do tempo', timelineHtml(eventosFunil(agsIniciais)) + rodapeTl, { aberta: false })}</div>
     `;
+
+    const redesenharRetorno = (ags) => {
+        const box = mainContent.querySelector('[data-dl-proximo]');
+        if (box) { box.innerHTML = proximoDoFunil(ags); box.querySelectorAll('[data-dl-agendar]').forEach((b) => b.addEventListener('click', agendarRetorno)); }
+        const tl = document.getElementById('dl-timeline');
+        if (tl) { const aberto = tl.querySelector('details')?.open; tl.innerHTML = secaoHtml('Linha do tempo', timelineHtml(eventosFunil(ags)) + rodapeTl, { aberta: !!aberto }); ligarTimeline(tl); }
+    };
+    // Mesmo modal/salvamento do "Agendar retorno" do formulário do Funil.
+    function agendarRetorno() {
+        abrirAgendarRetorno({ cliente: f.cliente, cidade: f.cidade, vendedor: f.vendedor }, () => redesenharRetorno(state.agendamentos));
+    }
+    carregarAgendamentos((ags) => { if (state.currentPage === 'funil-detail' && String(state.currentFunil?.id) === String(f.id)) redesenharRetorno(ags); });
+    ligarMenus(mainContent);
+    ligarComuns(mainContent, { navigateTo, agendar: agendarRetorno });
+    document.getElementById('funil-agendar')?.addEventListener('click', agendarRetorno);
+    document.getElementById('dl-vinc-proposta')?.addEventListener('click', () => openLinkPropostaModal(f, () => renderFunilDetailPage(f.id, true)));
+    document.getElementById('dl-vinc-visita')?.addEventListener('click', () => openLinkVisitaModal(f, () => renderFunilDetailPage(f.id, true)));
+
+    // Trocar status no detalhe — mesma lista e mesmo salvamento da edição
+    // rápida (applyFunilQuickPatch). Perdido pede o motivo (regra que já
+    // existia) e Concluído pede confirmação; o resto troca direto.
+    const sel = document.getElementById('dl-status-funil');
+    sel?.addEventListener('change', async () => {
+        const novo = sel.value;
+        if (!novo || novo.toUpperCase() === statusUp) return;
+        let motivoPerda = f.motivoPerda || '';
+        if (novo === 'PERDIDO') {
+            const r = await confirmar({ titulo: 'Marcar como Perdido?', texto: `A oportunidade de ${f.cliente || 'cliente'} será encerrada como perdida. Dá pra mudar de novo depois.`, botao: 'Marcar como Perdido', campo: { rotulo: 'Motivo da perda', placeholder: 'Ex.: preço, concorrência, sem orçamento...', valor: f.motivoPerda || '', obrigatorio: true } });
+            if (!r) { sel.value = statusAtual; return; }
+            motivoPerda = r.valor;
+        } else if (novo === 'CONCLUIDO') {
+            const r = await confirmar({ titulo: 'Concluir oportunidade?', texto: `A oportunidade de ${f.cliente || 'cliente'} será encerrada como concluída e sai das oportunidades em andamento. Dá pra mudar de novo depois.`, botao: 'Concluir', perigo: false });
+            if (!r) { sel.value = statusAtual; return; }
+        }
+        sel.disabled = true;
+        let primeira = true;
+        applyFunilQuickPatch(f, { status: novo, comentarios: f.comentarios, motivoPerda }, () => {
+            const atual = (state.funil || []).find((x) => String(x.id) === String(f.id));
+            if (atual) patchCaches(['funil_all'], (x) => String(x.id) === String(f.id), { status: atual.status, motivoPerda: atual.motivoPerda, atualizacao: atual.atualizacao, syncTimestamp: atual.syncTimestamp });
+            if (primeira) showToast('Status atualizado.');
+            primeira = false;
+            if (state.currentPage === 'funil-detail' && String(state.currentFunil?.id) === String(f.id)) renderFunilDetailPage(f.id, true);
+        });
+    });
+
+    carregarExtrasFunil(f, propostasLinkadas, visitasLinkadas, () => renderFunilDetailPage(f.id, true));
 
     document.querySelectorAll('#back-funil').forEach((el) => el.addEventListener('click', () => {
         if (_funilDetailAgendaReturn) {
@@ -2019,18 +2119,16 @@ export async function renderFunilDetailPage(id, _revalidated) {
             renderFunilDetailPage(f.id, true);
         });
     });
-    document.getElementById('toggle-funil-diversey')?.addEventListener('click', async (ev) => {
-        const btn = ev.currentTarget;
+    document.getElementById('toggle-funil-diversey')?.addEventListener('click', async () => {
         const novo = f.funilDiversey === 'Sim' ? 'Nao' : 'Sim';
-        btn.disabled = true;
         const r = await callAPI('updateFunil', { id: f.id, funilDiversey: novo, user: state.currentUser }).catch(() => null);
-        btn.disabled = false;
         if (r && r.status === 'success') {
             f.funilDiversey = novo === 'Sim' ? 'Sim' : '';
-            btn.classList.toggle('is-on', f.funilDiversey === 'Sim');
             state.funil = (state.funil || []).map((item) => String(item.id) === String(f.id) ? { ...item, funilDiversey: f.funilDiversey } : item);
             saveCache('funil', state.funil);
+            patchCaches(['funil_all'], (x) => String(x.id) === String(f.id), { funilDiversey: f.funilDiversey });
             showToast(f.funilDiversey === 'Sim' ? 'Marcado como Funil Diversey.' : 'Marcação removida.');
+            renderFunilDetailPage(f.id, true);
         } else {
             showToast((r && r.message) || 'Não foi possível salvar.', true);
         }
@@ -2049,13 +2147,16 @@ export async function renderFunilDetailPage(id, _revalidated) {
         shareWhatsApp(partes.join('\n'));
     });
     document.getElementById('delete-funil')?.addEventListener('click', async (event) => {
-        if (!confirm(`Apagar o registro de "${f.cliente || 'cliente'}"? Essa ação não pode ser desfeita.`)) return;
         const btn = event.currentTarget;
+        const ok = await confirmar({ titulo: 'Excluir oportunidade?', texto: `O registro de "${f.cliente || 'cliente'}" será apagado do Funil. Essa ação não pode ser desfeita.`, botao: 'Excluir' });
+        if (!ok) return;
         setSaving(true, btn, 'Apagando...');
         const result = await callAPI('deleteFunil', { id: f.id, user: state.currentUser });
         if (result && result.status === 'success') {
             state.funil = state.funil.filter((item) => String(item.id) !== String(f.id));
             saveCache('funil', state.funil);
+            const _todos = loadCache('funil_all');
+            if (Array.isArray(_todos)) saveCache('funil_all', _todos.filter((item) => String(item.id) !== String(f.id)));
             showToast('Registro apagado.');
             navigateTo('funil');
         } else {
@@ -2063,6 +2164,63 @@ export async function renderFunilDetailPage(id, _revalidated) {
             setSaving(false, btn);
         }
     });
+}
+
+
+// Contratos do cliente + sugestões do mesmo cliente (Propostas e Visitas
+// ainda sem Funil vinculado) + anexos dos contratos. Carrega depois.
+async function carregarExtrasFunil(f, propostasLinkadas, visitasLinkadas, recarregar) {
+    const contratos = await carregarContratosDoCliente(f.cliente);
+    if (state.currentPage !== 'funil-detail' || String(state.currentFunil?.id) !== String(f.id)) return;
+    const sugestoes = [];
+    if (podeVerTela('proposals')) {
+        (state.proposals || []).map(normalizeProposal)
+            .filter((p) => mesmoCliente(p.cliente, f.cliente) && !p.funilVinculado)
+            .sort((a, b) => (parseDisplayDate(b.data) || 0) - (parseDisplayDate(a.data) || 0)).slice(0, 3)
+            .forEach((p) => sugestoes.push({ tipo: 'proposta', id: p.id, rotulo: 'Proposta', texto: [p.foco, p.status].filter(Boolean).join(' · '), meta: p.data }));
+    }
+    if (podeVerTela('visits')) {
+        (state.visits || []).map(normalizeVisit)
+            .filter((v) => mesmoCliente(v.cliente, f.cliente) && !v.funilVinculado)
+            .sort((a, b) => (parseDisplayDate(b.dataVisita) || 0) - (parseDisplayDate(a.dataVisita) || 0)).slice(0, 3)
+            .forEach((v) => sugestoes.push({ tipo: 'visita', id: v.id, rotulo: 'Visita', texto: [v.tipoVisita, v.vendedorGerente].filter(Boolean).join(' · '), meta: v.dataVisita }));
+    }
+    const box = document.getElementById('dl-vinc-extra');
+    if (box) {
+        box.innerHTML = `
+            ${podeVerTela('contratos') ? `<p class="dl-subtitulo">Contratos do cliente${contratos.length ? ` (${contratos.length})` : ''}</p>${contratosHtml(contratos)}` : ''}
+            ${sugestoesHtml(sugestoes)}`;
+        box.querySelectorAll('[data-dl-abrir-contrato]').forEach((b) => b.addEventListener('click', () => navigateTo('contrato-detail', { id: b.dataset.dlAbrirContrato })));
+        box.querySelectorAll('[data-dl-sug]').forEach((b) => b.addEventListener('click', async () => {
+            const tipo = b.dataset.dlSug;
+            const alvo = b.dataset.id;
+            const ok = await confirmar({ titulo: 'Vincular?', texto: tipo === 'proposta' ? `Vincular a proposta de ${f.cliente} a esta oportunidade do Funil?` : `Vincular a visita de ${f.cliente} a esta oportunidade do Funil?`, botao: 'Vincular', perigo: false });
+            if (!ok) return;
+            b.disabled = true;
+            if (tipo === 'proposta') {
+                // Mesmo salvamento de openLinkPropostaModal.
+                const r = await callAPI('updateProposal', { id: alvo, funilVinculado: f.id, user: state.currentUser }).catch((e) => ({ status: 'error', message: e.message }));
+                if (!r || r.status !== 'success') { showToast((r && r.message) || 'Não foi possível vincular.', true); b.disabled = false; return; }
+                const eh = (x) => String(x.Id || x.id) === String(alvo);
+                state.proposals = (state.proposals || []).map((x) => eh(x) ? { ...x, FunilVinculado: f.id, funilVinculado: f.id } : x);
+                saveCache('proposals', state.proposals);
+                patchCaches(['proposals_all'], eh, { FunilVinculado: f.id, funilVinculado: f.id });
+                showToast('Vinculado à proposta.');
+            } else {
+                // Mesmo salvamento de openLinkVisitaModal.
+                const r = await callAPI('linkVisitaFunil', { id: alvo, funilVinculado: f.id, user: state.currentUser }).catch((e) => ({ status: 'error', message: e.message }));
+                if (!r || r.status !== 'success') { showToast((r && r.message) || 'Não foi possível vincular.', true); b.disabled = false; return; }
+                const eh = (x) => String(x.ID || x.id) === String(alvo);
+                state.visits = (state.visits || []).map((x) => eh(x) ? { ...x, FunilVinculado: f.id, funilVinculado: f.id } : x);
+                patchCaches(['visits', 'visits_all'], eh, { FunilVinculado: f.id, funilVinculado: f.id });
+                showToast('Vinculado à visita.');
+            }
+            recarregar();
+        }));
+    }
+    const anexos = anexosHtml(anexosDeContratos(contratos));
+    const boxA = document.getElementById('dl-anexos');
+    if (boxA) { boxA.innerHTML = secaoHtml('Anexos', anexos.html, { contagem: anexos.contagem || null, aberta: anexos.contagem > 0 }); anexos.ligar(boxA); }
 }
 
 

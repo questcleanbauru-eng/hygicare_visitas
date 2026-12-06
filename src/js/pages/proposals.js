@@ -5,7 +5,8 @@ import {
     formatMonthKey, normalizeProposal, normalizeVisit, proposalStatusClass, formatDateForDisplay, titleCase, proposalStatusIconSvg, filterLabelHtml,
     formatInputDateFromDisplay, formatDateFromDisplay,
     datedNoteHeader, withDatedNoteHeader, stripEmptyDatedLine, selectNoteHint,
-    clienteSearchItem, findClienteByNome, multiCheckFilterFieldHtml, scopeYearFilterFieldsHtml
+    clienteSearchItem, findClienteByNome, multiCheckFilterFieldHtml, scopeYearFilterFieldsHtml,
+    fieldIconSvg, formatCurrency, parseCurrencyBR
 } from '../utils/format.js';
 import {
     debounce, renderDetailRow, actionIcon, showToast, renderSimpleOptions,
@@ -20,6 +21,13 @@ import { openLinkPickerModal } from '../utils/linkPicker.js';
 import { downloadXLSX } from '../utils/xlsxWriter.js';
 import { wireCompactFilter, renderFilterChips } from '../utils/compactFilter.js';
 import { TILE_CORES } from './dashboard.js';
+import {
+    resumoHtml, acoesHtml, ligarMenus, vincularMenuHtml, secaoHtml, linhasHtml, maisDetalhesHtml,
+    proximoPassoHtml, proximoRetorno, carregarAgendamentos, abrirAgendarRetorno, timelineHtml, ligarTimeline,
+    eventosDeAgendamentos, eventoUltimaAlteracao, entradasDatadas, ligarComuns, confirmar, patchCaches, podeVerTela,
+    mesmoCliente, prazoRelativo, carregarContratosDoCliente, contratosHtml, sugestoesHtml, anexosHtml, anexosDeContratos,
+    agendamentosDoCliente
+} from '../utils/detailLayout.js';
 
 // Dia da Agenda de onde esta proposta foi aberta (ver agendaReturnTo) —
 // guardado por Id, não só capturado uma vez: reabrir a MESMA proposta
@@ -1203,6 +1211,7 @@ function openLinkVisitaModal(proposal, onLinked) {
 
 export async function renderProposalDetailPage(id) {
     ensureStyles('proposals');
+    ensureStyles('visits'); // menu ⋯ (ag-more-wrap) dos detalhes
     // Contexto novo da Agenda (clicou um card de lá agora) sempre vence e
     // fica guardado por Id; sem contexto novo, só mantém o que já tinha se
     // for a MESMA proposta (reabertura por edição/Cliente 360°/back do
@@ -1264,6 +1273,36 @@ export async function renderProposalDetailPage(id) {
     const navNextId = navIdx >= 0 && navIdx < navOrder.length - 1 ? navOrder[navIdx + 1] : null;
     const showNav = navIdx >= 0 && navOrder.length > 1;
 
+    const fechada = /^(ganhamos|perdido)$/.test(normStatus(proposal.status));
+    const prazo = !fechada && proposal.dataLimite ? prazoRelativo(proposal.dataLimite) : null;
+    if (prazo) prazo.rotulo = 'Data limite:';
+    const itens = itensDaProposta(proposal.resumo);
+    const totalItens = itens && itens.every((it) => it.total !== null) ? itens.reduce((acc, it) => acc + it.total, 0) : null;
+    const camposProposta = [
+        ['Foco', proposal.foco, 'target'],
+        ['Produtos', proposal.produtos, 'box'],
+        ['Gerência', proposal.gerencia, 'building'],
+        ['Data Limite', proposal.dataLimite, 'calendar'],
+        ['Última Atualização', proposal.atualizacao, 'clock'],
+        ['E-mail', proposal.email, 'mail'],
+        ['Obs', proposal.obs, 'note']
+    ];
+    const statusSelect = `<select id="dl-status-proposta" class="${proposalStatusClass(proposal.status, false)} dl-status-select" aria-label="Status da proposta (toque para trocar)" title="Trocar status">${statusOptionsHtml(proposal.status).replace(proposal.status ? '<option value="">Selecione</option>' : '<option value="">Selecione</option>', proposal.status ? '' : '<option value="" selected disabled>Sem status</option>')}</select>`;
+    const proximoDaProposta = (ags) => proximoPassoHtml(proximoRetorno(ags, { cliente: proposal.cliente }));
+    const rawProposal = result.proposal || {};
+    const eventosProposta = (ags) => [
+        { data: proposal.data, hora: proposal.hora, titulo: 'Proposta criada', detalhe: [proposal.foco, proposal.produtos].filter(Boolean).join(' · '), quem: proposal.vendedor, tipo: 'criacao', ordem: 9 },
+        eventoUltimaAlteracao(rawProposal.SyncTimestamp || rawProposal.syncTimestamp, proposal.atualizacao, `Última atualização${proposal.status ? ' · status atual: ' + proposal.status : ''}`),
+        ...entradasDatadas(proposal.obs).map((e) => ({ data: e.data, titulo: 'Anotação registrada', detalhe: e.texto, tipo: 'nota' })),
+        ...visitasLinkadas.map((v) => ({ data: v.dataVisita, hora: v.horario, titulo: `Visita vinculada${v.tipoVisita ? ' · ' + v.tipoVisita : ''}`, quem: v.vendedorGerente, tipo: 'vinculo' })),
+        ...eventosDeAgendamentos(agendamentosDoCliente(ags, { cliente: proposal.cliente }))
+    ].filter(Boolean);
+    const vinculoMenu = vincularMenuHtml([
+        { id: 'dl-vinc-funil', label: '🎯 Vincular ao Funil', desabilitado: !!proposal.funilVinculado || !podeVerTela('funil'), motivo: proposal.funilVinculado ? 'já vinculada' : '' },
+        { id: 'dl-vinc-visita', label: '📋 Vincular a uma Visita', desabilitado: !podeVerTela('visits') }
+    ]);
+    const agsIniciais = state.agendamentos || [];
+
     mainContent.innerHTML = `
         ${renderBreadcrumb([{ label: 'Propostas', page: 'proposals' }, { label: proposal.cliente || 'Proposta' }])}
         <div class="page-header compact-header">
@@ -1282,40 +1321,43 @@ export async function renderProposalDetailPage(id) {
                 </button>
             </div>` : ''}
             <h2>Detalhes da Proposta</h2>
-            <div class="header-actions-group">
-                ${proposal.cliente ? `<button type="button" class="mini-button mini-button-icon" id="proposal-c360" aria-label="Cliente 360°" title="Ver histórico completo do cliente">${actionIcon('user')}</button>` : ''}
-                ${proposal.cliente && state.canCreateProposalFunil ? (funilDoCliente
-                    ? `<button type="button" class="mini-button ${funilAlerta ? 'mini-button-danger' : ''}" id="proposal-in-funil" title="Já no Funil${funilStatusTxt ? ' (' + funilStatusTxt + ')' : ''} — abrir">${actionIcon(funilAlerta ? 'alert' : 'check', 15)} No Funil${funilAlerta && funilStatusTxt ? ' · ' + funilStatusTxt : ''}</button>`
-                    : `<button type="button" class="mini-button" id="proposal-to-funil" title="Adicionar este cliente ao Funil de Vendas">${actionIcon('funnel', 15)} Ao Funil</button>`) : ''}
-                <button type="button" class="mini-button mini-button-icon" id="edit-proposal" aria-label="Editar" title="Editar">${actionIcon('edit')}</button>
-                <button type="button" class="mini-button mini-button-icon mini-button-whatsapp" id="share-proposal-whatsapp" aria-label="Compartilhar no WhatsApp" title="Compartilhar no WhatsApp">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
-                </button>
-                ${state.canDelete ? `<button type="button" class="mini-button mini-button-icon mini-button-danger" id="delete-proposal" aria-label="Apagar" title="Apagar">${actionIcon('trash')}</button>` : ''}
-            </div>
         </div>
+        ${resumoHtml({
+            tipo: 'Proposta',
+            cliente: titleCase(proposal.cliente),
+            statusHtml: statusSelect,
+            data: proposal.data, hora: proposal.hora,
+            cidade: titleCase(proposal.cidade), vendedor: titleCase(proposal.vendedor),
+            prazo,
+            valor: totalItens ? `Total ${formatCurrency(totalItens)}` : null,
+            selos: [
+                proposal.atrasada ? `<span class="dl-selo">Sem atualização há ${proposal.diasAtraso} dias</span>` : '',
+                proposal.foco ? `<span class="dl-selo">${escapeHtml(proposal.foco)}</span>` : ''
+            ].filter(Boolean),
+            proximoHtml: proximoDaProposta(agsIniciais),
+            acoesHtml: acoesHtml([
+                { id: 'edit-proposal', label: 'Editar', icone: actionIcon('edit', 15) },
+                { id: 'proposal-agendar', label: 'Agendar retorno', icone: fieldIconSvg('calendar') },
+                { html: vinculoMenu },
+                { id: 'share-proposal-whatsapp', label: 'WhatsApp', icone: '💬', cls: 'mini-button-whatsapp' },
+                proposal.cliente ? { id: 'proposal-c360', label: 'Cliente 360°', icone: actionIcon('user', 15), title: 'Ver histórico completo do cliente' } : null,
+                proposal.cliente && state.canCreateProposalFunil && podeVerTela('funil') ? (funilDoCliente
+                    ? { id: 'proposal-in-funil', label: `No Funil${funilAlerta && funilStatusTxt ? ' · ' + funilStatusTxt : ''}`, icone: actionIcon(funilAlerta ? 'alert' : 'check', 15), cls: funilAlerta ? 'mini-button-danger' : '', title: 'Já no Funil — abrir' }
+                    : { id: 'proposal-to-funil', label: 'Ao Funil', icone: actionIcon('funnel', 15), title: 'Adicionar este cliente ao Funil de Vendas' }) : null
+            ], [
+                state.canDelete ? { id: 'delete-proposal', label: '🗑️ Excluir proposta', perigo: true } : null
+            ])
+        })}
         ${proposal.atrasada ? `
         <div class="alert-banner">
             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#F59E0B" stroke-width="2" stroke-linecap="round" style="flex-shrink:0;margin-top:1px"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
             Esta proposta está sem atualização há mais de 30 dias.
         </div>` : ''}
         <div class="card detail-card">
-            ${renderDetailRow('ID', proposal.id)}
-            ${renderDetailRow('Data', proposal.data)}
-            ${renderDetailRow('Vendedor', titleCase(proposal.vendedor))}
-            ${renderDetailRow('Cliente', titleCase(proposal.cliente))}
-            ${renderDetailRow('Foco', proposal.foco)}
-            ${renderDetailRow('Produtos', proposal.produtos)}
-            ${renderDetailRow('Gerência', proposal.gerencia)}
-            ${renderDetailRow('Cidade', titleCase(proposal.cidade))}
-            ${renderDetailRow('Status', proposal.status)}
-            ${renderDetailRow('Última Atualização', proposal.atualizacao)}
-            ${renderDetailRow('Hora', proposal.hora)}
-            ${renderDetailRow('Obs', proposal.obs || '-')}
-            ${proposal.resumo ? `<details class="detail-resumo"><summary>Itens da proposta (Resumo)</summary><p>${escapeHtml(proposal.resumo).replace(/\s*\/\s*(?=Item\s+\d)/gi, '<br>')}</p></details>` : ''}
-            ${renderDetailRow('Data Limite', proposal.dataLimite || '-')}
-            ${renderDetailRow('E-mail', proposal.email || '-')}
+            ${linhasHtml(camposProposta)}
+            ${maisDetalhesHtml({ id: proposal.id, campos: camposProposta })}
         </div>
+        ${secaoHtml('Vínculos', `
         ${funilLinkado ? `
         <div class="card detail-card funil-link-card">
             <div class="funil-readonly-row">
@@ -1347,7 +1389,60 @@ export async function renderProposalDetailPage(id) {
                 </div>
             `).join('') : `<p class="helper-text" style="margin:0.5rem 0 0;text-align:left">Nenhuma visita vinculada ainda.</p>`}
         </div>
+
+            <div id="dl-vinc-extra"><div class="dl-loading"><span class="dots-spinner"></span> Procurando contratos e sugestões do cliente...</div></div>
+        `, { contagem: (proposal.funilVinculado ? 1 : 0) + visitasLinkadas.length })}
+        <div id="dl-anexos">${secaoHtml('Anexos e itens', anexosHtml([], { itensHtml: itensHtml(itens, proposal.resumo) }).html, { aberta: !!proposal.resumo })}</div>
+        <div id="dl-timeline">${secaoHtml('Linha do tempo', timelineHtml(eventosProposta(agsIniciais)) + '<p class="dl-tl-nota-rodape">Mudanças de status não ficam registradas com data; aparecem só a data da última atualização e as anotações.</p>', { aberta: false })}</div>
     `;
+
+    const redesenharRetorno = (ags) => {
+        const box = mainContent.querySelector('[data-dl-proximo]');
+        if (box) { box.innerHTML = proximoDaProposta(ags); box.querySelectorAll('[data-dl-agendar]').forEach((b) => b.addEventListener('click', agendarRetorno)); }
+        const tl = document.getElementById('dl-timeline');
+        if (tl) { const aberto = tl.querySelector('details')?.open; tl.innerHTML = secaoHtml('Linha do tempo', timelineHtml(eventosProposta(ags)) + '<p class="dl-tl-nota-rodape">Mudanças de status não ficam registradas com data; aparecem só a data da última atualização e as anotações.</p>', { aberta: !!aberto }); ligarTimeline(tl); }
+    };
+    function agendarRetorno() {
+        abrirAgendarRetorno({ cliente: proposal.cliente, cidade: proposal.cidade, vendedor: proposal.vendedor }, () => redesenharRetorno(state.agendamentos));
+    }
+    carregarAgendamentos((ags) => { if (state.currentPage === 'proposal-detail' && String(state.currentProposal?.id) === String(proposal.id)) redesenharRetorno(ags); });
+    ligarMenus(mainContent);
+    ligarComuns(mainContent, { navigateTo, agendar: agendarRetorno });
+    document.getElementById('proposal-agendar')?.addEventListener('click', agendarRetorno);
+    document.getElementById('dl-vinc-funil')?.addEventListener('click', () => openLinkFunilModal(proposal));
+    document.getElementById('dl-vinc-visita')?.addEventListener('click', () => openLinkVisitaModal(proposal, () => renderProposalDetailPage(proposal.id)));
+
+    // Trocar status direto no detalhe — mesma lista e mesmo salvamento da
+    // atualização rápida da lista (applyProposalQuickPatch). Só pede
+    // confirmação quando a mudança encerra a proposta (Perdido / Ganhamos).
+    const sel = document.getElementById('dl-status-proposta');
+    sel?.addEventListener('change', async () => {
+        const novo = sel.value;
+        if (!novo || novo === proposal.status) return;
+        const n = normStatus(novo);
+        if (n === 'perdido' || n === 'ganhamos') {
+            const ok = await confirmar({
+                titulo: n === 'perdido' ? 'Marcar como Perdido?' : 'Marcar como Ganhamos?',
+                texto: `A proposta de ${proposal.cliente || 'cliente'} será encerrada como "${novo}" e sai das propostas em andamento. Dá pra mudar de novo depois.`,
+                botao: n === 'perdido' ? 'Marcar como Perdido' : 'Marcar como Ganhamos', perigo: n === 'perdido'
+            });
+            if (!ok) { sel.value = proposal.status; return; }
+        }
+        sel.disabled = true;
+        let primeira = true;
+        // onDone roda já no otimista e de novo se der erro (com o valor
+        // anterior restaurado em state.proposals) — redesenha nos dois casos.
+        applyProposalQuickPatch(proposal, { status: novo, obs: proposal.obs }, () => {
+            const eh = (x) => String(x.Id || x.id) === String(proposal.id);
+            const atual = (state.proposals || []).find(eh);
+            if (atual) patchCaches(['proposals_all'], eh, { status: atual.status || atual.Status, Status: atual.Status || atual.status, atualizacao: atual.atualizacao || atual.Atualizacao, Atualizacao: atual.Atualizacao || atual.atualizacao });
+            if (primeira) showToast('Status atualizado.');
+            primeira = false;
+            if (state.currentPage === 'proposal-detail' && String(state.currentProposal?.id) === String(proposal.id)) renderProposalDetailPage(proposal.id);
+        });
+    });
+
+    carregarExtrasProposta(proposal, visitasLinkadas, () => renderProposalDetailPage(proposal.id));
 
     document.getElementById('back-proposals').addEventListener('click', () => {
         if (agendaReturn) { navigateTo('calendar', { openDay: agendaReturn.day, openMonth: agendaReturn.month, openYear: agendaReturn.year, filter: agendaReturn.filter }); }
@@ -1409,8 +1504,9 @@ export async function renderProposalDetailPage(id) {
         shareWhatsApp(text);
     });
     document.getElementById('delete-proposal')?.addEventListener('click', async (event) => {
-        if (!confirm(`Apagar a proposta de "${proposal.cliente || 'cliente'}"? Essa ação não pode ser desfeita.`)) return;
         const btn = event.currentTarget;
+        const ok = await confirmar({ titulo: 'Excluir proposta?', texto: `A proposta de "${proposal.cliente || 'cliente'}" será apagada. Essa ação não pode ser desfeita.`, botao: 'Excluir' });
+        if (!ok) return;
         setSaving(true, btn, 'Apagando...');
         const result = await callAPI('deleteProposal', { id: proposal.id, user: state.currentUser });
         if (result && result.status === 'success') {
@@ -1418,6 +1514,8 @@ export async function renderProposalDetailPage(id) {
             // misturados com criados localmente (chave id) — checa as duas.
             state.proposals = state.proposals.filter((p) => String(p.Id || p.id) !== String(proposal.id));
             saveCache('proposals', state.proposals);
+            const _todas = loadCache('proposals_all');
+            if (Array.isArray(_todas)) saveCache('proposals_all', _todas.filter((p) => String(p.Id || p.id) !== String(proposal.id)));
             showToast('Proposta apagada.');
             navigateTo('proposals');
         } else {
@@ -1425,6 +1523,100 @@ export async function renderProposalDetailPage(id) {
             setSaving(false, btn);
         }
     });
+}
+
+
+// Itens do "Resumo" (texto do export: "Item 1 ... / Item 2 ..."). Só vira
+// tabela quando TODO item traz quantidade e preço; senão mostra o texto
+// como já era, item por linha — nada de inventar número.
+function numBR(v) {
+    if (v === undefined || v === null) return null;
+    const n = parseCurrencyBR(String(v));
+    return Number.isFinite(n) && n > 0 ? n : null;
+}
+function itensDaProposta(resumo) {
+    const txt = String(resumo || '').trim();
+    if (!txt) return null;
+    const partes = txt.split(/\s*\/\s*(?=Item\s+\d)/i).map((x) => x.trim()).filter(Boolean);
+    const itens = partes.map((p) => {
+        const qtd = (p.match(/\b(?:qtd|qtde|quant(?:idade)?)\.?\s*[:=]?\s*([\d.,]+)/i) || [])[1];
+        const preco = (p.match(/\b(?:pre[çc]o|valor)(?:\s*unit[a-zá]*\.?)?\s*[:=]?\s*(?:R\$\s*)?([\d.,]+)/i) || [])[1];
+        const total = (p.match(/\btotal\s*[:=]?\s*(?:R\$\s*)?([\d.,]+)/i) || [])[1];
+        const nome = p.replace(/^Item\s+\d+\s*[-:.)]?\s*/i, '').split(/\s[-|;]\s|,\s*(?=qtd|quant|pre[çc]o|valor|total)/i)[0].trim();
+        return { texto: p, nome, qtd: numBR(qtd), preco: numBR(preco), total: numBR(total) };
+    });
+    if (!itens.length || !itens.every((it) => it.qtd !== null && it.preco !== null)) return null;
+    return itens.map((it) => ({ ...it, total: it.total !== null ? it.total : it.qtd * it.preco }));
+}
+function itensHtml(itens, resumo) {
+    if (itens) {
+        return `
+            <p class="dl-subtitulo">Itens da proposta</p>
+            <table class="dl-itens">
+                <thead><tr><th>Item</th><th class="num">Qtd</th><th class="num">Preço</th><th class="num">Total</th></tr></thead>
+                <tbody>${itens.map((it) => `<tr><td>${escapeHtml(it.nome || it.texto)}</td><td class="num">${escapeHtml(String(it.qtd).replace('.', ','))}</td><td class="num">${escapeHtml(formatCurrency(it.preco))}</td><td class="num">${escapeHtml(formatCurrency(it.total))}</td></tr>`).join('')}</tbody>
+            </table>`;
+    }
+    if (!String(resumo || '').trim()) return '';
+    const linhas = String(resumo).split(/\s*\/\s*(?=Item\s+\d)/i).map((x) => x.trim()).filter(Boolean);
+    return `<p class="dl-subtitulo">Itens da proposta (resumo)</p><ul class="dl-itens-lista">${linhas.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>`;
+}
+
+// Contratos do cliente + sugestões de vínculo do mesmo cliente (Funil e
+// Visitas ainda sem vínculo) + anexos dos contratos. Carrega depois.
+async function carregarExtrasProposta(proposal, visitasLinkadas, recarregar) {
+    const contratos = await carregarContratosDoCliente(proposal.cliente);
+    if (state.currentPage !== 'proposal-detail' || String(state.currentProposal?.id) !== String(proposal.id)) return;
+    const fid = (f) => String(f.id || f.Id || '');
+    const sugestoes = [];
+    if (!proposal.funilVinculado && podeVerTela('funil')) {
+        (state.funil || []).filter((f) => mesmoCliente(f.cliente || f.Cliente, proposal.cliente)).slice(0, 3)
+            .forEach((f) => sugestoes.push({ tipo: 'funil', id: fid(f), rotulo: 'Funil', texto: [f.foco || f.Foco, f.status || f.Status].filter(Boolean).join(' · '), meta: f.data || f.Data || '' }));
+    }
+    if (podeVerTela('visits')) {
+        const jaLinkadas = new Set(visitasLinkadas.map((v) => String(v.id)));
+        (state.visits || []).map(normalizeVisit)
+            .filter((v) => mesmoCliente(v.cliente, proposal.cliente) && !v.propostaVinculada && !jaLinkadas.has(String(v.id)))
+            .sort((a, b) => (parseDisplayDate(b.dataVisita) || 0) - (parseDisplayDate(a.dataVisita) || 0)).slice(0, 3)
+            .forEach((v) => sugestoes.push({ tipo: 'visita', id: v.id, rotulo: 'Visita', texto: [v.tipoVisita, v.vendedorGerente].filter(Boolean).join(' · '), meta: v.dataVisita }));
+    }
+    const box = document.getElementById('dl-vinc-extra');
+    if (box) {
+        box.innerHTML = `
+            ${podeVerTela('contratos') ? `<p class="dl-subtitulo">Contratos do cliente${contratos.length ? ` (${contratos.length})` : ''}</p>${contratosHtml(contratos)}` : ''}
+            ${sugestoesHtml(sugestoes)}`;
+        box.querySelectorAll('[data-dl-abrir-contrato]').forEach((b) => b.addEventListener('click', () => navigateTo('contrato-detail', { id: b.dataset.dlAbrirContrato })));
+        box.querySelectorAll('[data-dl-sug]').forEach((b) => b.addEventListener('click', async () => {
+            const tipo = b.dataset.dlSug;
+            const alvo = b.dataset.id;
+            const ok = await confirmar({ titulo: 'Vincular?', texto: tipo === 'funil' ? `Vincular esta proposta à oportunidade do Funil de ${proposal.cliente}?` : `Vincular a visita de ${proposal.cliente} a esta proposta?`, botao: 'Vincular', perigo: false });
+            if (!ok) return;
+            b.disabled = true;
+            if (tipo === 'funil') {
+                // Mesmo salvamento de openLinkFunilModal.
+                const r = await callAPI('updateProposal', { id: proposal.id, funilVinculado: alvo, user: state.currentUser }).catch((e) => ({ status: 'error', message: e.message }));
+                if (!r || r.status !== 'success') { showToast((r && r.message) || 'Não foi possível vincular.', true); b.disabled = false; return; }
+                callAPI('updateFunil', { id: alvo, propostaVinculada: proposal.id, user: state.currentUser }).catch(() => {});
+                const eh = (x) => String(x.Id || x.id) === String(proposal.id);
+                state.proposals = (state.proposals || []).map((x) => eh(x) ? { ...x, FunilVinculado: alvo, funilVinculado: alvo } : x);
+                saveCache('proposals', state.proposals);
+                patchCaches(['proposals_all'], eh, { FunilVinculado: alvo, funilVinculado: alvo });
+                showToast('Vinculado ao Funil.');
+            } else {
+                // Mesmo salvamento de openLinkVisitaModal.
+                const r = await callAPI('linkVisitaProposta', { id: alvo, propostaVinculada: proposal.id, user: state.currentUser }).catch((e) => ({ status: 'error', message: e.message }));
+                if (!r || r.status !== 'success') { showToast((r && r.message) || 'Não foi possível vincular.', true); b.disabled = false; return; }
+                const eh = (x) => String(x.ID || x.id) === String(alvo);
+                state.visits = (state.visits || []).map((x) => eh(x) ? { ...x, PropostaVinculada: proposal.id, propostaVinculada: proposal.id } : x);
+                patchCaches(['visits', 'visits_all'], eh, { PropostaVinculada: proposal.id, propostaVinculada: proposal.id });
+                showToast('Vinculado à visita.');
+            }
+            recarregar();
+        }));
+    }
+    const anexos = anexosHtml(anexosDeContratos(contratos), { itensHtml: itensHtml(itensDaProposta(proposal.resumo), proposal.resumo) });
+    const boxA = document.getElementById('dl-anexos');
+    if (boxA) { boxA.innerHTML = secaoHtml('Anexos e itens', anexos.html, { contagem: anexos.contagem || null, aberta: anexos.contagem > 0 || !!proposal.resumo }); anexos.ligar(boxA); }
 }
 
 

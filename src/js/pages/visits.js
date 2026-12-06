@@ -10,7 +10,7 @@ import {
     datedNoteHeader, withDatedNoteHeader, stripEmptyDatedLine, selectNoteHint,
     clienteSearchItem, findClienteByNome, clienteNomeParaGravar, multiCheckFilterFieldHtml,
     formatCurrency, parseCurrencyBR, wireCurrencyInput, resolveNotifyOptions, scopeYearFilterFieldsHtml,
-    fieldIconSvg
+    fieldIconSvg, visitTypeClass
 } from '../utils/format.js';
 import {
     debounce, initializeSearchableInput, renderDetailRow, actionIcon,
@@ -20,7 +20,14 @@ import {
     wireMultiCheckFilter, syncMultiCheckFilterLabel
 } from '../utils/dom.js';
 import { initPullToRefresh, renderBreadcrumb, ensureStyles, initSearchBarAutoHide, NAV_ICON_SVG } from '../utils/ui.js';
-import { ensureFunilForDedup, funilItemFor, funilEmAlerta } from '../utils/funilLink.js';
+import { ensureFunilForDedup, funilItemFor, funilEmAlerta, ensurePropostasForDedup, fetchTudoPropostas, fetchTudoFunil } from '../utils/funilLink.js';
+import { openLinkPickerModal } from '../utils/linkPicker.js';
+import {
+    resumoHtml, acoesHtml, ligarMenus, vincularMenuHtml, secaoHtml, linhasHtml, maisDetalhesHtml,
+    proximoPassoHtml, proximoRetorno, carregarAgendamentos, abrirAgendarRetorno, timelineHtml, ligarTimeline,
+    eventosDeAgendamentos, eventoUltimaAlteracao, ligarComuns, confirmar, patchCaches, podeVerTela, mesmoCliente,
+    carregarContratosDoCliente, contratosHtml, sugestoesHtml, anexosHtml, anexosDeContratos
+} from '../utils/detailLayout.js';
 import { downloadXLSX } from '../utils/xlsxWriter.js';
 import { getProposals } from './proposals.js';
 import { getFunil } from './funil.js';
@@ -3414,6 +3421,27 @@ export async function renderVisitDetailPage(id) {
     const navNextId = navIdx >= 0 && navIdx < navOrder.length - 1 ? navOrder[navIdx + 1] : null;
     const showNav = navIdx >= 0 && navOrder.length > 1;
 
+    const podeSinalizar = !!state.canCreateProposalFunil;
+    const temMapa = !!(visit.latitude && visit.longitude);
+    const despesasTxt = visit.teveDespesas === 'Sim' ? (formatCurrency(visit.valorDespesas) || 'Sim') : '';
+    // Tudo que a visita tem — o que estiver vazio vai só pro "Mais detalhes".
+    const camposVisita = [
+        ['Contato', visit.contato, 'phone'],
+        ['Área de Atuação', visit.areaAtuacao, 'factory'],
+        ['Potencial do Cliente', visit.potencialCliente, 'star'],
+        ['Prospecção', visit.prospeccao, 'search'],
+        ['Gerência', visit.gerencia, 'building'],
+        ['Veículo', visit.veiculo, 'car'],
+        ['Despesas', despesasTxt, 'coin'],
+        ['Observação', visit.observacao, 'note']
+    ];
+    const agsIniciais = state.agendamentos || [];
+    const proximoDaVisita = (ags) => proximoPassoHtml(proximoRetorno(ags, { cliente: visit.cliente, visitaId: visit.id }));
+    const vinculoMenu = vincularMenuHtml([
+        { id: 'dl-vinc-proposta', label: '📄 Vincular a uma Proposta', desabilitado: !!visit.propostaVinculada || !podeVerTela('proposals'), motivo: visit.propostaVinculada ? 'já vinculada' : '' },
+        { id: 'dl-vinc-funil', label: '🎯 Vincular ao Funil', desabilitado: !!visit.funilVinculado || !podeVerTela('funil'), motivo: visit.funilVinculado ? 'já vinculada' : '' }
+    ]);
+
     mainContent.innerHTML = `
         ${renderBreadcrumb([{ label: 'Visitas', page: 'visits' }, { label: visit.cliente || 'Visita' }])}
         <div class="page-header compact-header">
@@ -3429,40 +3457,67 @@ export async function renderVisitDetailPage(id) {
                 </button>
             </div>` : ''}
             <h2>Detalhes da Visita</h2>
-            <div class="header-actions-group">
-                ${visit.cliente ? `<button type="button" class="mini-button mini-button-icon" id="visit-c360" aria-label="Cliente 360°" title="Ver histórico completo do cliente">${actionIcon('user')}</button>` : ''}
-                ${state.canCreateProposalFunil ? `<button type="button" class="mini-button mini-button-icon${visit.sinalizadaVinculo ? ' is-flagged' : ''}" id="toggle-sinalizar-visita" aria-label="${visit.sinalizadaVinculo ? 'Sinalizada' : 'Sinalizar p/ vincular'}" title="${visit.sinalizadaVinculo ? 'Sinalizada — some da lista de pendências do Início quando você desmarcar' : 'Sinalizar: preciso incluir essa visita em Proposta/Funil depois'}">🚩</button>` : ''}
-                <button type="button" class="mini-button mini-button-icon" id="edit-visit" aria-label="Editar" title="Editar">${actionIcon('edit')}</button>
-                <button type="button" class="mini-button mini-button-icon" id="duplicate-visit" aria-label="Duplicar" title="Nova visita com os mesmos dados">${actionIcon('copy')}</button>
-                <button type="button" class="mini-button mini-button-icon mini-button-whatsapp" id="share-whatsapp" aria-label="Compartilhar no WhatsApp" title="Compartilhar no WhatsApp">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
-                </button>
-                ${state.canDelete ? `<button type="button" class="mini-button mini-button-icon mini-button-danger" id="delete-visit" aria-label="Apagar" title="Apagar">${actionIcon('trash')}</button>` : ''}
-            </div>
         </div>
+        ${resumoHtml({
+            tipo: 'Visita',
+            cliente: visit.cliente,
+            statusHtml: visit.tipoVisita ? `<span class="status-pill dl-tipo-visita ${visitTypeClass(visit.tipoVisita)}">${escapeHtml(visit.tipoVisita)}</span>` : '',
+            data: visit.dataVisita, hora: visit.horario,
+            cidade: visit.cidade, vendedor: visit.vendedorGerente,
+            selos: [
+                String(visit.prospeccao).toLowerCase() === 'sim' ? '<span class="dl-selo">Prospecção</span>' : '',
+                visit.sinalizadaVinculo ? '<span class="dl-selo">🚩 Sinalizada p/ vincular</span>' : ''
+            ].filter(Boolean),
+            proximoHtml: proximoDaVisita(agsIniciais),
+            acoesHtml: acoesHtml([
+                { id: 'edit-visit', label: 'Editar', icone: actionIcon('edit', 15) },
+                { id: 'visit-agendar', label: 'Agendar retorno', icone: fieldIconSvg('calendar') },
+                { html: vinculoMenu },
+                { id: 'share-whatsapp', label: 'WhatsApp', icone: '💬', cls: 'mini-button-whatsapp' },
+                visit.cliente ? { id: 'visit-c360', label: 'Cliente 360°', icone: actionIcon('user', 15), title: 'Ver histórico completo do cliente' } : null,
+                { id: 'duplicate-visit', label: 'Duplicar', icone: actionIcon('copy', 15), title: 'Nova visita com os mesmos dados' }
+            ], [
+                podeSinalizar ? { id: 'toggle-sinalizar-visita', label: visit.sinalizadaVinculo ? '🚩 Remover sinalização' : '🚩 Sinalizar p/ vincular depois' } : null,
+                state.canDelete ? { id: 'delete-visit', label: '🗑️ Excluir visita', perigo: true } : null
+            ])
+        })}
         <div class="card detail-card">
-            ${renderDetailRow('ID', visit.id)}
-            ${renderDetailRow('Prospecção', visit.prospeccao)}
-            ${renderDetailRow('Vendedor/Gerente', visit.vendedorGerente)}
-            ${renderDetailRow('Data da Visita', visit.dataVisita)}
-            ${renderDetailRow('Horário', visit.horario)}
-            ${renderDetailRow('Cliente', visit.cliente)}
-            ${renderDetailRow('Contato', visit.contato)}
-            ${renderDetailRow('Cidade', visit.cidade)}
-            ${renderDetailRow('Área de Atuação', visit.areaAtuacao)}
-            ${renderDetailRow('Potencial do Cliente', visit.potencialCliente)}
-            ${renderDetailRow('Tipo da Visita', visit.tipoVisita)}
-            ${renderDetailRow('Gerência', visit.gerencia)}
-            ${renderDetailRow('Veículo', visit.veiculo)}
-            ${renderDetailRow('Observação', visit.observacao || '-')}
-            ${visit.teveDespesas === 'Sim' ? renderDetailRow('Despesas', formatCurrency(visit.valorDespesas) || '-') : ''}
-            ${visit.latitude && visit.longitude ? `
+            ${linhasHtml(camposVisita)}
+            ${temMapa ? `
             <div class="detail-row">
                 <span class="detail-label"><span class="detail-label-icon" aria-hidden="true">${actionIcon('pin', 13)}</span>Check-in</span>
                 <button type="button" class="mini-button" id="visit-map-link">Ver no mapa</button>
             </div>` : ''}
+            ${maisDetalhesHtml({ id: visit.id, campos: camposVisita })}
         </div>
+        <div id="dl-vinculos">${secaoHtml('Vínculos do cliente', '<div class="dl-loading"><span class="dots-spinner"></span> Carregando vínculos...</div>')}</div>
+        <div id="dl-anexos"></div>
+        <div id="dl-timeline">${secaoHtml('Linha do tempo', timelineHtml(eventosVisita(agsIniciais)), { aberta: false })}</div>
     `;
+
+    function eventosVisita(ags) {
+        const ev = [{ data: visit.dataVisita, hora: visit.horario, titulo: `Visita registrada${visit.tipoVisita ? ' · ' + visit.tipoVisita : ''}`, detalhe: '', quem: visit.vendedorGerente, tipo: 'criacao', ordem: 1 }];
+        const ts = Number((result.visit && (result.visit.SyncTimestamp || result.visit.syncTimestamp)) || 0);
+        const alt = eventoUltimaAlteracao(ts, '', 'Última alteração no app');
+        const dv = parseDisplayDate(visit.dataVisita);
+        if (alt && dv && alt.data instanceof Date && formatDateForDisplay(alt.data) !== formatDateForDisplay(dv) && alt.data > dv) ev.push(alt);
+        ev.push(...eventosDeAgendamentos((ags || []).filter((a) => String(a.visitaOrigemId) === String(visit.id))));
+        return ev;
+    }
+    const redesenharRetorno = (ags) => {
+        const box = mainContent.querySelector('[data-dl-proximo]');
+        if (box) { box.innerHTML = proximoDaVisita(ags); box.querySelectorAll('[data-dl-agendar]').forEach((b) => b.addEventListener('click', agendarRetorno)); }
+        const tl = document.getElementById('dl-timeline');
+        if (tl) { const aberto = tl.querySelector('details')?.open; tl.innerHTML = secaoHtml('Linha do tempo', timelineHtml(eventosVisita(ags)), { aberta: !!aberto }); ligarTimeline(tl); }
+    };
+    function agendarRetorno() {
+        abrirAgendarRetorno({ cliente: visit.cliente, cidade: visit.cidade, vendedor: visit.vendedorGerente, visitaOrigemId: visit.id }, () => redesenharRetorno(state.agendamentos));
+    }
+    carregarAgendamentos((ags) => { if (state.currentPage === 'visit-detail') redesenharRetorno(ags); });
+    ligarMenus(mainContent);
+    ligarComuns(mainContent, { navigateTo, agendar: agendarRetorno });
+    document.getElementById('visit-agendar')?.addEventListener('click', agendarRetorno);
+    carregarVinculosVisita(visit, () => renderVisitDetailPage(visit.id));
 
     document.getElementById('back-visits').addEventListener('click', () => {
         if (agendaReturn) { navigateTo('calendar', { openDay: agendaReturn.day, openMonth: agendaReturn.month, openYear: agendaReturn.year, filter: agendaReturn.filter }); }
@@ -3496,8 +3551,9 @@ export async function renderVisitDetailPage(id) {
     });
 
     document.getElementById('delete-visit')?.addEventListener('click', async (event) => {
-        if (!confirm(`Apagar a visita de "${visit.cliente || 'cliente'}"? Essa ação não pode ser desfeita.`)) return;
         const btn = event.currentTarget;
+        const ok = await confirmar({ titulo: 'Excluir visita?', texto: `A visita de "${visit.cliente || 'cliente'}" será apagada. Essa ação não pode ser desfeita.`, botao: 'Excluir' });
+        if (!ok) return;
         setSaving(true, btn, 'Apagando...');
         const result = await callAPI('deleteVisit', { id: visit.id, user: state.currentUser });
         if (result && result.status === 'success') {
@@ -3525,24 +3581,125 @@ export async function renderVisitDetailPage(id) {
 
     document.getElementById('visit-c360')?.addEventListener('click', () => navigateTo('cliente-360', { cliente: visit.cliente }));
 
-    document.getElementById('toggle-sinalizar-visita')?.addEventListener('click', async (event) => {
-        const btn = event.currentTarget;
+    document.getElementById('toggle-sinalizar-visita')?.addEventListener('click', async () => {
         const ligar = !visit.sinalizadaVinculo;
-        setSaving(true, btn, ligar ? 'Sinalizando...' : 'Desmarcando...');
         const result = await callAPI('toggleSinalizarVisita', { id: visit.id, sinalizada: ligar, user: state.currentUser }).catch((e) => ({ status: 'error', message: e.message }));
-        setSaving(false, btn);
         if (!result || result.status !== 'success') {
             showToast((result && result.message) || 'Não foi possível atualizar a sinalização.', true);
             return;
         }
         visit.sinalizadaVinculo = result.sinalizadaVinculo || '';
         state.currentVisit = visit;
-        btn.classList.toggle('is-flagged', !!visit.sinalizadaVinculo);
-        btn.textContent = '🚩';
-        btn.title = visit.sinalizadaVinculo ? 'Sinalizada — some da lista de pendências do Início quando você desmarcar' : 'Sinalizar: preciso incluir essa visita em Proposta/Funil depois';
-        btn.setAttribute('aria-label', visit.sinalizadaVinculo ? 'Sinalizada' : 'Sinalizar p/ vincular');
+        const patch = { SinalizadaVinculo: visit.sinalizadaVinculo, sinalizadaVinculo: visit.sinalizadaVinculo };
+        const eh = (x) => String(x.ID || x.id) === String(visit.id);
+        state.visits = (state.visits || []).map((x) => eh(x) ? { ...x, ...patch } : x);
+        patchCaches(['visits', 'visits_all'], eh, patch);
         showToast(visit.sinalizadaVinculo ? 'Visita sinalizada — vai aparecer na lista de pendências do Início.' : 'Sinalização removida.');
+        renderVisitDetailPage(visit.id);
     });
+}
+
+
+// Vínculos da visita (Proposta/Funil que a própria visita guarda + o que
+// mais existe do mesmo cliente) e anexos dos contratos do cliente. Carrega
+// depois do resto da tela pra não segurar a abertura do detalhe.
+async function carregarVinculosVisita(visit, recarregar) {
+    const fid = (f) => String(f.id || f.Id || '');
+    const vincular = async (tipo, alvoId) => {
+        const acao = tipo === 'proposta' ? 'linkVisitaProposta' : 'linkVisitaFunil';
+        const campo = tipo === 'proposta' ? 'propostaVinculada' : 'funilVinculado';
+        const r = await callAPI(acao, { id: visit.id, [campo]: alvoId, user: state.currentUser }).catch((e) => ({ status: 'error', message: e.message }));
+        if (!r || r.status !== 'success') { showToast((r && r.message) || 'Não foi possível vincular.', true); return; }
+        const patch = tipo === 'proposta' ? { PropostaVinculada: alvoId, propostaVinculada: alvoId } : { FunilVinculado: alvoId, funilVinculado: alvoId };
+        const eh = (x) => String(x.ID || x.id) === String(visit.id);
+        state.visits = (state.visits || []).map((x) => eh(x) ? { ...x, ...patch } : x);
+        patchCaches(['visits', 'visits_all'], eh, patch);
+        showToast(tipo === 'proposta' ? 'Visita vinculada à proposta.' : 'Visita vinculada ao Funil.');
+        recarregar();
+    };
+    // Botão "Vincular" da barra de ações — mesmo modal de busca/confirmação
+    // (linkPicker) já usado em Proposta e Funil.
+    const contexto = `Visita de ${visit.cliente || 'cliente'}${visit.dataVisita ? ' · ' + visit.dataVisita : ''}${visit.vendedorGerente ? ' · ' + visit.vendedorGerente : ''}`;
+    document.getElementById('dl-vinc-proposta')?.addEventListener('click', () => {
+        const itens = () => (state.proposals || []).map(normalizeProposal).map((p) => ({ id: p.id, cliente: p.cliente || '-', tag: [p.foco, p.status].filter(Boolean).join(' · '), cidade: p.cidade, data: p.data })).filter((x) => x.id);
+        openLinkPickerModal({
+            eyebrow: `Visita · ${visit.cliente || 'Cliente'}`, title: 'Vincular a uma proposta', contextText: contexto,
+            searchPlaceholder: 'Buscar por cliente, cidade ou foco...', confirmLabel: 'Vincular proposta selecionada', emptyNoun: 'proposta',
+            currentCliente: visit.cliente, items: itens(),
+            loadMoreLabel: '🔄 Carregar histórico completo de propostas', onLoadMore: async () => { await fetchTudoPropostas(); return itens(); },
+            onConfirm: (pid) => vincular('proposta', pid)
+        });
+    });
+    document.getElementById('dl-vinc-funil')?.addEventListener('click', () => {
+        const itens = () => (state.funil || []).map((f) => ({ id: fid(f), cliente: f.cliente || '-', tag: [f.foco, f.status].filter(Boolean).join(' · '), cidade: f.cidade, data: f.data })).filter((x) => x.id);
+        openLinkPickerModal({
+            eyebrow: `Visita · ${visit.cliente || 'Cliente'}`, title: 'Vincular ao Funil', contextText: contexto,
+            searchPlaceholder: 'Buscar por cliente, cidade ou foco...', confirmLabel: 'Vincular oportunidade selecionada', emptyNoun: 'oportunidade do Funil',
+            currentCliente: visit.cliente, items: itens(),
+            loadMoreLabel: '🔄 Carregar histórico completo do Funil', onLoadMore: async () => { await fetchTudoFunil(); return itens(); },
+            onConfirm: (id) => vincular('funil', id)
+        });
+    });
+
+    const verProp = podeVerTela('proposals');
+    const verFunil = podeVerTela('funil');
+    if (verProp) await ensurePropostasForDedup();
+    if (verFunil) await ensureFunilForDedup();
+    const contratos = await carregarContratosDoCliente(visit.cliente);
+    if (state.currentPage !== 'visit-detail' || String(state.currentVisit?.id) !== String(visit.id)) return;
+
+    const props = verProp ? (state.proposals || []).map(normalizeProposal) : [];
+    const funis = verFunil ? (state.funil || []) : [];
+    const propVinc = visit.propostaVinculada ? props.find((p) => String(p.id) === String(visit.propostaVinculada)) : null;
+    const funilVinc = visit.funilVinculado ? funis.find((f) => fid(f) === String(visit.funilVinculado)) : null;
+    const porData = (campo) => (a, b) => (parseDisplayDate(b[campo]) || 0) - (parseDisplayDate(a[campo]) || 0);
+    const propsCliente = props.filter((p) => mesmoCliente(p.cliente, visit.cliente) && String(p.id) !== String(visit.propostaVinculada)).sort(porData('data'));
+    const funisCliente = funis.filter((f) => mesmoCliente(f.cliente, visit.cliente) && fid(f) !== String(visit.funilVinculado)).sort(porData('data'));
+
+    const linhaProp = (p) => `<button type="button" class="section-link-button" data-dl-abrir-prop="${escapeHtml(p.id)}">${escapeHtml([p.foco || 'Proposta', p.status, p.data].filter(Boolean).join(' · '))}</button>${p.vendedor ? `<span class="dl-vinc-meta">${escapeHtml(p.vendedor)}</span>` : ''}`;
+    const linhaFunil = (f) => `<button type="button" class="section-link-button" data-dl-abrir-funil="${escapeHtml(fid(f))}">${escapeHtml([f.foco || 'Oportunidade', f.status, f.data].filter(Boolean).join(' · '))}</button>${f.vendedor ? `<span class="dl-vinc-meta">${escapeHtml(f.vendedor)}</span>` : ''}`;
+    const vinculado = (rotulo, item, html, idGuardado) => `
+        <p class="dl-subtitulo">${rotulo}</p>
+        ${item ? `<div class="dl-vinc-row">${html(item)}</div>`
+            : idGuardado ? `<p class="dl-vazio">Vinculada ao registro ${escapeHtml(idGuardado)} (fora do período carregado).</p>`
+            : '<p class="dl-vazio">Nenhum vínculo.</p>'}`;
+    const outros = (rotulo, lista, html) => lista.length ? `<p class="dl-subtitulo">${rotulo} (${lista.length})</p>${lista.slice(0, 5).map((x) => `<div class="dl-vinc-row">${html(x)}</div>`).join('')}` : '';
+
+    // Sugestão só onde a visita ainda não tem vínculo — nunca troca um que já existe.
+    const sugestoes = [
+        ...(!visit.propostaVinculada ? propsCliente.slice(0, 3).map((p) => ({ tipo: 'proposta', id: p.id, rotulo: 'Proposta', texto: [p.foco, p.status].filter(Boolean).join(' · '), meta: p.data })) : []),
+        ...(!visit.funilVinculado ? funisCliente.slice(0, 3).map((f) => ({ tipo: 'funil', id: fid(f), rotulo: 'Funil', texto: [f.foco, f.status].filter(Boolean).join(' · '), meta: f.data })) : [])
+    ];
+    const corpo = `
+        ${verProp ? vinculado('Proposta vinculada', propVinc, linhaProp, visit.propostaVinculada) : ''}
+        ${verFunil ? vinculado('Funil vinculado', funilVinc, linhaFunil, visit.funilVinculado) : ''}
+        ${visit.propostaVinculada ? outros('Outras propostas do cliente', propsCliente, linhaProp) : ''}
+        ${visit.funilVinculado ? outros('Outras oportunidades do cliente', funisCliente, linhaFunil) : ''}
+        ${podeVerTela('contratos') ? `<p class="dl-subtitulo">Contratos do cliente${contratos.length ? ` (${contratos.length})` : ''}</p>${contratosHtml(contratos)}` : ''}
+        ${sugestoesHtml(sugestoes)}`;
+    const total = (propVinc || visit.propostaVinculada ? 1 : 0) + (funilVinc || visit.funilVinculado ? 1 : 0) + contratos.length;
+    const box = document.getElementById('dl-vinculos');
+    if (box) box.innerHTML = secaoHtml('Vínculos do cliente', corpo, { contagem: total });
+
+    const anexos = anexosHtml(anexosDeContratos(contratos));
+    const boxA = document.getElementById('dl-anexos');
+    if (boxA) { boxA.innerHTML = secaoHtml('Anexos', anexos.html, { contagem: anexos.contagem, aberta: anexos.contagem > 0 }); anexos.ligar(boxA); }
+
+    const root = document.getElementById('main-content');
+    root.querySelectorAll('[data-dl-abrir-prop]').forEach((b) => b.addEventListener('click', () => navigateTo('proposal-detail', { id: b.dataset.dlAbrirProp })));
+    root.querySelectorAll('[data-dl-abrir-funil]').forEach((b) => b.addEventListener('click', () => navigateTo('funil-detail', { id: b.dataset.dlAbrirFunil })));
+    box?.querySelectorAll('[data-dl-abrir-contrato]').forEach((b) => b.addEventListener('click', () => navigateTo('contrato-detail', { id: b.dataset.dlAbrirContrato })));
+
+    box?.querySelectorAll('[data-dl-sug]').forEach((b) => b.addEventListener('click', async () => {
+        const tipo = b.dataset.dlSug;
+        const ok = await confirmar({ titulo: 'Vincular?', texto: `Vincular esta visita ${tipo === 'proposta' ? 'à proposta' : 'à oportunidade do Funil'} de ${visit.cliente}? Você pode desvincular depois no detalhe ${tipo === 'proposta' ? 'da proposta' : 'do Funil'}.`, botao: 'Vincular', perigo: false });
+        if (!ok) return;
+        b.disabled = true;
+        await vincular(tipo, b.dataset.id);
+        b.disabled = false;
+    }));
+
+
 }
 
 
