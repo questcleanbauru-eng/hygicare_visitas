@@ -1,7 +1,7 @@
 import { state, navigateTo } from '../app.js';
 import { callAPI, saveCache, loadCache, ensureFormData, clearFormDataCache } from '../api.js';
 import { escapeHtml, titleCase, getInitials, profileClass, clienteSearchItem, fieldIconSvg } from '../utils/format.js';
-import { showToast, loadingState, renderSimpleOptions, showRefreshIndicator, hideRefreshIndicator, setSaving, initializeSearchableInput } from '../utils/dom.js';
+import { showToast, loadingState, renderSimpleOptions, showRefreshIndicator, hideRefreshIndicator, setSaving, initializeSearchableInput, inlineLoading } from '../utils/dom.js';
 import { ensureStyles } from '../utils/ui.js';
 
 let activeAdminTab = 'users';
@@ -322,7 +322,7 @@ function fillAdminContent(mainContent, data, emailConfig, options = {}) {
                         <input type="text" id="cp-add-input" class="form-input" placeholder="Buscar cliente pra adicionar..." autocomplete="off">
                         <div class="searchable-select-menu" id="cp-add-menu"></div>
                     </div>
-                    <div id="clientes-principais-content"><p class="helper-text">Carregando...</p></div>
+                    <div id="clientes-principais-content">${inlineLoading()}</div>
                 </div>
             </div>
 
@@ -331,7 +331,7 @@ function fillAdminContent(mainContent, data, emailConfig, options = {}) {
                 <div class="card" style="padding:1rem">
                     <p class="helper-text" style="text-align:left;margin:0 0 0.75rem">Foto + descrição de cada equipamento, usadas no registro do comodato semanal.</p>
                     <button type="button" class="primary-btn" id="catalogo-comodato-novo" style="margin-bottom:0.9rem">+ Novo equipamento</button>
-                    <div id="catalogo-comodato-content"><p class="helper-text">Carregando...</p></div>
+                    <div id="catalogo-comodato-content">${inlineLoading()}</div>
                 </div>
             </div>
         </div>
@@ -410,7 +410,7 @@ function fillAdminContent(mainContent, data, emailConfig, options = {}) {
 
         <!-- Tab: Saúde -->
         <div class="admin-tab-panel${activeAdminTab === 'saude' ? ' active' : ''} card" id="admin-tab-saude" style="padding:1rem">
-            <div id="saude-content"><p class="helper-text">Carregando...</p></div>
+            <div id="saude-content">${inlineLoading()}</div>
         </div>
 
         <!-- Tab: Importar (migração) -->

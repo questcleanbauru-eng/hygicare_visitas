@@ -5,7 +5,7 @@ import { escapeHtml, isAdminOrGerenteUser, normalizeManutencao, titleCase, clien
 import {
     debounce, initializeSearchableInput, showToast, actionIcon,
     skeletonList, skeletonDetail, addScrollTop, setSaving, shareWhatsApp,
-    wireMultiCheckFilter, syncMultiCheckFilterLabel
+    wireMultiCheckFilter, syncMultiCheckFilterLabel, inlineLoading
 } from '../utils/dom.js';
 import { initPullToRefresh, renderBreadcrumb, ensureStyles, NAV_ICON_SVG } from '../utils/ui.js';
 import { compressImageFile } from '../utils/image.js';
@@ -535,7 +535,7 @@ async function openModelosSalvosModal() {
                 <input type="text" id="mnt-modelos-search" class="form-input" placeholder="🔍 Buscar cliente ou modelo">
                 <div class="mnt-modelos-chips" id="mnt-modelos-chips"></div>
                 <div id="mnt-modelos-list">
-                    <p class="helper-text">Carregando...</p>
+                    ${inlineLoading()}
                 </div>
             </div>
         </div>

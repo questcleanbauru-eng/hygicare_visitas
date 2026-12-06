@@ -68,7 +68,7 @@ async function prepararArquivo(file) {
 export async function renderComodatoPreencherPage() {
     ensureStyles('comodatos');
     const mainContent = document.getElementById('main-content');
-    mainContent.innerHTML = loadingState('🔧', 'Carregando...');
+    mainContent.innerHTML = loadingState('🔧', 'Carregando o formulário...');
 
     const [fdResult, catalogoResult] = await Promise.all([
         ensureFormData().catch(() => null),
@@ -1048,7 +1048,7 @@ function abrirModalContrato(g) {
 export async function renderComodatoConferenciaPage() {
     ensureStyles('comodatos');
     const mainContent = document.getElementById('main-content');
-    mainContent.innerHTML = loadingState('🔍', 'Carregando...');
+    mainContent.innerHTML = loadingState('🔍', 'Carregando a conferência...');
 
     const res = await callAPI('getComodatos', { user: state.currentUser }).catch((e) => ({ status: 'error', message: e.message }));
     if (res.status !== 'success') {

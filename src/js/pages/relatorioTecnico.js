@@ -3,7 +3,7 @@ import { callAPI, saveCache, loadCache, ensureFormData, attemptOrQueue } from '.
 import { escapeHtml, isAdminOrGerenteUser, titleCase, clienteSearchItem, findClienteByNome } from '../utils/format.js';
 import {
     debounce, initializeSearchableInput, showToast, skeletonList, skeletonDetail,
-    addScrollTop, setSaving, shareWhatsApp
+    addScrollTop, setSaving, shareWhatsApp, inlineLoading
 } from '../utils/dom.js';
 import { renderBreadcrumb, ensureStyles } from '../utils/ui.js';
 import { TILE_CORES } from './dashboard.js';
@@ -1043,7 +1043,7 @@ function openSaveModeloModal(payload) {
 export async function openRelatorioTecnicoModelosModal() {
     const overlay = document.createElement('div');
     overlay.className = 'modal-overlay';
-    overlay.innerHTML = `<div class="modal-card"><h3>Modelos</h3><p>Carregando...</p></div>`;
+    overlay.innerHTML = `<div class="modal-card"><h3>Modelos</h3>${inlineLoading()}</div>`;
     document.body.appendChild(overlay);
     const card = overlay.querySelector('.modal-card');
     const close = () => overlay.remove();

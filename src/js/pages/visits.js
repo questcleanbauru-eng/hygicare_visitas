@@ -196,7 +196,7 @@ export function fillVisitsContent(container, visits) {
                 if (v > 0) { state.loadDias = v; saveCache('visits', null); navigateTo('visits'); }
             });
             document.getElementById('scope-load-all')?.addEventListener('click', async () => {
-                container.innerHTML = `<div class="scope-loading">Carregando histórico completo...</div>`;
+                container.innerHTML = `<div class="scope-loading"><span class="dots-spinner"></span> Carregando histórico completo...</div>`;
                 try {
                     const r = await callAPI('getVisits', { user: state.currentUser, meses: 0 });
                     if (r.status === 'success') {
@@ -397,8 +397,8 @@ export function fillVisitsContent(container, visits) {
         state.visitsScope = 'all';
         normalizedVisits = state.visits.map((v) => normalizeVisit(v)).sort((a, b) => compareVisitsByDateDesc(a, b));
     };
-    const garantirHistoricoNaBusca = (searchValue) => {
-        if (searchValue.length < 3 || historicoBuscaEstado === 'carregando') return;
+    const garantirHistoricoNaBusca = (searchValue, forcar = false) => {
+        if ((searchValue.length < 3 && !forcar) || historicoBuscaEstado === 'carregando') return;
         if (!state.visitsScope || state.visitsScope === 'all') return;
         historicoBuscaEstado = 'carregando';
         const cachedAll = loadCache('visits_all');
@@ -431,7 +431,7 @@ export function fillVisitsContent(container, visits) {
             cutoff3m.setMonth(cutoff3m.getMonth() - 3);
             if (new Date(dateFromCheck) < cutoff3m) {
                 const listEl = document.getElementById('visits-list-container');
-                if (listEl) listEl.innerHTML = `<div class="scope-loading">Carregando histórico completo...</div>`;
+                if (listEl) listEl.innerHTML = `<div class="scope-loading"><span class="dots-spinner"></span> Carregando histórico completo...</div>`;
                 try {
                     const r = await callAPI('getVisits', { user: state.currentUser, meses: 0 });
                     if (r.status === 'success') {
@@ -457,6 +457,9 @@ export function fillVisitsContent(container, visits) {
         const dateToValue     = document.getElementById('visit-filter-date-to')?.value || '';
         const { start: periodStart, end: periodEnd } = getDateRangeForPeriod(periodValue);
         garantirHistoricoNaBusca(searchValue);
+        // Vindo do cartão "sinalizadas" do Início: a visita sinalizada pode
+        // ser mais antiga que a janela de N dias — puxa o histórico também.
+        if (state.visitsSoSinalizadas) garantirHistoricoNaBusca('', true);
 
         const filteredVisits = normalizedVisits.filter((visit) => {
             const matchesSearch = !searchValue || [visit.cliente, visit.contato, visit.observacao, visit.tipoVisita, visit.cidade, visit.vendedorGerente]
@@ -474,8 +477,11 @@ export function fillVisitsContent(container, visits) {
             const matchesDateFrom = !dateFromValue || (visitDate && visitDate >= parseInputDate(dateFromValue));
             const matchesDateTo   = !dateToValue   || (visitDate && visitDate <= parseInputDate(dateToValue));
             const matchesYear    = !state.visitsYearFilter || (visitDate && visitDate.getFullYear() === state.visitsYearFilter);
+            // Mesma regra do cartão do Início (handleGetVisitasSinalizadas):
+            // sinalizada e ainda sem Funil/Proposta vinculado.
+            const matchesSinal   = !state.visitsSoSinalizadas || (visit.sinalizadaVinculo && !visit.funilVinculado && !visit.propostaVinculada);
 
-            return matchesSearch && matchesType && matchesCity && matchesProspection && matchesArea && matchesPotencial && matchesVeiculo && matchesDespesas && matchesVendor && matchesPeriod && matchesDateFrom && matchesDateTo && matchesYear;
+            return matchesSinal && matchesSearch && matchesType && matchesCity && matchesProspection && matchesArea && matchesPotencial && matchesVeiculo && matchesDespesas && matchesVendor && matchesPeriod && matchesDateFrom && matchesDateTo && matchesYear;
         });
         lastFilteredVisits = filteredVisits;
         // Ordem "atual" pra Anterior/Próxima no Detalhe — ver mesmo comentário
@@ -498,7 +504,7 @@ export function fillVisitsContent(container, visits) {
         // 2º plano ou voltar do detalhe (mesma assinatura) mantém o que já
         // estava aberto.
         const filterSig = JSON.stringify([searchValue, typeValue, cityValue, prospectionValue, areaValue, potencialValue,
-            veiculoValue, despesasValue, periodValue, vendorValue, dateFromValue, dateToValue, state.visitsYearFilter || null]);
+            veiculoValue, despesasValue, periodValue, vendorValue, dateFromValue, dateToValue, state.visitsYearFilter || null, !!state.visitsSoSinalizadas]);
         if (state.visitsFilterSig !== filterSig || !state.visitsShownCount) {
             state.visitsFilterSig = filterSig;
             state.visitsShownCount = VISITS_PAGE_SIZE;
@@ -1024,6 +1030,7 @@ export function fillVisitsContent(container, visits) {
         state.sharedVendorFilter = '';
         syncVisitMultiCheckLabels();
         state.visitsYearFilter = null;
+        state.visitsSoSinalizadas = false;
         const scopeSelect = document.getElementById('visit-scope-select');
         if (scopeSelect && scopeSelect.value !== '90') { scopeSelect.value = '90'; applyVisitsScopeChange('90'); }
         renderFilteredVisits();
@@ -1053,6 +1060,7 @@ export function fillVisitsContent(container, visits) {
             ativos.push({ id, label: VISIT_FILTER_LABELS[id], texto });
         });
         if (state.visitsYearFilter) ativos.push({ id: 'year', label: 'Ano', texto: String(state.visitsYearFilter) });
+        if (state.visitsSoSinalizadas) ativos.unshift({ id: 'sinal', label: '🚩 Sinalizadas', texto: 'sem vínculo ainda' });
         return ativos;
     }
     function renderVisitFilterChips() {
@@ -1068,7 +1076,9 @@ export function fillVisitsContent(container, visits) {
             </span>`).join('') + (ativos.length ? '<button type="button" class="text-link" id="visit-filters-clear">Limpar todos</button>' : '');
         box.querySelectorAll('[data-chip-remove]').forEach((btn) => btn.addEventListener('click', () => {
             const id = btn.dataset.chipRemove;
-            if (id === 'year') {
+            if (id === 'sinal') {
+                state.visitsSoSinalizadas = false;
+            } else if (id === 'year') {
                 state.visitsYearFilter = null;
                 updateYearSelect();
             } else {
@@ -1111,7 +1121,7 @@ export function fillVisitsContent(container, visits) {
     async function applyVisitsScopeChange(value) {
         if (value === 'all') {
             const listEl = document.getElementById('visits-list-container');
-            if (listEl) listEl.innerHTML = `<div class="scope-loading">Carregando histórico completo...</div>`;
+            if (listEl) listEl.innerHTML = `<div class="scope-loading"><span class="dots-spinner"></span> Carregando histórico completo...</div>`;
             try {
                 const r = await callAPI('getVisits', { user: state.currentUser, meses: 0 });
                 if (r.status === 'success') {

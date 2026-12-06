@@ -2080,7 +2080,7 @@ input:disabled {
 
 .contextual-loading { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 4rem 1rem; gap: 0.75rem; text-align: center; }
 
-.contextual-loading-icon { font-size: 2.2rem; line-height: 1; opacity: 0.45; }
+.contextual-loading-icon { font-size: 2.2rem; line-height: 1; opacity: 0.85; }
 
 .contextual-loading-spinner { width: 24px; height: 24px; border: 2.5px solid var(--border); border-top-color: var(--primary); border-radius: 50%; animation: spin 0.75s linear infinite; }
 
@@ -3518,3 +3518,7 @@ input:disabled {
 }
 .dl-acoes .dl-vinc-menu { margin-left: 0 !important; }
 .ct-anexo-origem { display: block; font-size: 0.7rem; color: var(--text-muted); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Carregando pequeno (dentro de cartão/seção/modal) — mesmos 12 pontinhos. */
+.inline-loading { display: flex; align-items: center; justify-content: center; gap: 0.5rem; padding: 0.9rem 0.5rem; font-size: 0.8rem; color: var(--text-muted-strong); }
+.inline-loading .dots-spinner, .dl-loading .dots-spinner, .scope-loading .dots-spinner, .cmd-doc .dots-spinner { font-size: 3.2px; flex-shrink: 0; }
+.scope-loading .dots-spinner { display: inline-block; vertical-align: middle; margin-right: 0.4rem; }

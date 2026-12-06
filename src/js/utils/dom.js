@@ -669,27 +669,46 @@ export function skeletonCard(lines = [['70%'], ['45%', '0.7rem']]) {
 }
 
 
+// Carregando padrão do app inteiro (pedido do Bruno): ícone da tela +
+// os 12 pontinhos girando + uma frase curta. Os antigos "esqueletos"
+// (blocos cinza piscando) agora mostram isso — os nomes das funções
+// ficaram iguais pra não mexer em quem chama.
+const LOADING_TELA = {
+    dashboard: ['🏠', 'Carregando o início...'],
+    visits: ['📋', 'Carregando visitas...'], 'visit-detail': ['📋', 'Carregando a visita...'],
+    calendar: ['📅', 'Carregando a agenda...'],
+    proposals: ['📄', 'Carregando propostas...'], 'proposal-detail': ['📄', 'Carregando a proposta...'],
+    funil: ['🎯', 'Carregando o funil...'], 'funil-detail': ['🎯', 'Carregando a oportunidade...'],
+    contratos: ['📑', 'Carregando contratos...'], 'contrato-detail': ['📑', 'Carregando o contrato...'],
+    manutencao: ['🛠️', 'Carregando manutenções...'], 'manutencao-detail': ['🛠️', 'Carregando o relatório...'],
+    'relatorio-tecnico': ['🧰', 'Carregando relatórios técnicos...'], 'relatorio-tecnico-detail': ['🧰', 'Carregando o relatório...'], 'relatorio-tecnico-edit': ['🧰', 'Carregando o relatório...'],
+    notificacoes: ['🔔', 'Carregando notificações...'],
+    campanhas: ['📢', 'Carregando campanhas...'], 'campanha-preencher': ['📢', 'Carregando a campanha...'],
+    lembretes: ['⏰', 'Carregando lembretes...'],
+    report: ['📊', 'Carregando o relatório...'],
+    radar: ['📡', 'Carregando o radar...'],
+    comodatos: ['🔧', 'Carregando comodatos...'],
+    admin: ['⚙️', 'Carregando o admin...'],
+    'cliente-360': ['👤', 'Carregando o cliente...']
+};
+function loadingDaTela(padrao = 'Carregando...') {
+    const [icone, msg] = LOADING_TELA[state.currentPage] || ['⏳', padrao];
+    return loadingState(icone, msg);
+}
+
 export function skeletonDashboard() {
-    return `
-        <div style="display:flex;flex-direction:column;gap:0.8rem">
-            <div class="skel-welcome"></div>
-            <div class="skel-grid">
-                ${Array.from({length: 4}, () => `<div class="skel-stat"></div>`).join('')}
-            </div>
-            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:0.55rem">
-                ${Array.from({length: 3}, () => `<div class="skel-stat" style="height:68px"></div>`).join('')}
-            </div>
-            ${skeletonCard([['55%', '1rem'], ['80%', '0.7rem'], ['60%', '0.7rem']])}
-            ${skeletonCard([['55%', '1rem'], ['80%', '0.7rem'], ['60%', '0.7rem']])}
-        </div>
-    `;
+    return loadingDaTela('Carregando o início...');
 }
 
 
-export function skeletonList(count = 6) {
-    return `<div class="skel-list">${Array.from({length: count}, (_, i) =>
-        skeletonCard([['65%'], [i % 2 === 0 ? '40%' : '55%', '0.7rem']])
-    ).join('')}</div>`;
+export function skeletonList() {
+    return loadingDaTela();
+}
+
+
+// Versão pequena, pra dentro de um cartão/seção/modal.
+export function inlineLoading(message = 'Carregando...') {
+    return `<div class="inline-loading" role="status"><span class="dots-spinner"></span><span>${message}</span></div>`;
 }
 
 
@@ -704,23 +723,6 @@ export function loadingState(icon, message) {
 }
 
 
-export function skeletonDetail(rows = 10) {
-    const wLabel = [32, 45, 28, 55, 38, 42, 30, 50, 36, 48];
-    const wValue = [55, 70, 60, 45, 80, 65, 75, 50, 68, 58];
-    return `
-        <div class="page-header compact-header" style="gap:0">
-            <div class="skel-line" style="width:56px;height:1.5rem;border-radius:8px"></div>
-            <div class="skel-line" style="width:160px;height:1rem;border-radius:6px"></div>
-            <div style="width:56px"></div>
-        </div>
-        <div class="skel-loading" role="status" aria-label="Carregando"><span class="dots-spinner"></span></div>
-        <div class="card detail-card">
-            ${Array.from({length: rows}, (_, i) => `
-                <div class="detail-row">
-                    <div class="skel-line" style="width:${wLabel[i % wLabel.length]}%;height:0.72rem"></div>
-                    <div class="skel-line" style="width:${wValue[i % wValue.length]}%;height:0.88rem"></div>
-                </div>
-            `).join('')}
-        </div>
-    `;
+export function skeletonDetail() {
+    return loadingDaTela('Carregando detalhes...');
 }

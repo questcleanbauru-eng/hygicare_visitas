@@ -4,7 +4,7 @@ import { escapeHtml, isAdminOrGerenteUser, normalizeContrato, formatInputDateFro
 import {
     debounce, initializeSearchableInput, renderDetailRow, actionIcon, showToast,
     loadingState, skeletonDetail, addScrollTop, openExternal, setSaving,
-    wireMultiCheckFilter, syncMultiCheckFilterLabel, shareWhatsApp
+    wireMultiCheckFilter, syncMultiCheckFilterLabel, shareWhatsApp, inlineLoading
 } from '../utils/dom.js';
 import { addDocumentClickListener } from '../app.js';
 import { wireCompactFilter, renderFilterChips } from '../utils/compactFilter.js';
@@ -743,7 +743,7 @@ export function fillContratosContent(mainContent, contratos) {
         if (!panel) return;
         const c = normalized.find((x) => String(x.id) === String(id));
         if (!c) { panel.innerHTML = '<p class="qe-empty">Contrato não encontrado.</p>'; return; }
-        panel.innerHTML = '<p class="qe-empty">Carregando…</p>';
+        panel.innerHTML = inlineLoading();
 
         const fd = state.formData || (await ensureFormData().then((r) => r.data).catch(() => null));
         if (String(qeSelectedId) !== String(id) || document.getElementById('qe-panel') !== panel) return;

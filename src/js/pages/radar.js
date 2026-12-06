@@ -1,7 +1,7 @@
 import { state, navigateTo } from '../app.js';
 import { callAPI } from '../api.js';
 import { escapeHtml, parseDisplayDate, formatDateForDisplay } from '../utils/format.js';
-import { initializeSearchableInput, showToast, loadingState, setSaving } from '../utils/dom.js';
+import { initializeSearchableInput, showToast, loadingState, setSaving, inlineLoading } from '../utils/dom.js';
 import { ensureStyles } from '../utils/ui.js';
 import { BRAZIL_MAP_SIZE, BRAZIL_OUTLINE_PATH, BRAZIL_STATE_PATHS, projectLatLng } from '../data/brazilOutline.js';
 // Leaflet + leaflet.markercluster (~200kb+ dos ~270kb desse chunk) só são
@@ -333,13 +333,13 @@ export async function renderRadarPage(options) {
             <div id="radar-historico-results"></div>
         </div>
         <div class="radar-tab-panel${activeRadarTab === 'meus-clientes' ? ' active' : ''}" id="radar-tab-meus-clientes">
-            <div id="radar-meus-clientes-results"><p class="page-subtitle">Carregando...</p></div>
+            <div id="radar-meus-clientes-results">${inlineLoading()}</div>
         </div>
         <div class="radar-tab-panel${activeRadarTab === 'acessos' ? ' active' : ''}" id="radar-tab-acessos">
-            <div id="radar-acessos-results"><p class="page-subtitle">Carregando...</p></div>
+            <div id="radar-acessos-results">${inlineLoading()}</div>
         </div>
         <div class="radar-tab-panel${activeRadarTab === 'panorama' ? ' active' : ''}" id="radar-tab-panorama">
-            <div id="radar-panorama-results"><p class="page-subtitle">Carregando...</p></div>
+            <div id="radar-panorama-results">${inlineLoading()}</div>
         </div>
         ${isAdmin ? `
             <div class="radar-tab-panel${activeRadarTab === 'importar' ? ' active' : ''}" id="radar-tab-importar">
@@ -389,7 +389,7 @@ export async function renderRadarPage(options) {
                         <input type="text" id="radar-cidades-filtro" placeholder="Filtrar por nome...">
                     </div>
                 </div>
-                <div id="radar-cidades-admin-results"><p class="page-subtitle">Carregando...</p></div>
+                <div id="radar-cidades-admin-results">${inlineLoading()}</div>
             </div>
         ` : ''}
         ${isAdmin ? `
@@ -439,7 +439,7 @@ export async function renderRadarPage(options) {
                 </div>
                 <div class="card" id="radar-cfg-geo-status">
                     <h3 style="margin-top:0">Geocodificação por empresa</h3>
-                    <p class="page-subtitle" id="radar-cfg-geo-resumo">Carregando...</p>
+                    <div class="page-subtitle" id="radar-cfg-geo-resumo">${inlineLoading()}</div>
                 </div>
             </div>
         ` : ''}

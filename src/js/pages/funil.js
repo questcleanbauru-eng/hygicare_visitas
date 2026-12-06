@@ -374,7 +374,7 @@ export function fillFunilContent(mainContent, funil) {
             cutoffDias.setDate(cutoffDias.getDate() - (state.loadDias || 90));
             if (new Date(dateFromCheck) < cutoffDias) {
                 const listEl = document.getElementById('funil-list-container');
-                if (listEl) listEl.innerHTML = `<div class="scope-loading">Carregando histórico completo...</div>`;
+                if (listEl) listEl.innerHTML = `<div class="scope-loading"><span class="dots-spinner"></span> Carregando histórico completo...</div>`;
                 try {
                     const r = await callAPI('getFunil', { user: state.currentUser, meses: 0 });
                     if (r.status === 'success') {
@@ -1079,7 +1079,7 @@ export function fillFunilContent(mainContent, funil) {
     async function applyFunilScopeChange(value) {
         if (value === 'all') {
             const listEl = document.getElementById('funil-list-container');
-            if (listEl) listEl.innerHTML = `<div class="scope-loading">Carregando histórico completo...</div>`;
+            if (listEl) listEl.innerHTML = `<div class="scope-loading"><span class="dots-spinner"></span> Carregando histórico completo...</div>`;
             try {
                 const r = await callAPI('getFunil', { user: state.currentUser, meses: 0 });
                 if (r.status === 'success') {

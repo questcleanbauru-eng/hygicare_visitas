@@ -321,7 +321,7 @@ export function fillProposalsContent(mainContent, proposals) {
             cutoffDias.setDate(cutoffDias.getDate() - (state.loadDias || 90));
             if (new Date(dateFromCheck) < cutoffDias) {
                 const listEl = document.getElementById('proposal-list-container');
-                if (listEl) listEl.innerHTML = `<div class="scope-loading">Carregando histórico completo...</div>`;
+                if (listEl) listEl.innerHTML = `<div class="scope-loading"><span class="dots-spinner"></span> Carregando histórico completo...</div>`;
                 try {
                     const r = await callAPI('getProposals', { user: state.currentUser, meses: 0 });
                     if (r.status === 'success') {
@@ -946,7 +946,7 @@ export function fillProposalsContent(mainContent, proposals) {
     async function applyProposalScopeChange(value) {
         if (value === 'all') {
             const listEl = document.getElementById('proposal-list-container');
-            if (listEl) listEl.innerHTML = `<div class="scope-loading">Carregando histórico completo...</div>`;
+            if (listEl) listEl.innerHTML = `<div class="scope-loading"><span class="dots-spinner"></span> Carregando histórico completo...</div>`;
             try {
                 const r = await callAPI('getProposals', { user: state.currentUser, meses: 0 });
                 if (r.status === 'success') {

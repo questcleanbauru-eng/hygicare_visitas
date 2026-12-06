@@ -3,7 +3,7 @@ import { callAPI, loadCache, getDashboardData, buildLocalDashboardData, warmList
 import { escapeHtml, normalizeVisit, normalizeProposal, calculateDaysFromDisplayDate, visitTypeClass, parseDisplayDate, fieldIconSvg, titleCase } from '../utils/format.js';
 import { refreshLembretesBadge } from '../utils/lembretesStatus.js';
 import { updateHeaderUI, updateProposalsBadge, updateFunilBadge, refreshNotificacoesBadge, checkOverdueNotification, checkClientesPrincipaisNotification, hasInstallPrompt, consumeInstallPrompt, NAV_ICON_SVG, useClassicInicio, setClassicInicio, resetNavCache, renderNavigation } from '../utils/ui.js';
-import { showSuccessPopup, showToast, setSaving, openExternal } from '../utils/dom.js';
+import { showSuccessPopup, showToast, setSaving, openExternal, inlineLoading } from '../utils/dom.js';
 import { isPushSupported, isAppInstalled, isIOS, enablePush } from '../utils/push.js';
 
 // Texto curto de "o que essa tela faz" pro botão (i) de cada card — pedido
@@ -867,7 +867,7 @@ export async function showResumoDiarioModal() {
     overlay.className = 'modal-overlay';
     overlay.innerHTML = `<div class="modal-card" style="text-align:left;max-width:400px">
         <h3 style="margin-top:0">📋 Resumo de ontem</h3>
-        <p class="helper-text" id="resumo-modal-body">Carregando...</p>
+        <div class="helper-text" id="resumo-modal-body">${inlineLoading()}</div>
         <div class="form-actions full-width"><button type="button" class="secondary-button" id="resumo-modal-close">Fechar</button></div>
     </div>`;
     document.body.appendChild(overlay);
@@ -914,19 +914,22 @@ export async function loadVisitasSinalizadasCard() {
         container.remove();
         return;
     }
-    const rows = result.visitas.map((v) => {
-        const texto = [v.cliente || 'Cliente', v.vendedorGerente, v.dataVisita].filter(Boolean).join(' · ');
-        return `<button type="button" class="resumo-diario-row" data-id="${escapeHtml(v.id)}">${escapeHtml(texto)}</button>`;
-    }).join('');
+    // Cartão compacto (antes era a lista inteira): quantos clientes e
+    // visitas estão sinalizados; o toque abre Visitas já filtrada.
+    const clientes = new Set(result.visitas.map((v) => String(v.cliente || '').trim().toLowerCase()).filter(Boolean)).size;
+    const nv = result.visitas.length;
     container.innerHTML = `
-        <div class="card resumo-diario-card">
-            <div class="section-title-row">
-                <h3 style="font-size:0.88rem;font-weight:700;margin:0">🚩 Visitas sinalizadas p/ vincular (${result.visitas.length})</h3>
-            </div>
-            <div class="resumo-diario-list">${rows}</div>
-        </div>`;
-    container.querySelectorAll('[data-id]').forEach((btn) => {
-        btn.addEventListener('click', () => navigateTo('visit-detail', { id: btn.dataset.id }));
+        <button type="button" class="sinal-card" id="sinal-card-btn">
+            <span class="sinal-card-icone" aria-hidden="true">🚩</span>
+            <span class="sinal-card-txt">
+                <strong><span class="sinal-card-n">${clientes}</span> cliente${clientes === 1 ? '' : 's'} sinalizado${clientes === 1 ? '' : 's'} p/ vincular</strong>
+                <span>${nv} visita${nv === 1 ? '' : 's'} sem Proposta/Funil ainda</span>
+            </span>
+            <span class="sinal-card-ver">Ver na lista ›</span>
+        </button>`;
+    container.querySelector('#sinal-card-btn').addEventListener('click', () => {
+        state.visitsSoSinalizadas = true;
+        navigateTo('visits');
     });
 }
 
