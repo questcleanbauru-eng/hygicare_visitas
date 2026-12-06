@@ -411,15 +411,16 @@ export function fillFunilContent(mainContent, funil) {
             const db = parseDisplayDate(b.data) || parseDisplayDate(b.atualizacao);
             return (db ? db.getTime() : 0) - (da ? da.getTime() : 0);
         });
-        const dupSeenKeys = new Set();
-        const dupMarkedIds = new Set();
+        const dupSeenKeys = new Map();
+        const dupMarkedIds = new Map(); // id -> registro "titular" (o mais recente do grupo)
         dupSortedAll.forEach((f) => {
             if (f.naoDuplicado) return; // dispensado manualmente — nunca marca
             const k = funilDupKey(f);
-            if (dupSeenKeys.has(k)) { dupMarkedIds.add(String(f.id)); }
-            else { dupSeenKeys.add(k); }
+            if (dupSeenKeys.has(k)) { dupMarkedIds.set(String(f.id), dupSeenKeys.get(k)); }
+            else { dupSeenKeys.set(k, f); }
         });
         const isDup = (f) => dupMarkedIds.has(String(f.id));
+        const dupDe = (f) => dupMarkedIds.get(String(f.id));
 
         const filtered = funilData.filter((f) => {
             const matchSearch  = !search || [f.cliente, f.cidade, f.foco, f.atuacao, f.comentarios].some((v) => String(v || '').toLowerCase().includes(search));
@@ -506,7 +507,7 @@ export function fillFunilContent(mainContent, funil) {
                             <div class="item-meta">${escapeHtml([f.cidade, f.foco].filter(Boolean).join(' · ') || '-')}${f.aplicacao ? ` · <span class="funil-aplicacao-tag">${escapeHtml(f.aplicacao)}</span>` : ''}${isAdmGer && f.vendedor ? ' · ' + escapeHtml(f.vendedor) : ''} · ${escapeHtml(f.data || f.atualizacao || '-')}${f.vlMensal ? ` · <span class="funil-value">${escapeHtml(formatCurrency(f.vlMensal))}</span>` : ''}</div>
                             <div class="item-bottom">
                                 ${f.funilDiversey === 'Sim' ? '<span class="funil-diversey-tag" title="Funil Diversey — acompanhar de perto">⭐ Diversey</span>' : ''}
-                                ${isDup(f) ? `<span class="funil-dup-tag" title="Existe outro registro com o mesmo cliente, foco e aplicação">⚠️ Duplicado</span><span class="text-link" role="button" tabindex="0" data-nao-dup="${escapeHtml(f.id)}" title="Marca que esse registro NÃO é duplicado de outro — o aviso some">Não é duplicado</span>` : ''}
+                                ${isDup(f) ? `<span class="funil-dup-tag" title="Mesmo cliente, foco e aplicação${dupDe(f) ? ` do registro de ${escapeHtml(dupDe(f).data || '-')}` : ''}">⚠️ Duplicado${dupDe(f) && dupDe(f).data ? ` de ${escapeHtml(dupDe(f).data)}` : ''}</span><span class="text-link" role="button" tabindex="0" data-nao-dup="${escapeHtml(f.id)}" title="Marca que esse registro NÃO é duplicado de outro — o aviso some">Não é duplicado</span>` : ''}
                                 ${(() => {
                                     const _pi = propostaItemFor(f.cliente, f.foco);
                                     if (!_pi) return '';
@@ -966,7 +967,17 @@ export function fillFunilContent(mainContent, funil) {
                     if (item) item.naoDuplicado = '';
                     renderFiltered();
                     showToast('Não foi possível salvar. Tente novamente.', true);
+                    return;
                 }
+                // Grava também na lista guardada no aparelho (senão o aviso
+                // voltava ao reabrir até a próxima sincronização).
+                ['funil', 'funil_all'].forEach((k) => {
+                    const c = loadCache(k);
+                    if (!Array.isArray(c)) return;
+                    let mudou = false;
+                    c.forEach((x) => { if (String(x.id) === id) { x.naoDuplicado = 'Sim'; mudou = true; } });
+                    if (mudou) saveCache(k, c);
+                });
             });
         });
         container.querySelectorAll('[data-inline-funil-status]').forEach((pill) => {

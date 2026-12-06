@@ -355,14 +355,15 @@ export function fillProposalsContent(mainContent, proposals) {
             const db = parseDisplayDate(b.data) || parseDisplayDate(b.atualizacao);
             return (db ? db.getTime() : 0) - (da ? da.getTime() : 0);
         });
-        const dupSeenKeys = new Set();
-        const dupMarkedIds = new Set();
+        const dupSeenKeys = new Map();
+        const dupMarkedIds = new Map(); // id -> proposta "titular" (a mais recente do grupo)
         dupSortedAll.forEach((p) => {
             if (p.naoDuplicado) return; // dispensado manualmente — nunca marca
             const k = propostaDupKey(p);
-            if (dupSeenKeys.has(k)) { dupMarkedIds.add(String(p.id)); }
-            else { dupSeenKeys.add(k); }
+            if (dupSeenKeys.has(k)) { dupMarkedIds.set(String(p.id), dupSeenKeys.get(k)); }
+            else { dupSeenKeys.set(k, p); }
         });
+        const dupDe = (p) => dupMarkedIds.get(String(p.id));
         const isDup = (p) => dupMarkedIds.has(String(p.id));
 
         const filtered = normalized.filter((p) => {
@@ -430,7 +431,7 @@ export function fillProposalsContent(mainContent, proposals) {
                             </div>
                             <div class="item-meta">${escapeHtml([p.cidade, p.foco, isAdmGer && p.vendedor ? p.vendedor : '', p.data].filter(Boolean).join(' · ') || '-')}</div>
                             <div class="item-bottom">
-                                ${isDup(p) ? `<span class="funil-dup-tag" title="Existe outra proposta com o mesmo cliente e foco">⚠️ Duplicado</span><span class="text-link" role="button" tabindex="0" data-nao-dup="${escapeHtml(p.id)}" title="Marca que essa proposta NÃO é duplicada de outra — o aviso some">Não é duplicado</span>` : ''}
+                                ${isDup(p) ? `<span class="funil-dup-tag" title="Mesmo cliente e mesmo foco${dupDe(p) ? ` da proposta de ${escapeHtml(dupDe(p).data || '-')} (${escapeHtml(dupDe(p).foco || '-')})` : ''}">⚠️ Duplicado${dupDe(p) && dupDe(p).data ? ` de ${escapeHtml(dupDe(p).data)}` : ''}</span><span class="text-link" role="button" tabindex="0" data-nao-dup="${escapeHtml(p.id)}" title="Marca que essa proposta NÃO é duplicada de outra — o aviso some">Não é duplicado</span>` : ''}
                                 <span class="card-quick-edit-btn" role="button" tabindex="0" aria-label="Atualização rápida" title="Atualização rápida" data-proposal-quick="${escapeHtml(p.id)}">⚡</span>
                                 ${state.canCreateProposalFunil && p.cliente ? (() => {
                                     const _fi = funilItemForProposta(p.cliente, p.foco);
@@ -507,7 +508,11 @@ export function fillProposalsContent(mainContent, proposals) {
                     if (item) item.naoDuplicado = '';
                     renderFiltered();
                     showToast('Não foi possível salvar. Tente novamente.', true);
+                    return;
                 }
+                // Grava também na lista guardada no aparelho — antes só a cópia
+                // da tela mudava e, ao reabrir, o aviso voltava.
+                marcarNaoDupNoCache(['proposals', 'proposals_all'], id, (x) => String(x.Id || x.ID || x.id) === id, state.proposals);
             });
         });
         container.querySelectorAll('[data-proposal-funil]').forEach((el) => {
@@ -1019,6 +1024,20 @@ export function fillProposalsContent(mainContent, proposals) {
     updateProposalsBadge(overdueCount);
 }
 
+
+// Marca NaoDuplicado no item cru (state + caches do aparelho) — a tela
+// trabalha com cópias normalizadas, e sem isso a marcação não sobrevivia a
+// um recarregar.
+function marcarNaoDupNoCache(chaves, id, ehOItem, listaState) {
+    (listaState || []).forEach((x) => { if (ehOItem(x)) { x.NaoDuplicado = 'Sim'; x.naoDuplicado = 'Sim'; } });
+    chaves.forEach((k) => {
+        const c = loadCache(k);
+        if (!Array.isArray(c)) return;
+        let mudou = false;
+        c.forEach((x) => { if (ehOItem(x)) { x.NaoDuplicado = 'Sim'; x.naoDuplicado = 'Sim'; mudou = true; } });
+        if (mudou) saveCache(k, c);
+    });
+}
 
 export async function renderProposalsPage() {
     ensureStyles('proposals');
