@@ -4,8 +4,10 @@ import { escapeHtml, isAdminOrGerenteUser, normalizeContrato, formatInputDateFro
 import {
     debounce, initializeSearchableInput, renderDetailRow, actionIcon, showToast,
     loadingState, skeletonDetail, addScrollTop, openExternal, setSaving,
-    wireMultiCheckFilter, syncMultiCheckFilterLabel
+    wireMultiCheckFilter, syncMultiCheckFilterLabel, shareWhatsApp
 } from '../utils/dom.js';
+import { addDocumentClickListener } from '../app.js';
+import { wireCompactFilter, renderFilterChips } from '../utils/compactFilter.js';
 import { initPullToRefresh, renderBreadcrumb, ensureStyles, NAV_ICON_SVG } from '../utils/ui.js';
 import { TILE_CORES } from './dashboard.js';
 
@@ -21,6 +23,286 @@ function situacaoLabel(c) {
     if (c.vencido) return 'Vencido';
     if (c.venceEmBreve) return 'Vence em breve';
     return 'Ativo';
+}
+
+// ── Situação / prazo relativo / selo (mesmas regras de vencimento de
+// sempre — normalizeContrato: vencido < 0 dia, vence em breve 0–30 dias,
+// encerrado = Ativo "Nao") ────────────────────────────────────────────────
+function tipoContrato(c) {
+    if (c.encerrado) return 'encerrado';
+    if (c.vencido) return 'vencido';
+    if (c.venceEmBreve) return 'vence';
+    return 'ativo';
+}
+const SELO = {
+    vencido: { cls: 'erro', txt: 'Vencido' },
+    vence: { cls: 'manutencao', txt: 'Vencendo' },
+    ativo: { cls: 'pedido', txt: 'Ativo' },
+    encerrado: { cls: 'ct2-selo-cinza', txt: 'Encerrado' }
+};
+// Data de encerramento: o app grava uma linha "Encerrado em dd/mm/aaaa" na
+// Obs ao encerrar (não existe coluna própria pra isso — ver encerrarContrato).
+function dataEncerramento(c) {
+    const m = String(c.obs || '').match(/Encerrado em (\d{2}\/\d{2}\/\d{4})/g);
+    return m ? m[m.length - 1].replace('Encerrado em ', '') : '';
+}
+function prazoRelativo(c) {
+    const t = tipoContrato(c);
+    if (t === 'encerrado') { const d = dataEncerramento(c); return d ? `encerrou em ${d}` : 'encerrado'; }
+    const n = c.diasRestantes;
+    if (n === null || n === undefined) return 'sem data de fim';
+    if (n < 0) return n === -1 ? 'venceu ontem' : `venceu há ${Math.abs(n)} dias`;
+    if (n === 0) return 'vence hoje';
+    if (n === 1) return 'vence amanhã';
+    return `vence em ${n} dias`;
+}
+function hojeBr() {
+    const d = new Date();
+    return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+}
+function brDeIso(iso) { if (!iso) return ''; const [y, m, d] = iso.split('-'); return `${d}/${m}/${y}`; }
+function addMesesIso(fimBr, meses) {
+    const base = fimBr && fimBr.includes('/') ? (() => { const [d, m, y] = fimBr.split('/').map(Number); return new Date(y, m - 1, d); })() : new Date();
+    const alvo = new Date(base.getFullYear(), base.getMonth() + meses, 1);
+    const ultimo = new Date(alvo.getFullYear(), alvo.getMonth() + 1, 0).getDate();
+    alvo.setDate(Math.min(base.getDate(), ultimo));
+    return formatDateForInputLocal(alvo);
+}
+function formatDateForInputLocal(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+
+// Salva um pedaço do contrato e atualiza a lista em memória + cache do
+// aparelho (antes o cache era só apagado e a tela piscava vazia).
+async function salvarContrato(c, campos) {
+    const r = await attemptOrQueue('updateContrato', { id: c.id, ...campos, user: state.currentUser }, { entity: 'contratos', tempId: String(c.id) }).catch(() => null);
+    if (!(r && (r.status === 'success' || r.status === 'queued'))) return r || { status: 'error' };
+    const idx = (state.contratos || []).findIndex((x) => String(x.id || x.Id) === String(c.id));
+    const novo = r.contrato || { ...(idx >= 0 ? state.contratos[idx] : {}), ...campos };
+    if (idx >= 0) state.contratos[idx] = novo;
+    if (Array.isArray(state.contratos) && state.contratos.length) saveCache('contratos', state.contratos);
+    else saveCache('contratos', null);
+    return r;
+}
+function notaObs(c, texto) {
+    const linha = `${hojeBr()} - ${texto} (${state.currentUser?.name || ''})`;
+    return (c.obs ? String(c.obs).trimEnd() + '\n' : '') + linha;
+}
+
+function abrirModalContrato({ titulo, icone, corpo, botao, perigo = false, onConfirm }) {
+    const overlay = document.createElement('div');
+    overlay.className = 'modal-overlay';
+    overlay.innerHTML = `
+        <div class="modal-card newag-modal ct2-modal" role="dialog" aria-modal="true">
+            <div class="newag-modal-header">
+                <span class="newag-modal-header-icon" aria-hidden="true">${icone}</span>
+                <h3>${titulo}</h3>
+                <button type="button" class="newag-modal-close" data-ct2-fechar aria-label="Fechar">✕</button>
+            </div>
+            <div class="newag-modal-body">${corpo}</div>
+            <div class="newag-modal-footer">
+                <button type="button" class="secondary-button" data-ct2-fechar>Cancelar</button>
+                <button type="button" class="primary-button${perigo ? ' ct2-btn-perigo' : ''}" id="ct2-confirmar">${botao}</button>
+            </div>
+        </div>`;
+    document.body.appendChild(overlay);
+    const fechar = () => overlay.remove();
+    overlay.querySelectorAll('[data-ct2-fechar]').forEach((b) => b.addEventListener('click', fechar));
+    overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) fechar(); });
+    overlay.querySelector('#ct2-confirmar').addEventListener('click', async (e) => {
+        const btn = e.currentTarget;
+        setSaving(true, btn, 'Salvando...');
+        const ok = await onConfirm(overlay).catch((err) => { showToast(err.message || 'Erro ao salvar.', true); return false; });
+        if (ok) fechar(); else setSaving(false, btn);
+    });
+    return overlay;
+}
+
+const MOTIVOS_ENCERRAMENTO = ['Término do prazo', 'Cancelamento', 'Inadimplência', 'Substituição', 'Erro de cadastro', 'Outro'];
+
+// Encerrar com confirmação: data, motivo, observação e o resumo do que muda.
+// Sem coluna própria pra data/motivo (não mexe no esquema): fica registrado
+// numa linha da Obs, que é o histórico do contrato.
+function encerrarContrato(c, onDone) {
+    abrirModalContrato({
+        titulo: 'Encerrar contrato', icone: '🛑', botao: 'Encerrar contrato', perigo: true,
+        corpo: `
+            <p class="ct2-modal-cliente"><strong>${escapeHtml(c.cliente || 'Cliente')}</strong>${c.unidade ? ' — ' + escapeHtml(c.unidade) : ''}${c.fim ? ` · fim ${escapeHtml(c.fim)}` : ''}</p>
+            <div class="form-group full-width">
+                <label for="ct2-enc-data">Data de encerramento *</label>
+                <input type="date" id="ct2-enc-data" value="${formatDateForInputLocal(new Date())}">
+            </div>
+            <div class="form-group full-width">
+                <label for="ct2-enc-motivo">Motivo *</label>
+                <select id="ct2-enc-motivo">
+                    <option value="">Selecione</option>
+                    ${MOTIVOS_ENCERRAMENTO.map((m) => `<option value="${m}">${m}</option>`).join('')}
+                </select>
+            </div>
+            <div class="form-group full-width">
+                <label for="ct2-enc-obs">Observação</label>
+                <textarea id="ct2-enc-obs" rows="2" placeholder="Opcional"></textarea>
+            </div>
+            <div class="ct2-resumo">
+                <strong>O que vai mudar</strong>
+                <ul>
+                    <li><b>Status:</b> ${escapeHtml(situacaoLabel(c))} → Encerrado (vai pra seção Encerrados).</li>
+                    <li><b>Vencimento:</b> para de cobrar vencimento e aviso em todo o app (lista, Início e WhatsApp).</li>
+                    <li><b>Renovação:</b> não renova; a data de fim${c.fim ? ` (${escapeHtml(c.fim)})` : ''} fica como está.</li>
+                    <li><b>Histórico:</b> o contrato continua guardado, com anexos e renovações; a data e o motivo ficam registrados nas observações. Dá pra desfazer com "Retomar contrato".</li>
+                </ul>
+            </div>`,
+        onConfirm: async (ov) => {
+            const dataIso = ov.querySelector('#ct2-enc-data').value;
+            const motivo = ov.querySelector('#ct2-enc-motivo').value;
+            const obs = ov.querySelector('#ct2-enc-obs').value.trim();
+            if (!dataIso) { showToast('Informe a data de encerramento.', true); return false; }
+            if (!motivo) { showToast('Escolha o motivo.', true); return false; }
+            const r = await salvarContrato(c, { ativo: 'Nao', obs: notaObs(c, `Encerrado em ${brDeIso(dataIso)}. Motivo: ${motivo}${obs ? ' — ' + obs : ''}`) });
+            if (!(r && (r.status === 'success' || r.status === 'queued'))) { showToast((r && r.message) || 'Não foi possível encerrar.', true); return false; }
+            showToast('Contrato encerrado.');
+            onDone && onDone();
+            return true;
+        }
+    });
+}
+
+function retomarContrato(c, onDone) {
+    abrirModalContrato({
+        titulo: 'Retomar contrato', icone: '↩️', botao: 'Retomar contrato',
+        corpo: `
+            <p class="ct2-modal-cliente"><strong>${escapeHtml(c.cliente || 'Cliente')}</strong>${dataEncerramento(c) ? ` · encerrado em ${escapeHtml(dataEncerramento(c))}` : ''}</p>
+            <p class="helper-text" style="text-align:left">Use pra corrigir um encerramento feito por engano. O contrato volta a ficar ativo e a contar o vencimento normalmente${c.fim ? ` (fim ${escapeHtml(c.fim)})` : ''}. O encerramento anterior continua registrado nas observações.</p>`,
+        onConfirm: async () => {
+            const r = await salvarContrato(c, { ativo: 'Sim', obs: notaObs(c, 'Retomado (encerramento desfeito)') });
+            if (!(r && (r.status === 'success' || r.status === 'queued'))) { showToast((r && r.message) || 'Não foi possível retomar.', true); return false; }
+            showToast('Contrato retomado.');
+            onDone && onDone();
+            return true;
+        }
+    });
+}
+
+// Renovar = nova data de fim. O servidor já guarda "de → para" no histórico
+// de renovações (handleUpdateContrato) — as anteriores continuam lá.
+function renovarContrato(c, onDone) {
+    const sugestao = addMesesIso(c.fim, 12);
+    abrirModalContrato({
+        titulo: 'Renovar contrato', icone: '🔄', botao: 'Renovar',
+        corpo: `
+            <p class="ct2-modal-cliente"><strong>${escapeHtml(c.cliente || 'Cliente')}</strong>${c.fim ? ` · fim atual ${escapeHtml(c.fim)}` : ''}</p>
+            <div class="form-group full-width">
+                <label for="ct2-ren-fim">Nova data de fim *</label>
+                <input type="date" id="ct2-ren-fim" value="${sugestao}">
+                <div class="ct2-atalhos">
+                    ${[6, 12, 24].map((m) => `<button type="button" class="pill" data-ct2-meses="${m}">+${m} meses</button>`).join('')}
+                </div>
+            </div>
+            <div class="form-group full-width">
+                <label for="ct2-ren-obs">Observação</label>
+                <textarea id="ct2-ren-obs" rows="2" placeholder="Opcional"></textarea>
+            </div>
+            <p class="helper-text" style="text-align:left">A renovação entra no histórico do contrato (${(c.renovacoes || []).length ? `já tem ${c.renovacoes.length} renovação(ões) registrada(s), que continuam lá` : 'primeira renovação registrada'}).</p>`,
+        onConfirm: async (ov) => {
+            const fimIso = ov.querySelector('#ct2-ren-fim').value;
+            if (!fimIso) { showToast('Informe a nova data de fim.', true); return false; }
+            if (c.fim && brDeIso(fimIso) === c.fim) { showToast('A nova data é igual à atual.', true); return false; }
+            const obs = ov.querySelector('#ct2-ren-obs').value.trim();
+            const campos = { fim: fimIso };
+            if (obs) campos.obs = notaObs(c, `Renovado até ${brDeIso(fimIso)} — ${obs}`);
+            const r = await salvarContrato(c, campos);
+            if (!(r && (r.status === 'success' || r.status === 'queued'))) { showToast((r && r.message) || 'Não foi possível renovar.', true); return false; }
+            showToast(`Contrato renovado até ${brDeIso(fimIso)}.`);
+            onDone && onDone();
+            return true;
+        }
+    }).querySelectorAll('[data-ct2-meses]').forEach((b) => b.addEventListener('click', () => {
+        document.getElementById('ct2-ren-fim').value = addMesesIso(c.fim, Number(b.dataset.ct2Meses));
+    }));
+}
+
+async function pausarContrato(c, onDone) {
+    const novo = c.pausado === 'Sim' ? 'Nao' : 'Sim';
+    const r = await salvarContrato(c, { pausado: novo });
+    if (r && (r.status === 'success' || r.status === 'queued')) { showToast(novo === 'Sim' ? 'Cobrança pausada.' : 'Cobrança retomada.'); onDone && onDone(); }
+    else showToast((r && r.message) || 'Não foi possível salvar.', true);
+}
+
+function textoWhatsAppContrato(c) {
+    return [
+        `*Contrato — ${c.cliente || '-'}*${c.unidade ? ` (${c.unidade})` : ''}`,
+        c.cidade ? `Cidade: ${c.cidade}` : '',
+        c.vendedor ? `Vendedor: ${c.vendedor}` : '',
+        c.inicio ? `Início: ${c.inicio}` : '',
+        c.fim ? `Fim: ${c.fim} (${prazoRelativo(c)})` : '',
+        `Situação: ${situacaoLabel(c)}${c.pausado === 'Sim' ? ' · cobrança pausada' : ''}`,
+        anexoUrl(c) ? `Contrato: ${anexoUrl(c)}` : ''
+    ].filter(Boolean).join('\n');
+}
+
+async function apagarContrato(c, onDone) {
+    if (!confirm(`Apagar DEFINITIVAMENTE o contrato de "${c.cliente || 'cliente'}"?\n\nSome da lista e do histórico e não dá pra desfazer. Pra só parar de cobrar, use "Encerrar".`)) return;
+    const result = await callAPI('deleteContrato', { id: c.id, user: state.currentUser }).catch((e) => ({ status: 'error', message: e.message }));
+    if (result && result.status === 'success') {
+        state.contratos = (state.contratos || []).filter((x) => String(x.id || x.Id) !== String(c.id));
+        saveCache('contratos', state.contratos);
+        showToast('Contrato apagado.');
+        onDone && onDone();
+    } else {
+        showToast((result && result.message) || 'Não foi possível apagar o contrato.', true);
+    }
+}
+
+// Itens do menu "⋯" (cartão e detalhe). `naDetalhe` tira o que já está
+// visível no cabeçalho do detalhe.
+function menuAcoesHtml(c, { naDetalhe = false } = {}) {
+    const isAdmin = (state.currentUser?.profile || '').toLowerCase() === 'admin';
+    const itens = [];
+    if (naDetalhe && !c.encerrado) itens.push(`<button type="button" data-ct2-acao="pausar">${c.pausado === 'Sim' ? '▶️ Retomar cobrança' : '⏸️ Pausar cobrança'}</button>`);
+    if (isAdmin && !c.encerrado) itens.push('<button type="button" data-ct2-acao="lembrete">🔔 Enviar lembrete</button>');
+    itens.push('<button type="button" data-ct2-acao="visita">📋 Registrar visita</button>');
+    if (c.cliente && !naDetalhe) itens.push('<button type="button" data-ct2-acao="c360">👤 Ver cliente 360</button>');
+    if (anexoUrl(c)) itens.push('<button type="button" data-ct2-acao="pdf">📄 Baixar PDF do contrato</button>');
+    itens.push('<button type="button" data-ct2-acao="whatsapp">💬 WhatsApp</button>');
+    if (state.canDelete) itens.push('<button type="button" class="ag-menu-danger" data-ct2-acao="apagar">🗑️ Apagar definitivamente</button>');
+    return `
+        <div class="visit-agenda-menu-wrap ag-more-wrap">
+            <button type="button" class="mini-button ag-more-btn" data-ct2-more aria-haspopup="true" aria-expanded="false" aria-label="Mais ações" title="Mais ações">⋯</button>
+            <div class="visit-agenda-menu" role="menu">${itens.join('')}</div>
+        </div>`;
+}
+
+// Liga os botões de ação (visíveis + menu ⋯) dentro de `root`.
+// getC(id) devolve o contrato normalizado; refresh() redesenha a tela.
+function ligarAcoesContrato(root, getC, refresh) {
+    root.querySelectorAll('[data-ct2-more]').forEach((b) => {
+        const menu = b.nextElementSibling;
+        b.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const abrir = !menu.classList.contains('is-open');
+            document.querySelectorAll('.ag-more-wrap .visit-agenda-menu.is-open').forEach((m) => { m.classList.remove('is-open'); m.previousElementSibling?.setAttribute('aria-expanded', 'false'); });
+            menu.classList.toggle('is-open', abrir);
+            b.setAttribute('aria-expanded', String(abrir));
+        });
+        menu.addEventListener('click', () => { menu.classList.remove('is-open'); b.setAttribute('aria-expanded', 'false'); }, true);
+    });
+    root.querySelectorAll('[data-ct2-acao]').forEach((b) => b.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const c = getC(b.closest('[data-ct2-id]')?.dataset.ct2Id);
+        if (!c) return;
+        const acao = b.dataset.ct2Acao;
+        if (acao === 'encerrar') encerrarContrato(c, refresh);
+        else if (acao === 'retomar') retomarContrato(c, refresh);
+        else if (acao === 'renovar') renovarContrato(c, refresh);
+        else if (acao === 'pausar') { setSaving(true, b, ''); await pausarContrato(c, refresh); setSaving(false, b); }
+        else if (acao === 'lembrete') {
+            const { openCreateLembreteModal } = await import('./lembretes.js');
+            openCreateLembreteModal(`Contrato ${c.cliente}${c.unidade ? ' — ' + c.unidade : ''}: ${c.fim ? prazoRelativo(c) + ' (' + c.fim + ')' : 'conferir vencimento'}. Providenciar renovação.`, 'nenhuma', null, c.vendedor ? [c.vendedor] : []);
+        }
+        else if (acao === 'visita') navigateTo('visit-new', { prefill: { Cliente: c.cliente || '', Cidade: c.cidade || '' } });
+        else if (acao === 'c360') navigateTo('cliente-360', { cliente: c.cliente });
+        else if (acao === 'pdf') openExternal(anexoUrl(c));
+        else if (acao === 'whatsapp') shareWhatsApp(textoWhatsAppContrato(c));
+        else if (acao === 'apagar') apagarContrato(c, () => refresh('apagar'));
+    }));
 }
 
 const ANEXO_MIME_RE = /^(application\/pdf|application\/msword|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document)$/;
@@ -83,6 +365,7 @@ async function uploadContratoAnexos(files, { cliente, onEach }) {
 
 export function fillContratosContent(mainContent, contratos) {
     const normalized = (contratos || []).map(normalizeContrato);
+    const normalizedAtual = () => normalized;
     const isAdmGer = isAdminOrGerenteUser();
     const isAdmin = (state.currentUser?.profile || '').toLowerCase() === 'admin';
     const availableCities = Array.from(new Set(normalized.map((c) => c.cidade).filter(Boolean))).sort();
@@ -94,13 +377,27 @@ export function fillContratosContent(mainContent, contratos) {
     let qeSelectedId = null;
     const qeActive = () => quickEdit && isAdmin && window.innerWidth >= 1024;
 
+    // Totais do painel — mesma lista (normalized) e mesmas regras que os
+    // filtros usam; cada número aplica o filtro equivalente ao ser tocado.
+    const abertos = normalized.filter((c) => !c.encerrado);
+    const totais = {
+        vencido: normalized.filter((c) => c.vencido).length,
+        'vence-breve': normalized.filter((c) => c.venceEmBreve).length,
+        ativo: normalized.filter((c) => tipoContrato(c) === 'ativo').length,
+        encerrado: normalized.filter((c) => c.encerrado).length,
+        'sem-anexo': abertos.filter((c) => !anexoUrl(c)).length,
+        'nao-assinado': abertos.filter((c) => c.assinado !== 'Sim').length
+    };
+    const painelItem = (k, rotulo, cls = '') => `
+        <button type="button" class="ct2-stat ${cls}" data-ct2-painel="${k}"><strong>${totais[k]}</strong><span>${rotulo}</span></button>`;
+
     mainContent.innerHTML = `
         <div class="page-header">
             <div class="page-header-title-group">
                 <span class="page-header-icon" style="background:${TILE_CORES.contratos}" aria-hidden="true">${NAV_ICON_SVG.contratos}</span>
                 <div>
                     <h2>Contratos</h2>
-                    <p class="page-subtitle">Contratos ativos e vencimentos</p>
+                    <p class="page-subtitle">${normalized.length} contrato(s) · ${abertos.length} em aberto</p>
                 </div>
             </div>
             <div class="page-header-actions">
@@ -108,73 +405,98 @@ export function fillContratosContent(mainContent, contratos) {
                 <button class="primary-btn" id="btn-new-contrato" type="button" ${state.canCreateProposalFunil ? '' : 'disabled title="Peça ao administrador para liberar a criação de contratos."'}>+ Novo</button>
             </div>
         </div>
+        ${normalized.length ? `
+        <div class="ct2-painel" role="group" aria-label="Totais dos contratos">
+            ${painelItem('vencido', 'Vencidos', totais.vencido ? 'is-vencido' : '')}
+            ${painelItem('vence-breve', 'Vencendo em 30 dias', totais['vence-breve'] ? 'is-vence' : '')}
+            ${painelItem('ativo', 'Ativos em dia', 'is-ativo')}
+            ${painelItem('encerrado', 'Encerrados', 'is-encerrado')}
+            ${painelItem('sem-anexo', 'Sem anexo')}
+            ${painelItem('nao-assinado', 'Não assinados')}
+        </div>` : ''}
         <div class="search-bar-wrapper">
             <div class="search-bar-input-group">
                 <span class="search-bar-icon">🔍</span>
                 <input type="text" id="ct-search" placeholder="Buscar cliente, cidade ou vendedor..." class="form-input">
             </div>
         </div>
-        <div class="card visits-filter-card">
-            <div class="visits-filter-header">
-                <strong>Filtros</strong>
+        <div class="card visits-filter-card vf2">
+            <div class="visits-filter-header vf2-head">
+                <div><strong id="ct-filters-title">Filtros</strong></div>
                 <div class="visits-filter-header-actions">
-                    <button type="button" class="text-link" id="ct-filter-clear">Limpar</button>
-                    <button type="button" class="mini-button" id="ct-filter-toggle">Ocultar</button>
+                    <button type="button" class="mini-button visits-filter-toggle" id="ct-filter-toggle" aria-expanded="true" aria-controls="ct-filter-panel">Ocultar</button>
                 </div>
             </div>
-            <div class="visits-filter-grid" id="ct-filter-panel">
-                <div class="form-group">
-                    <label for="ct-situacao">${filterLabelHtml('Situação')}</label>
-                    <select id="ct-situacao">
-                        <option value="">Todas</option>
-                        <option value="vence-breve">Vence em breve</option>
-                        <option value="vencido">Vencido</option>
-                        <option value="ativo">Ativo</option>
-                        <option value="encerrado">Encerrado</option>
-                    </select>
+            <div class="vf2-body" id="ct-filter-panel">
+                <div class="visits-filter-grid vf2-main">
+                    <div class="form-group">
+                        <label for="ct-situacao">${filterLabelHtml('Situação')}</label>
+                        <select id="ct-situacao">
+                            <option value="">Todas</option>
+                            <option value="aberto">Em aberto (não encerrados)</option>
+                            <option value="vence-breve">Vencendo em 30 dias</option>
+                            <option value="vencido">Vencido</option>
+                            <option value="ativo">Ativo em dia</option>
+                            <option value="encerrado">Encerrado</option>
+                        </select>
+                    </div>
+                    ${isAdmGer ? multiCheckFilterFieldHtml('Vendedor', 'ct-vendor') : ''}
+                    ${multiCheckFilterFieldHtml('Cidade', 'ct-cidade', 'Todas')}
+                    <div class="form-group">
+                        <label for="ct-ordem">${filterLabelHtml('Ordenar por')}</label>
+                        <select id="ct-ordem">
+                            <option value="">Urgência</option>
+                            <option value="fim">Data de fim</option>
+                            <option value="cliente">Cliente (A–Z)</option>
+                            <option value="vendedor">Vendedor (A–Z)</option>
+                        </select>
+                    </div>
                 </div>
-                ${multiCheckFilterFieldHtml('Cidade', 'ct-cidade', 'Todas')}
-                ${isAdmGer ? multiCheckFilterFieldHtml('Vendedor', 'ct-vendor') : ''}
-                <div class="form-group">
-                    <label for="ct-anexo">${filterLabelHtml('Anexo')}</label>
-                    <select id="ct-anexo">
-                        <option value="">Todos</option>
-                        <option value="tem">Tem anexo</option>
-                        <option value="falta">Falta anexar</option>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label for="ct-assinado">${filterLabelHtml('Assinado')}</label>
-                    <select id="ct-assinado">
-                        <option value="">Todos</option>
-                        <option value="Sim">Sim</option>
-                        <option value="Nao">Não</option>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label for="ct-pausado">${filterLabelHtml('Pausado')}</label>
-                    <select id="ct-pausado">
-                        <option value="">Todos</option>
-                        <option value="Sim">Sim</option>
-                        <option value="Nao">Não</option>
-                    </select>
+                <button type="button" class="text-link vf2-more-btn" id="ct-filters-more" aria-expanded="false" aria-controls="ct-filters-more-panel">+ Mais filtros (anexo, assinado, pausado)</button>
+                <div class="visits-filter-grid vf2-more" id="ct-filters-more-panel" hidden>
+                    <div class="form-group">
+                        <label for="ct-anexo">${filterLabelHtml('Anexo')}</label>
+                        <select id="ct-anexo">
+                            <option value="">Todos</option>
+                            <option value="tem">Tem anexo</option>
+                            <option value="falta">Falta anexar</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="ct-assinado">${filterLabelHtml('Assinado')}</label>
+                        <select id="ct-assinado">
+                            <option value="">Todos</option>
+                            <option value="Sim">Sim</option>
+                            <option value="Nao">Não</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="ct-pausado">${filterLabelHtml('Pausado')}</label>
+                        <select id="ct-pausado">
+                            <option value="">Todos</option>
+                            <option value="Sim">Sim</option>
+                            <option value="Nao">Não</option>
+                        </select>
+                    </div>
                 </div>
             </div>
+            <div class="vf2-chips" id="ct-filter-chips" hidden><span class="vf2-chips-list" id="ct-filter-chips-list"></span><button type="button" class="text-link" id="ct-filter-clear">Limpar todos</button></div>
         </div>
         <div id="contratos-list-container"></div>
     `;
 
-    const filterToggle = document.getElementById('ct-filter-toggle');
-    const filterPanel = document.getElementById('ct-filter-panel');
-    const isMobile = window.matchMedia('(max-width: 640px)').matches;
-    let collapsed = isMobile;
-    filterPanel.classList.toggle('collapsed', collapsed);
-    filterToggle.textContent = collapsed ? 'Mostrar' : 'Ocultar';
-    filterToggle.addEventListener('click', () => {
-        collapsed = !collapsed;
-        filterPanel.classList.toggle('collapsed', collapsed);
-        filterToggle.textContent = collapsed ? 'Mostrar' : 'Ocultar';
+    wireCompactFilter({
+        toggleId: 'ct-filter-toggle', panelId: 'ct-filter-panel',
+        moreBtnId: 'ct-filters-more', morePanelId: 'ct-filters-more-panel',
+        moreLabel: '+ Mais filtros (anexo, assinado, pausado)', openKey: 'contratoFiltersOpen', moreOpenKey: 'contratoMoreFiltersOpen',
+        moreIds: ['ct-anexo', 'ct-assinado', 'ct-pausado']
     });
+    const CT_FILTER_LABELS = { 'ct-situacao': 'Situação', 'ct-vendor': 'Vendedor', 'ct-cidade': 'Cidade', 'ct-ordem': 'Ordem', 'ct-anexo': 'Anexo', 'ct-assinado': 'Assinado', 'ct-pausado': 'Pausado' };
+    // Quanto de cada seção está aberto (carregamento por partes) e se o
+    // histórico de encerrados está à mostra — sobrevivem ao refiltrar.
+    const PAGINA = 20;
+    let mostrar = { ativo: PAGINA, encerrado: PAGINA };
+    let encerradosAbertos = false;
 
     const renderFiltered = () => {
         const search   = document.getElementById('ct-search')?.value.trim().toLowerCase() || '';
@@ -184,12 +506,32 @@ export function fillContratosContent(mainContent, contratos) {
         const anexoF   = document.getElementById('ct-anexo')?.value || '';
         const assinadoF = document.getElementById('ct-assinado')?.value || '';
         const pausadoF = document.getElementById('ct-pausado')?.value || '';
+        const ordem    = document.getElementById('ct-ordem')?.value || '';
+        renderFilterChips({
+            chipsId: 'ct-filter-chips', listId: 'ct-filter-chips-list', titleId: 'ct-filters-title', labels: CT_FILTER_LABELS,
+            onRemove: (id) => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                el.value = '';
+                syncMultiCheckFilterLabel('ct-cidade-trigger', 'ct-cidade');
+                syncMultiCheckFilterLabel('ct-vendor-trigger', 'ct-vendor');
+                renderFiltered();
+            }
+        });
+        mainContent.querySelectorAll('[data-ct2-painel]').forEach((b) => {
+            const k = b.dataset.ct2Painel;
+            const ativo = (['vencido', 'vence-breve', 'ativo', 'encerrado'].includes(k) && situacao === k && !anexoF && !assinadoF)
+                || (k === 'sem-anexo' && situacao === 'aberto' && anexoF === 'falta' && !assinadoF)
+                || (k === 'nao-assinado' && situacao === 'aberto' && assinadoF === 'Nao' && !anexoF);
+            b.classList.toggle('is-active', !!ativo);
+        });
 
         const filtered = normalized.filter((c) => {
             const matchSearch = !search || [c.cliente, c.cidade, c.unidade, c.vendedor].some((v) => String(v || '').toLowerCase().includes(search));
             const matchCidade = !cidade.length || cidade.includes(c.cidade);
             const matchVendor = !vendor.length || vendor.includes(c.vendedor);
             const matchSituacao = !situacao
+                || (situacao === 'aberto' && !c.encerrado)
                 || (situacao === 'vencido' && c.vencido)
                 || (situacao === 'vence-breve' && c.venceEmBreve)
                 || (situacao === 'ativo' && !c.encerrado && !c.vencido && !c.venceEmBreve)
@@ -220,7 +562,14 @@ export function fillContratosContent(mainContent, contratos) {
             return;
         }
 
-        const sorted = [...filtered].sort((a, b) => (a.diasRestantes ?? 999999) - (b.diasRestantes ?? 999999));
+        const porTexto = (k) => (a, b) => String(a[k] || '').localeCompare(String(b[k] || ''), 'pt-BR');
+        const porUrgencia = (a, b) => (a.diasRestantes ?? 999999) - (b.diasRestantes ?? 999999);
+        const fimMs = (c) => { const [d, m, y] = String(c.fim || '').split('/').map(Number); return y ? new Date(y, m - 1, d).getTime() : Infinity; };
+        const ordenar = ordem === 'cliente' ? (a, b) => porTexto('cliente')(a, b) || porUrgencia(a, b)
+            : ordem === 'vendedor' ? (a, b) => porTexto('vendedor')(a, b) || porUrgencia(a, b)
+            : ordem === 'fim' ? (a, b) => fimMs(a) - fimMs(b)
+            : porUrgencia;
+        const sorted = [...filtered].sort(ordenar);
         const qe = qeActive();
 
         // Mesmo visual do modo normal (alert-card pros vencidos, card simples
@@ -266,26 +615,78 @@ export function fillContratosContent(mainContent, contratos) {
             }
         } else {
             container.classList.remove('qe-layout');
-            // Redesign: separa Vencidos (card de alerta, borda vermelha) de
-            // Em dia (linha simples) — igual à tela de Contratos do mockup —
-            // em vez de uma lista só ordenada por dias restantes.
-            const vencidos = sorted.filter((c) => c.vencido);
-            const emDia = sorted.filter((c) => !c.vencido);
-            // Sub-agrupa por vendedor dentro de Vencidos/Em dia — só quando
-            // tem mais de um vendedor na lista (já filtrada pra "Todos"),
-            // senão vira um cabeçalho repetindo o nome de todo mundo igual.
-            const porVendedor = (list, cardFn) => {
-                const nomes = Array.from(new Set(list.map((c) => c.vendedor || 'Sem vendedor'))).sort();
-                if (nomes.length <= 1) return list.map(cardFn).join('');
-                return nomes.map((nome) => `
-                    <p class="section-label ct-vendor-sublabel">${escapeHtml(nome)}</p>
-                    ${list.filter((c) => (c.vendedor || 'Sem vendedor') === nome).map(cardFn).join('')}
-                `).join('');
+            // Seções por urgência/status. Encerrados nunca entram em "em dia":
+            // têm seção própria, recolhida (histórico), e as seções longas
+            // carregam por partes.
+            const cardHtml = (c) => {
+                const t = tipoContrato(c);
+                const selo = SELO[t];
+                const meta = [c.vendedor, c.cidade].filter(Boolean).map(escapeHtml).join(' · ');
+                const tags = [
+                    c.pausado === 'Sim' && !c.encerrado ? '<span class="ct2-tag">⏸️ Cobrança pausada</span>' : '',
+                    !anexoUrl(c) && !c.encerrado ? '<span class="ct2-tag is-warn">⚠️ Falta anexar</span>' : '',
+                    c.assinado !== 'Sim' && !c.encerrado ? '<span class="ct2-tag">✍️ Não assinado</span>' : ''
+                ].filter(Boolean).join('');
+                const acoes = c.encerrado
+                    ? '<button type="button" class="ct2-acao" data-ct2-acao="retomar">↩️ Retomar</button>'
+                    : `<button type="button" class="ct2-acao" data-ct2-acao="renovar">🔄 Renovar</button>
+                       <button type="button" class="ct2-acao" data-ct2-acao="pausar" title="${c.pausado === 'Sim' ? 'Retomar a cobrança de vencimento' : 'Pausar a cobrança de vencimento'}">${c.pausado === 'Sim' ? '▶️ Retomar' : '⏸️ Pausar'}</button>
+                       <button type="button" class="ct2-acao is-perigo" data-ct2-acao="encerrar">🛑 Encerrar</button>`;
+                return `
+                    <div class="ct2-card ct2-${t}" data-ct2-id="${escapeHtml(c.id)}">
+                        <button type="button" class="ct2-main" data-contrato-id="${escapeHtml(c.id)}">
+                            <span class="ct2-top">
+                                <span class="ct2-cliente">${escapeHtml(c.cliente || 'Cliente não informado')}${c.unidade ? ` <span class="ct2-unidade">— ${escapeHtml(c.unidade)}</span>` : ''}</span>
+                                <span class="status-tag ${selo.cls}">${selo.txt}</span>
+                            </span>
+                            <span class="ct2-prazo">${escapeHtml(prazoRelativo(c))}${c.fim ? ` <span class="ct2-fim">· fim ${escapeHtml(c.fim)}</span>` : ''}</span>
+                            ${meta ? `<span class="ct2-meta">${meta}</span>` : ''}
+                            ${tags ? `<span class="ct2-tags">${tags}</span>` : ''}
+                        </button>
+                        <div class="ct2-acoes">${acoes}${menuAcoesHtml(c)}</div>
+                    </div>`;
             };
+            const vencidos = sorted.filter((c) => c.vencido);
+            const vencendo = sorted.filter((c) => c.venceEmBreve);
+            const ativos = sorted.filter((c) => tipoContrato(c) === 'ativo');
+            const encerrados = [...sorted.filter((c) => c.encerrado)];
+            if (!ordem) {
+                // Histórico: encerrados mais recentes primeiro.
+                const encMs = (c) => { const d = dataEncerramento(c) || c.fim; const [dd, mm, yy] = String(d || '').split('/').map(Number); return yy ? new Date(yy, mm - 1, dd).getTime() : 0; };
+                encerrados.sort((a, b) => encMs(b) - encMs(a));
+            }
+            const faixa = (c) => (c.diasRestantes <= 7 ? 'Até 7 dias' : c.diasRestantes <= 15 ? '8 a 15 dias' : '16 a 30 dias');
+            const vencendoHtml = !ordem
+                ? ['Até 7 dias', '8 a 15 dias', '16 a 30 dias'].map((f) => {
+                    const lista = vencendo.filter((c) => faixa(c) === f);
+                    return lista.length ? `<p class="ct2-faixa">${f} (${lista.length})</p>${lista.map(cardHtml).join('')}` : '';
+                }).join('')
+                : vencendo.map(cardHtml).join('');
+            const secao = (key, titulo, lista, corpo, extra = '') => lista.length ? `
+                <section class="ct2-secao ct2-secao-${key}">
+                    <h3 class="ct2-secao-titulo"><span class="ct2-dot"></span>${titulo} <span class="ct2-secao-n">${lista.length}</span>${extra}</h3>
+                    ${corpo}
+                </section>` : '';
+            const parte = (key, lista) => {
+                const n = Math.min(lista.length, mostrar[key]);
+                return lista.slice(0, n).map(cardHtml).join('')
+                    + (n < lista.length ? `<button type="button" class="secondary-button ct2-mais" data-ct2-mais="${key}">Carregar mais (${lista.length - n} restante${lista.length - n === 1 ? '' : 's'})</button>` : '');
+            };
+            const encAberto = encerradosAbertos || situacao === 'encerrado';
             container.innerHTML = `
-                ${vencidos.length ? `<p class="section-label">Vencidos</p>${porVendedor(vencidos, (c) => alertCardHtml(c, { showPauseBtn: true }))}` : ''}
-                ${emDia.length ? `<p class="section-label">Em dia</p>${porVendedor(emDia, simpleCardHtml)}` : ''}
+                ${secao('vencido', 'Vencidos', vencidos, vencidos.map(cardHtml).join(''))}
+                ${secao('vence', 'Vencendo em 30 dias', vencendo, vencendoHtml)}
+                ${secao('ativo', 'Ativos', ativos, parte('ativo', ativos))}
+                ${secao('encerrado', 'Encerrados', encerrados,
+                    encAberto ? parte('encerrado', encerrados) : '<p class="helper-text ct2-hist-nota">Histórico de contratos encerrados.</p>',
+                    situacao === 'encerrado' ? '' : `<button type="button" class="text-link ct2-hist-toggle" id="ct2-hist-toggle">${encAberto ? 'Ocultar' : 'Mostrar histórico'}</button>`)}
             `;
+            container.querySelector('#ct2-hist-toggle')?.addEventListener('click', () => { encerradosAbertos = !encerradosAbertos; renderFiltered(); });
+            container.querySelectorAll('[data-ct2-mais]').forEach((b) => b.addEventListener('click', () => { mostrar[b.dataset.ct2Mais] += PAGINA; renderFiltered(); }));
+            ligarAcoesContrato(container, (id) => normalizedAtual().find((x) => String(x.id) === String(id)), () => {
+                const el = document.getElementById('main-content');
+                if (el && state.currentPage === 'contratos') fillContratosContent(el, state.contratos);
+            });
         }
 
         container.querySelectorAll('[data-contrato-id]').forEach((btn) => {
@@ -393,15 +794,15 @@ export function fillContratosContent(mainContent, contratos) {
                 <div class="form-group full-width">
                     <label>Ativo</label>
                     <div class="radio-group">
-                        <label class="radio-pill"><input type="radio" name="qe-ct-ativo" value="Sim" ${c.ativo === 'Sim' ? 'checked' : ''}><span>Sim</span></label>
-                        <label class="radio-pill"><input type="radio" name="qe-ct-ativo" value="Nao" ${c.ativo !== 'Sim' ? 'checked' : ''}><span>Não</span></label>
+                        <label class="radio-pill"><input type="radio" name="qe-ct-ativo" value="${c.encerrado ? 'Sim' : escapeHtml(String(c.ativo || 'Sim').trim() || 'Sim')}" ${!c.encerrado ? 'checked' : ''}><span>Sim</span></label>
+                        <label class="radio-pill"><input type="radio" name="qe-ct-ativo" value="${c.encerrado ? escapeHtml(String(c.ativo).trim()) : 'Nao'}" ${c.encerrado ? 'checked' : ''}><span>Não</span></label>
                     </div>
                 </div>
                 <div class="form-group full-width">
                     <label>Assinado</label>
                     <div class="radio-group">
-                        <label class="radio-pill"><input type="radio" name="qe-ct-assinado" value="Sim" ${c.assinado === 'Sim' ? 'checked' : ''}><span>Sim</span></label>
-                        <label class="radio-pill"><input type="radio" name="qe-ct-assinado" value="Nao" ${c.assinado !== 'Sim' ? 'checked' : ''}><span>Não</span></label>
+                        <label class="radio-pill"><input type="radio" name="qe-ct-assinado" value="Sim" ${/^s/i.test(String(c.assinado || '').trim()) ? 'checked' : ''}><span>Sim</span></label>
+                        <label class="radio-pill"><input type="radio" name="qe-ct-assinado" value="Nao" ${!/^s/i.test(String(c.assinado || '').trim()) ? 'checked' : ''}><span>Não</span></label>
                     </div>
                 </div>
                 <div class="form-group full-width">
@@ -547,12 +948,28 @@ export function fillContratosContent(mainContent, contratos) {
         });
     }
 
+    mainContent.querySelectorAll('[data-ct2-painel]').forEach((b) => b.addEventListener('click', () => {
+        const k = b.dataset.ct2Painel;
+        const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+        ['ct-situacao', 'ct-anexo', 'ct-assinado', 'ct-pausado', 'ct-cidade', 'ct-vendor', 'ct-search'].forEach((id) => set(id, ''));
+        syncMultiCheckFilterLabel('ct-cidade-trigger', 'ct-cidade');
+        syncMultiCheckFilterLabel('ct-vendor-trigger', 'ct-vendor');
+        if (['vencido', 'vence-breve', 'ativo', 'encerrado'].includes(k)) set('ct-situacao', k);
+        else if (k === 'sem-anexo') { set('ct-situacao', 'aberto'); set('ct-anexo', 'falta'); }
+        else if (k === 'nao-assinado') { set('ct-situacao', 'aberto'); set('ct-assinado', 'Nao'); }
+        renderFiltered();
+        document.getElementById('contratos-list-container')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }));
+    addDocumentClickListener((e) => {
+        if (!e.target.closest('.ag-more-wrap')) document.querySelectorAll('.ag-more-wrap .visit-agenda-menu.is-open').forEach((m) => m.classList.remove('is-open'));
+    });
+
     wireMultiCheckFilter({ triggerId: 'ct-cidade-trigger', inputId: 'ct-cidade', menuId: 'ct-cidade-menu', options: availableCities });
     if (isAdmGer) {
         wireMultiCheckFilter({ triggerId: 'ct-vendor-trigger', inputId: 'ct-vendor', menuId: 'ct-vendor-menu', options: availableVendors });
     }
 
-    const _ctFilterIds = ['ct-search', 'ct-situacao', 'ct-cidade', 'ct-vendor', 'ct-anexo', 'ct-assinado', 'ct-pausado'];
+    const _ctFilterIds = ['ct-search', 'ct-situacao', 'ct-cidade', 'ct-vendor', 'ct-anexo', 'ct-assinado', 'ct-pausado', 'ct-ordem'];
     const _ctTextFilterIds = new Set(['ct-search']);
     const _debouncedFilter = debounce(renderFiltered, 250);
     _ctFilterIds.forEach((id) => {
@@ -594,6 +1011,7 @@ export function fillContratosContent(mainContent, contratos) {
 
 export async function renderContratosPage() {
     ensureStyles('proposals');
+    ensureStyles('visits'); // filtro compacto (vf2-*), menu ⋯ e modais
     // Edição rápida sempre começa desligada — o usuário liga clicando.
     try { localStorage.removeItem('contratos_quick_edit'); } catch (e) {}
     const mainContent = document.getElementById('main-content');
@@ -640,6 +1058,7 @@ export async function renderContratosPage() {
 
 export async function renderContratoDetailPage(id) {
     ensureStyles('proposals');
+    ensureStyles('visits'); // menu ⋯ e modais
     const mainContent = document.getElementById('main-content');
     // A lista deixa um botão de "voltar ao topo" pra trás (só o próprio
     // addScrollTop remove o anterior, e essa página não chama de novo).
@@ -665,13 +1084,23 @@ export async function renderContratoDetailPage(id) {
                 Voltar
             </button>
             <h2>Detalhes do Contrato</h2>
-            <div class="header-actions-group">
+            <div class="header-actions-group" data-ct2-id="${escapeHtml(contrato.id)}">
                 ${contrato.cliente ? `<button type="button" class="mini-button mini-button-icon" id="contrato-c360" aria-label="Cliente 360°" title="Ver histórico completo do cliente">${actionIcon('user')}</button>` : ''}
-                <button type="button" class="mini-button" id="edit-contrato">Editar</button>
-                <button type="button" class="mini-button" id="toggle-encerrar-contrato">${contrato.encerrado ? 'Reativar' : 'Encerrar'}</button>
                 ${anexoUrl(contrato) ? `<button type="button" class="mini-button mini-button-icon mini-button-whatsapp" id="ver-anexo-contrato" aria-label="Ver PDF do contrato" title="Ver PDF do contrato">${actionIcon('file')}</button>` : ''}
-                ${state.canDelete ? `<button type="button" class="mini-button mini-button-icon mini-button-danger" id="delete-contrato" aria-label="Apagar" title="Apagar">${actionIcon('trash')}</button>` : ''}
+                <button type="button" class="mini-button" id="edit-contrato">Editar</button>
+                ${menuAcoesHtml(contrato, { naDetalhe: true })}
             </div>
+        </div>
+        <div class="ct2-detalhe-acoes" data-ct2-id="${escapeHtml(contrato.id)}">
+            <span class="status-tag ${SELO[tipoContrato(contrato)].cls}">${SELO[tipoContrato(contrato)].txt}</span>
+            <span class="ct2-prazo">${escapeHtml(prazoRelativo(contrato))}</span>
+            <span class="ct2-detalhe-botoes">
+                ${contrato.encerrado
+                    ? '<button type="button" class="mini-button" data-ct2-acao="retomar">↩️ Retomar contrato</button>'
+                    : `<button type="button" class="mini-button" data-ct2-acao="renovar">🔄 Renovar</button>
+                       <button type="button" class="mini-button" data-ct2-acao="pausar">${contrato.pausado === 'Sim' ? '▶️ Retomar cobrança' : '⏸️ Pausar'}</button>
+                       <button type="button" class="mini-button mini-button-danger" data-ct2-acao="encerrar">🛑 Encerrar</button>`}
+            </span>
         </div>
         ${contrato.encerrado ? `
         <div class="alert-banner alert-banner-ok">
@@ -734,26 +1163,14 @@ export async function renderContratoDetailPage(id) {
     document.getElementById('back-contratos').addEventListener('click', () => navigateTo('contratos'));
     document.getElementById('contrato-c360')?.addEventListener('click', () => navigateTo('cliente-360', { cliente: contrato.cliente }));
     document.getElementById('edit-contrato').addEventListener('click', () => navigateTo('contrato-edit', { contrato }));
-    document.getElementById('toggle-encerrar-contrato')?.addEventListener('click', async (event) => {
-        const vaiEncerrar = !contrato.encerrado;
-        const msg = vaiEncerrar
-            ? `Encerrar o contrato de "${contrato.cliente || 'cliente'}"? Ele para de cobrar vencimento em qualquer lugar do app (lista, dashboard e aviso por WhatsApp).`
-            : `Reativar o contrato de "${contrato.cliente || 'cliente'}"? Ele volta a contar o vencimento normalmente.`;
-        if (!confirm(msg)) return;
-        const btn = event.currentTarget;
-        setSaving(true, btn, vaiEncerrar ? 'Encerrando...' : 'Reativando...');
-        const novoAtivo = vaiEncerrar ? 'Nao' : 'Sim';
-        const r = await attemptOrQueue('updateContrato', { id: contrato.id, ativo: novoAtivo, user: state.currentUser }, { entity: 'contratos', tempId: String(contrato.id) }).catch(() => null);
-        if (r && (r.status === 'success' || r.status === 'queued')) {
-            saveCache('contratos', null);
-            const idx = (state.contratos || []).findIndex((x) => String(x.id || x.Id) === String(contrato.id));
-            if (idx >= 0) state.contratos[idx] = r.contrato || { ...state.contratos[idx], ativo: novoAtivo, Ativo: novoAtivo };
-            showToast(vaiEncerrar ? 'Contrato encerrado.' : 'Contrato reativado.');
-            renderContratoDetailPage(contrato.id);
-        } else {
-            showToast((r && r.message) || 'Não foi possível atualizar o contrato.', true);
-            setSaving(false, btn);
-        }
+    // Ações (Renovar, Pausar, Encerrar/Retomar e o menu ⋯) — mesmas funções
+    // dos cartões da lista; depois de salvar, redesenha este detalhe.
+    ligarAcoesContrato(mainContent, () => contrato, (acao) => {
+        if (acao === 'apagar') { navigateTo('contratos'); return; }
+        renderContratoDetailPage(contrato.id);
+    });
+    addDocumentClickListener((e) => {
+        if (!e.target.closest('.ag-more-wrap')) document.querySelectorAll('.ag-more-wrap .visit-agenda-menu.is-open').forEach((m) => m.classList.remove('is-open'));
     });
     document.getElementById('ver-anexo-contrato')?.addEventListener('click', () => openExternal(anexoUrl(contrato)));
     document.getElementById('ver-contrato-pdf')?.addEventListener('click', () => openExternal(anexoUrl(contrato)));
@@ -784,21 +1201,6 @@ export async function renderContratoDetailPage(id) {
             onEach: async (item) => { detailAnexosList.push(item); renderDetailAnexos(); await persistDetailAnexos(); }
         });
     });
-    document.getElementById('delete-contrato')?.addEventListener('click', async (event) => {
-        if (!confirm(`Apagar o contrato de "${contrato.cliente || 'cliente'}"? Essa ação não pode ser desfeita.`)) return;
-        const btn = event.currentTarget;
-        setSaving(true, btn, 'Apagando...');
-        const result = await callAPI('deleteContrato', { id: contrato.id, user: state.currentUser });
-        if (result && result.status === 'success') {
-            state.contratos = (state.contratos || []).filter((c) => String(c.id) !== String(contrato.id));
-            saveCache('contratos', state.contratos);
-            showToast('Contrato apagado.');
-            navigateTo('contratos');
-        } else {
-            showToast((result && result.message) || 'Não foi possível apagar o contrato.', true);
-            setSaving(false, btn);
-        }
-    });
 }
 
 
@@ -827,6 +1229,14 @@ export async function renderContratoFormPage(contrato) {
     const fdResult = await ensureFormData();
     const cidades = (fdResult.data && fdResult.data.cidades) || [];
     const clientes = (fdResult.data && fdResult.data.clientes) || [];
+    const vendedoresLista = ((fdResult.data && fdResult.data.vendedores) || []).map((v) => v.nome).filter(Boolean);
+    // Status/Assinado vêm da planilha de vários jeitos ("SIM", "Não"...) —
+    // compara sem depender de maiúscula/acento, com a MESMA regra do
+    // detalhe (encerrado = Ativo "Nao"), pra edição abrir igual ao que o
+    // detalhe mostra. Salvar sem mexer mantém o valor gravado.
+    const ativoValorSim = normalized.encerrado ? 'Sim' : (String(normalized.ativo || 'Sim').trim() || 'Sim');
+    const ativoValorNao = normalized.encerrado ? String(normalized.ativo).trim() : 'Nao';
+    const assinadoSim = /^s/i.test(String(normalized.assinado || '').trim());
 
     const wrapper = document.getElementById('contrato-form-wrapper');
     wrapper.innerHTML = `
@@ -851,7 +1261,10 @@ export async function renderContratoFormPage(contrato) {
             </div>
             <div class="form-group">
                 <label for="ctf-vendedor">Vendedor</label>
-                <input type="text" id="ctf-vendedor" value="${escapeHtml(normalized.vendedor || state.currentUser.name)}" ${isAdmGer ? '' : 'readonly'}>
+                ${isAdmGer ? `<div class="searchable-select">
+                    <input type="text" id="ctf-vendedor" value="${escapeHtml(normalized.vendedor || state.currentUser.name)}" placeholder="Escolha o vendedor" autocomplete="off">
+                    <div class="searchable-select-menu" id="ctf-vendedor-menu"></div>
+                </div>` : `<input type="text" id="ctf-vendedor" value="${escapeHtml(normalized.vendedor || state.currentUser.name)}" readonly>`}
             </div>
             <div class="form-row-pair full-width">
                 <div class="form-group">
@@ -866,17 +1279,18 @@ export async function renderContratoFormPage(contrato) {
             <div class="form-group full-width">
                 <label>Assinado</label>
                 <div class="radio-group">
-                    <label class="radio-pill"><input type="radio" name="ctf-assinado" value="Sim" ${normalized.assinado === 'Sim' ? 'checked' : ''}><span>Sim</span></label>
-                    <label class="radio-pill"><input type="radio" name="ctf-assinado" value="Nao" ${normalized.assinado !== 'Sim' ? 'checked' : ''}><span>Não</span></label>
+                    <label class="radio-pill"><input type="radio" name="ctf-assinado" value="Sim" ${assinadoSim ? 'checked' : ''}><span>Sim</span></label>
+                    <label class="radio-pill"><input type="radio" name="ctf-assinado" value="Nao" ${!assinadoSim ? 'checked' : ''}><span>Não</span></label>
                 </div>
             </div>
             ${isEdit ? `
             <div class="form-group full-width">
-                <label>Ativo</label>
+                <label>Status</label>
                 <div class="radio-group">
-                    <label class="radio-pill"><input type="radio" name="ctf-ativo" value="Sim" ${normalized.ativo === 'Sim' ? 'checked' : ''}><span>Sim</span></label>
-                    <label class="radio-pill"><input type="radio" name="ctf-ativo" value="Nao" ${normalized.ativo !== 'Sim' ? 'checked' : ''}><span>Não</span></label>
+                    <label class="radio-pill"><input type="radio" name="ctf-ativo" value="${escapeHtml(ativoValorSim)}" ${!normalized.encerrado ? 'checked' : ''}><span>Ativo</span></label>
+                    <label class="radio-pill"><input type="radio" name="ctf-ativo" value="${escapeHtml(ativoValorNao)}" ${normalized.encerrado ? 'checked' : ''}><span>Encerrado</span></label>
                 </div>
+                <p class="field-helper-text">Pra encerrar com data e motivo registrados, prefira o botão "Encerrar" no detalhe.</p>
             </div>` : ''}
             <div class="form-group full-width">
                 <label>Enviar aviso de vencimento</label>
@@ -923,6 +1337,12 @@ export async function renderContratoFormPage(contrato) {
     `;
 
     initializeSearchableInput({ input: document.getElementById('ctf-cidade'), menu: document.getElementById('ctf-cidade-menu'), items: cidades });
+    if (isAdmGer) {
+        // Lista controlada (cadastro de vendedores). Se o contrato tiver um
+        // nome que não está mais no cadastro, ele continua aparecendo.
+        const atual = normalized.vendedor || state.currentUser.name;
+        initializeSearchableInput({ input: document.getElementById('ctf-vendedor'), menu: document.getElementById('ctf-vendedor-menu'), items: vendedoresLista.includes(atual) || !atual ? vendedoresLista : [atual, ...vendedoresLista] });
+    }
     // Escolher um cliente já cadastrado preenche a cidade sozinho —
     // allowFreeText porque o contrato também vale pra quem ainda não tem
     // cadastro. Busca considera o Nome Fantasia; o campo grava o nome que
