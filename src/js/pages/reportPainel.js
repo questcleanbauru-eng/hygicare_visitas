@@ -13,6 +13,7 @@ import { escapeHtml, titleCase, parseDisplayDate, normalizeVisit, normalizePropo
 import { loadingState, showToast, shareWhatsApp } from '../utils/dom.js';
 import { ensureStyles, renderBreadcrumb } from '../utils/ui.js';
 import { downloadXLSXMulti } from '../utils/xlsxWriter.js';
+import { PdfDoc, entregarPdf, larguraTexto } from '../utils/pdfWriter.js';
 
 const DIA = 86400000;
 const PAGE = 10;
@@ -400,9 +401,9 @@ export async function renderReportPainelPage() {
                 <div class="rpt-export-menu" id="rpt-export-menu" role="menu" hidden>
                     <p class="rpt-export-scope" id="rpt-export-scope"></p>
                     <button type="button" role="menuitem" data-rpt-export="whatsapp">💬 Compartilhar via WhatsApp <small>texto com o resumo da tela</small></button>
-                    <button type="button" role="menuitem" data-rpt-export="pdf">📄 Baixar PDF <small>relatório completo (todas as abas), menos o que estiver oculto</small></button>
+                    <button type="button" role="menuitem" data-rpt-export="pdf">📄 Baixar PDF <small>arquivo com todas as abas, menos o que estiver oculto</small></button>
                     <button type="button" role="menuitem" data-rpt-export="excel">📥 Baixar Excel <small>visitas, propostas e funil do período (uma aba cada)</small></button>
-                    <button type="button" role="menuitem" data-rpt-export="print">🖨️ Imprimir <small>mesmo conteúdo do PDF</small></button>
+                    <button type="button" role="menuitem" data-rpt-export="print">🖨️ Imprimir <small>abre a impressão do navegador</small></button>
                 </div>
             </div>
         </div>
@@ -741,6 +742,251 @@ function baixarExcel() {
     showToast(`Excel gerado: ${r.visitas.length} visita(s), ${r.propostas.length} proposta(s), ${r.funil.length} do funil.`);
 }
 
+// ── PDF de verdade (pdfWriter.js) — mesmo conteúdo da tela: todas as abas,
+// menos as seções ocultas. As listas saem inteiras (no papel não tem "Ver
+// mais"), exceto "Últimas visitas", que sai com o que está aberto na tela.
+const AZUL = '#2563eb', CINZA = '#64748b', TEXTO = '#0f172a', BORDA = '#e2e8f0', VERM = '#dc2626', FDS = '#94a3b8';
+
+function gerarPdfRelatorio() {
+    const f = filtros();
+    const r = recortarAtual();
+    const ctx = _ctxAtual;
+    if (!r || !ctx) return null;
+    const doc = new PdfDoc();
+    const M = 40, CW = doc.W - 2 * M, TOPO = 46, BASE = doc.H - 48;
+    let y = TOPO;
+    const precisa = (h) => { if (y + h > BASE) { doc.novaPagina(); y = TOPO; } };
+    const tituloSecao = (t) => {
+        precisa(75); // título nunca fica sozinho no pé da página
+        y += 10;
+        doc.texto(M, y + 10, t, { size: 12, bold: true });
+        y += 16;
+        doc.linha(M, y, M + CW, y, { color: BORDA });
+        y += 10;
+    };
+    const vazio = (t) => { precisa(16); doc.texto(M, y + 9, t, { size: 9, color: CINZA }); y += 16; };
+
+    const hbars = (entries, limite = 10) => {
+        if (!entries.length) return vazio('Nada no período.');
+        let lista = entries;
+        if (entries.length > limite + 1) { const resto = entries.slice(limite); lista = [...entries.slice(0, limite), [`Outros (${resto.length})`, resto.reduce((a, e) => a + e[1], 0)]]; }
+        const max = escala(Math.max(...lista.map((e) => e[1])));
+        const xBar = M + 170, wBar = CW - 170 - 34;
+        lista.forEach(([k, v]) => {
+            precisa(16);
+            doc.texto(M, y + 9, titleCase(k), { size: 9, maxW: 162 });
+            doc.retangulo(xBar, y + 1, wBar, 9, { fill: '#f1f5f9' });
+            doc.retangulo(xBar, y + 1, Math.max(1.5, wBar * v / max), 9, { fill: AZUL });
+            doc.texto(M + CW, y + 9, String(v), { size: 9, bold: true, align: 'right' });
+            y += 15;
+        });
+        precisa(14);
+        doc.linha(xBar, y, xBar + wBar, y, { color: CINZA, width: 0.5 });
+        [0, max / 2, max].forEach((t, i) => doc.texto(xBar + wBar * i / 2, y + 9, Number.isInteger(t) ? String(t) : t.toFixed(1).replace('.', ','), { size: 7, color: CINZA, align: i === 0 ? 'left' : i === 2 ? 'right' : 'center' }));
+        y += 16;
+    };
+
+    const vbars = (serie) => {
+        const { pontos, unidade } = serie;
+        const altura = 110, xEixo = M + 22, larg = CW - 22;
+        precisa(altura + 50);
+        const max = escala(Math.max(0, ...pontos.map((p) => p.n)));
+        const topo = y + 12, chao = topo + altura;
+        [0, 0.5, 1].forEach((fr) => {
+            const yy = chao - altura * fr;
+            doc.linha(xEixo, yy, xEixo + larg, yy, fr === 0 ? { color: CINZA, width: 0.6 } : { color: BORDA, width: 0.5, dash: [2, 2] });
+            const t = max * fr;
+            doc.texto(xEixo - 4, yy + 3, Number.isInteger(t) ? String(t) : t.toFixed(1).replace('.', ','), { size: 7, color: CINZA, align: 'right' });
+        });
+        const passo = larg / pontos.length;
+        const wb = Math.min(18, passo * 0.7);
+        pontos.forEach((p, i) => {
+            const cx = xEixo + passo * i + passo / 2;
+            const h = altura * p.n / max;
+            if (h > 0) doc.retangulo(cx - wb / 2, chao - h, wb, h, { fill: p.fds ? FDS : AZUL });
+            doc.texto(cx, chao - h - 3, p.futuro && !p.n ? '–' : String(p.n), { size: pontos.length > 20 ? 6 : 7, bold: p.n > 0, color: p.n > 0 ? AZUL : CINZA, align: 'center' });
+            const partes = String(p.label).split('<br>');
+            partes.forEach((t, j) => doc.texto(cx, chao + 9 + j * 8, t, { size: pontos.length > 20 ? 5.5 : 6.5, color: p.fds ? FDS : CINZA, align: 'center' }));
+        });
+        y = chao + 28;
+        precisa(12);
+        doc.texto(M, y, unidade === 'dia' ? 'Um ponto por dia do período, fins de semana em cinza; "–" = dia que ainda não chegou.' : 'Total por semana (domingo a sábado) dentro do período.', { size: 7, color: CINZA });
+        y += 10;
+    };
+
+    const tabela = (cab, linhas, larguras, alinhar) => {
+        const xs = []; let acc = M;
+        larguras.forEach((w) => { xs.push(acc); acc += w * CW; });
+        const linhaTab = (cols, bold, fundo) => {
+            precisa(16);
+            if (fundo) doc.retangulo(M, y, CW, 15, { fill: fundo });
+            cols.forEach((c, i) => {
+                const w = larguras[i] * CW;
+                const dir = alinhar[i] === 'r';
+                doc.texto(dir ? xs[i] + w - 4 : xs[i] + 4, y + 10.5, String(c), { size: 8.5, bold, maxW: w - 8, align: dir ? 'right' : 'left', color: bold ? CINZA : TEXTO });
+            });
+            y += 15;
+            doc.linha(M, y, M + CW, y, { color: BORDA, width: 0.4 });
+        };
+        linhaTab(cab, true, '#f8fafc');
+        linhas.forEach((l) => linhaTab(l, false));
+        y += 4;
+    };
+
+    const item = (titulo, data, meta, obs, { vermelho = false, status = '' } = {}) => {
+        const h = 26 + (obs ? 10 : 0);
+        precisa(h + 4);
+        if (vermelho) doc.retangulo(M, y, 2, h - 4, { fill: VERM });
+        const direita = [status, data].filter(Boolean).join('  ·  ');
+        const wDir = direita ? Math.min(220, larguraTexto(direita, 8, false)) : 0;
+        doc.texto(M + 8, y + 10, titulo, { size: 9.5, bold: true, maxW: CW - 16 - wDir - 10 });
+        if (direita) doc.texto(M + CW - 4, y + 10, direita, { size: 8, color: vermelho ? VERM : CINZA, align: 'right' });
+        if (meta) doc.texto(M + 8, y + 21, meta, { size: 8, color: CINZA, maxW: CW - 16 });
+        if (obs) doc.texto(M + 8, y + 31, obs, { size: 8, color: '#475569', maxW: CW - 16 });
+        y += h;
+        doc.linha(M, y - 2, M + CW, y - 2, { color: BORDA, width: 0.4 });
+        y += 2;
+    };
+
+    const kpisPdf = (lista) => {
+        precisa(56);
+        const gap = 8, w = (CW - gap * (lista.length - 1)) / lista.length;
+        lista.forEach((k, i) => {
+            const x = M + i * (w + gap);
+            doc.retangulo(x, y, w, 48, { fill: k.alerta ? '#fef2f2' : '#ffffff', stroke: k.alerta ? '#fecaca' : BORDA });
+            doc.texto(x + 8, y + 20, String(k.valor), { size: 17, bold: true, color: k.alerta ? VERM : TEXTO });
+            doc.texto(x + 8, y + 32, k.rotulo, { size: 8, bold: true, color: CINZA, maxW: w - 12 });
+            if (k.sub) doc.texto(x + 8, y + 42, k.sub, { size: 7, color: k.alerta ? VERM : CINZA, maxW: w - 12 });
+        });
+        y += 60;
+    };
+
+    const ativo = (t) => !estaOculta(t);
+    const visitaPdf = (v, comVend, retPorVisita) => {
+        const ret = retPorVisita && retPorVisita.get(String(v.id));
+        const obs = ret ? `Próximo passo: retorno em ${ret.dataAgendada}${ret.observacao ? ' — ' + resumoObs(ret.observacao, 80) : ''}` : (resumoObs(v.observacao, 140) ? 'Obs.: ' + resumoObs(v.observacao, 140) : '');
+        item(titleCase(v.cliente) || '-', `${v.dataVisita || '-'}${v.horario ? ' ' + v.horario : ''}`, [titleCase(v.cidade), v.tipoVisita, comVend ? titleCase(v.vendedorGerente) : ''].filter(Boolean).join(' · '), obs);
+    };
+    const retornoPorVisita = new Map();
+    r.retornosDoVend.forEach((x) => { if (x.visitaOrigemId && String(x.status || 'Pendente') === 'Pendente') retornoPorVisita.set(String(x.visitaOrigemId), x); });
+    const propostasPdf = (comVend) => r.propostas.length
+        ? r.propostas.forEach((p) => item(titleCase(p.cliente) || '-', p.data || '-', [titleCase(p.cidade), p.foco, comVend ? titleCase(p.vendedor) : ''].filter(Boolean).join(' · '), '', { status: p.status || '-' }))
+        : vazio('Nenhuma proposta no período.');
+    const funilPdf = (comVend) => r.funil.length
+        ? r.funil.forEach((x) => { const vl = parseCurrencyBR(x.vlMensal); item(titleCase(x.cliente) || '-', x.data || '-', [titleCase(x.cidade), vl ? vl.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) + '/mês' : '', comVend ? titleCase(x.vendedor) : ''].filter(Boolean).join(' · '), '', { status: x.status || '-' }); })
+        : vazio('Nenhuma oportunidade criada no período.');
+
+    // Cabeçalho
+    doc.texto(M, y + 8, 'HYGICARE', { size: 9, bold: true, color: AZUL });
+    y += 12;
+    if (f.modelo === 'vendedor') {
+        const nome = titleCase(f.vendedor);
+        const gerente = gerenteDe(ctx, f.vendedor);
+        doc.texto(M, y + 18, `Olá, ${nome.split(' ')[0] || nome}!`, { size: 18, bold: true });
+        y += 26;
+        [`Relatório de ${nome}`, gerente ? `Gerente responsável: ${gerente}` : '', `Período: ${periodoTexto(f)}`].filter(Boolean).forEach((l) => { doc.texto(M, y + 9, l, { size: 9.5, color: CINZA }); y += 13; });
+        y += 6;
+        const atr = r.pendentes.filter((x) => parseDisplayDate(x.dataAgendada) < r.h).length;
+        kpisPdf([
+            { valor: r.visitas.length, rotulo: 'Visitas' },
+            { valor: r.propostas.length, rotulo: 'Propostas' },
+            { valor: r.pendentes.length, rotulo: 'Retornos pendentes', sub: atr ? `${atr} atrasado(s)` : 'nenhum atrasado', alerta: atr > 0 }
+        ]);
+        if (ativo('Últimas visitas')) {
+            tituloSecao('Últimas visitas');
+            const n = Math.min(r.visitas.length, _paginas.ultimas || 5);
+            if (n) r.visitas.slice(0, n).forEach((v) => visitaPdf(v, false, retornoPorVisita)); else vazio('Nenhuma visita no período.');
+            if (r.visitas.length > n) { precisa(12); doc.texto(M, y + 8, `Mostrando ${n} de ${r.visitas.length} visitas do período.`, { size: 7.5, color: CINZA }); y += 12; }
+        }
+        if (ativo('Próximas ações')) {
+            tituloSecao(`Próximas ações (${r.proximas.length})`);
+            if (r.proximas.length) r.proximas.forEach((x) => { const d = parseDisplayDate(x.dataAgendada); const atrasado = d && d < r.h; item(titleCase(x.cliente) || '-', `${x.dataAgendada || '-'}${atrasado ? ' · atrasado' : ''}`, titleCase(x.cidade), resumoObs(x.observacao), { vermelho: atrasado }); });
+            else vazio('Nenhum retorno pendente.');
+        }
+        if (ativo('Propostas')) { tituloSecao(`Propostas (${r.propostas.length})`); propostasPdf(false); }
+        if (ativo('Funil')) { tituloSecao(`Funil (${r.funil.length})`); funilPdf(false); }
+    } else {
+        const vendedoresIncluidos = new Set([...r.visitas.map((v) => titleCase(v.vendedorGerente)), ...r.propostas.map((p) => titleCase(p.vendedor)), ...r.funil.map((x) => titleCase(x.vendedor))].filter(Boolean)).size;
+        doc.texto(M, y + 18, 'Visão da equipe', { size: 18, bold: true });
+        y += 26;
+        [`Período: ${periodoTexto(f)}`, f.vendedor ? `Vendedor: ${titleCase(f.vendedor)}` : `${vendedoresIncluidos} vendedor(es) com atividade no período`].forEach((l) => { doc.texto(M, y + 9, l, { size: 9.5, color: CINZA }); y += 13; });
+        y += 6;
+        const ganhas = r.propostas.filter(ganha).length;
+        const atr = r.pendentes.filter((x) => parseDisplayDate(x.dataAgendada) < r.h).length;
+        kpisPdf([
+            { valor: r.visitas.length, rotulo: 'Visitas' },
+            { valor: r.propostas.length, rotulo: 'Propostas' },
+            { valor: r.propostas.length ? Math.round(ganhas / r.propostas.length * 100) + '%' : '—', rotulo: 'Conversão', sub: r.propostas.length ? `${ganhas} ganha(s) de ${r.propostas.length}` : 'sem propostas no período' },
+            { valor: r.pendentes.length, rotulo: 'Retornos pendentes', sub: atr ? `${atr} atrasado(s)` : 'nenhum atrasado', alerta: atr > 0 }
+        ]);
+        const serie = serieTemporal(r.visitas, r.de, r.ate);
+        if (ativo(`Visitas por ${serie.unidade}`)) { tituloSecao(`Visitas por ${serie.unidade}`); vbars(serie); }
+        if (!f.vendedor) {
+            const temRanking = Object.keys(ctx.metas).some((n) => r.visitas.some((v) => titleCase(v.vendedorGerente) === n));
+            const tit = temRanking ? 'Ranking de vendedores' : 'Visitas e propostas por vendedor';
+            if (ativo(tit)) {
+                tituloSecao(tit);
+                const nomes = Array.from(new Set([...r.visitas.map((v) => titleCase(v.vendedorGerente)), ...r.propostas.map((p) => titleCase(p.vendedor))].filter(Boolean)));
+                const ate0 = new Date(r.ate); ate0.setHours(0, 0, 0, 0);
+                const dias = Math.round((ate0 - r.de) / DIA) + 1;
+                const linhas = nomes.map((n) => {
+                    const vis = r.visitas.filter((v) => titleCase(v.vendedorGerente) === n).length;
+                    const prop = r.propostas.filter((p) => titleCase(p.vendedor) === n).length;
+                    const meta = ctx.metas[n] ? Math.max(1, Math.round(ctx.metas[n] * dias / 30)) : 0;
+                    return { n, vis, prop, meta, pct: meta ? Math.round(vis / meta * 100) : null };
+                }).sort((a, b) => (temRanking ? ((b.pct ?? -1) - (a.pct ?? -1)) : 0) || b.vis - a.vis || a.n.localeCompare(b.n, 'pt-BR'));
+                if (temRanking) {
+                    tabela(['#', 'Vendedor', 'Visitas', 'Meta*', '%', 'Propostas'], linhas.map((l, i) => [l.pct !== null ? `${i + 1}º` : '', l.n, l.vis, l.meta || '', l.pct !== null ? l.pct + '%' : '', l.prop]), [0.07, 0.43, 0.12, 0.12, 0.12, 0.14], ['l', 'l', 'r', 'r', 'r', 'r']);
+                    precisa(12); doc.texto(M, y + 6, `*Meta proporcional ao período: meta mensal de visitas × ${dias} dia(s) ÷ 30.`, { size: 7, color: CINZA }); y += 12;
+                } else {
+                    tabela(['Vendedor', 'Visitas', 'Propostas'], linhas.map((l) => [l.n, l.vis, l.prop]), [0.6, 0.2, 0.2], ['l', 'r', 'r']);
+                }
+            }
+            if (ativo('Visitas por vendedor')) { tituloSecao('Visitas por vendedor'); hbars(contar(r.visitas, (v) => titleCase(v.vendedorGerente)), 15); }
+        }
+        if (ativo('Visitas por tipo')) { tituloSecao('Visitas por tipo'); hbars(contar(r.visitas, (v) => v.tipoVisita)); }
+        if (ativo('Visitas por cidade')) { tituloSecao('Visitas por cidade'); hbars(contar(r.visitas, (v) => titleCase(v.cidade))); }
+        if (ativo('Funil da equipe — etapas')) {
+            tituloSecao('Funil da equipe — etapas');
+            const cont = new Map();
+            r.funil.forEach((x) => { const k = String(x.status || '').trim().toUpperCase() || 'SEM STATUS'; cont.set(k, (cont.get(k) || 0) + 1); });
+            const ordem = [...FUNIL_ETAPAS.filter((k) => cont.has(k)), ...[...cont.keys()].filter((k) => !FUNIL_ETAPAS.includes(k))];
+            hbars(ordem.map((k) => [FUNIL_ROTULOS[k] || titleCase(k), cont.get(k)]), 20);
+        }
+        if (ativo('Top clientes')) {
+            tituloSecao('Top clientes (2 visitas ou mais)');
+            const lista = contar(r.visitas, (v) => titleCase(v.cliente)).filter(([, n]) => n >= 2);
+            if (!lista.length) vazio('Nenhum cliente com 2 ou mais visitas no período.');
+            else {
+                const corte = lista.length > 5 ? lista[4][1] : 0;
+                const mostrar = lista.filter(([, n], i) => i < 5 || n === corte);
+                let pos = 0, ant = null;
+                tabela(['#', 'Cliente', 'Visitas'], mostrar.map(([c, n], i) => {
+                    if (n !== ant) { pos = i + 1; ant = n; }
+                    const emp = mostrar.filter(([, m]) => m === n).length > 1;
+                    return [`${pos}º`, c + (emp ? ' (empate)' : ''), n];
+                }), [0.08, 0.72, 0.2], ['l', 'l', 'r']);
+            }
+        }
+        const comVend = !f.vendedor;
+        if (ativo('Histórico de visitas')) { tituloSecao(`Histórico de visitas (${r.visitas.length})`); if (r.visitas.length) r.visitas.forEach((v) => visitaPdf(v, comVend, retornoPorVisita)); else vazio('Nenhuma visita no período.'); }
+        if (ativo('Propostas')) { tituloSecao(`Propostas (${r.propostas.length})`); propostasPdf(comVend); }
+        if (ativo('Funil')) { tituloSecao(`Funil (${r.funil.length})`); funilPdf(comVend); }
+    }
+
+    // Rodapé em todas as páginas
+    const gerado = `Gerado por ${state.currentUser?.name || ''} em ${new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}`;
+    const total = doc.paginas.length;
+    doc.paginas.forEach((pg, i) => {
+        doc.atual = pg;
+        doc.linha(M, doc.H - 34, M + CW, doc.H - 34, { color: BORDA, width: 0.5 });
+        doc.texto(M, doc.H - 22, `Hygicare · ${f.modelo === 'vendedor' ? 'Relatório do vendedor' : 'Visão da equipe'} · ${periodoTexto(f)}`, { size: 7, color: CINZA, maxW: CW * 0.6 });
+        doc.texto(M + CW, doc.H - 22, `${gerado} · página ${i + 1} de ${total}`, { size: 7, color: CINZA, align: 'right' });
+    });
+    const nome = `relatorio-${f.modelo === 'vendedor' ? 'vendedor-' + titleCase(f.vendedor).replace(/\s+/g, '-') : 'equipe'}-${f.de}_a_${f.ate}.pdf`;
+    return { bytes: doc.bytes(), nome };
+}
+
 let _ctxAtual = null;
 function recortarAtual() { return _ctxAtual && _ctxAtual.dados ? recortar(_ctxAtual.dados, filtros()) : null; }
 
@@ -775,7 +1021,17 @@ function wireExportMenu(mainContent) {
         // (mesmo 0) o iPhone/Android consideram que não veio do usuário e
         // ignoram em silêncio, e a janela não abre. Mesmo jeito que
         // Manutenção/Relatório Técnico já fazem.
-        if (tipo === 'pdf') showToast('Na janela que abrir, escolha "Salvar como PDF".');
+        if (tipo === 'pdf') {
+            // Arquivo .pdf gerado aqui mesmo (sem depender da janela de
+            // impressão, que não abre no iPhone com o app instalado).
+            // Gerado e entregue no mesmo toque — o iOS só deixa abrir o
+            // menu de compartilhar se vier direto do toque.
+            let pdf = null;
+            try { pdf = gerarPdfRelatorio(); } catch (e) { console.error(e); }
+            if (!pdf) { showToast('Não foi possível gerar o PDF.', true); return; }
+            entregarPdf(pdf.bytes, pdf.nome, 'Relatório Hygicare').then((r) => { if (r === 'baixado') showToast('PDF baixado.'); });
+            return;
+        }
         imprimir();
     }));
 }

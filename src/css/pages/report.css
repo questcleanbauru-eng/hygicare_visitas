@@ -526,3 +526,14 @@
 }
 .rpt-ctrl-head { width: 100%; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .rpt-controls.is-collapsed .rpt-sec-chev { transform: rotate(-90deg); }
+
+/* Enquadramento: sem isso a coluna do grid crescia até o tamanho do nome
+   mais comprido e empurrava os números pra fora do cartão no celular. */
+.rpt-grid2 { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 900px) { .rpt-grid2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.rpt-sec, .rpt-sec-body, .rpt-aba-painel { min-width: 0; }
+.rpt-hbar { grid-template-columns: minmax(0, 40%) minmax(0, 1fr) auto; }
+.rpt-hbar-label { min-width: 0; }
+.rpt-sec .report-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.rpt-table th, .rpt-table td { padding-left: 0.4rem; padding-right: 0.4rem; }
+.rpt-item-top strong { min-width: 0; overflow-wrap: anywhere; }
