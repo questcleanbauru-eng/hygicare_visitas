@@ -558,7 +558,7 @@ export function fillVisitsContent(container, visits) {
                                     <div class="item-top">
                                         <span class="item-name">${escapeHtml(visit.cliente || 'Cliente não informado')}</span>
                                         ${visit._pending ? '<span class="pending-badge" title="Aguardando conexão para enviar">⏳ Pendente</span>' : ''}
-                                        ${visit.sinalizadaVinculo ? '<span class="visit-flag-badge" title="Sinalizada para vincular a Proposta/Funil" aria-label="Sinalizada para vincular">🚩</span>' : ''}
+                                        ${visit.sinalizadaVinculo ? '<span class="visit-flag-badge" title="Cliente sinalizado — pra não esquecer" aria-label="Cliente sinalizado">🚩</span>' : ''}
                                     </div>
                                     <div class="item-meta">${[visit.dataVisita, visit.cidade, visit.horario].filter(Boolean).map(escapeHtml).join(' · ') || '-'}</div>
                                     ${visit.observacao ? `<div class="visit-obs-preview">${escapeHtml(String(visit.observacao).replace(/\s+/g, ' ').trim())}</div>` : ''}
@@ -582,7 +582,7 @@ export function fillVisitsContent(container, visits) {
                                 <div class="visit-agenda-menu-wrap">
                                     <button class="visit-agenda-toggle visit-more-btn" type="button" data-agenda-toggle="${escapeHtml(visit.id)}" title="Mais ações" aria-label="Mais ações da visita" aria-haspopup="true">⋯</button>
                                     <div class="visit-agenda-menu" role="menu">
-                                        ${state.canCreateProposalFunil ? `<button type="button" role="menuitem" class="visit-sinalizar-btn${visit.sinalizadaVinculo ? ' is-flagged' : ''}" data-sinalizar-id="${escapeHtml(visit.id)}">${visit.sinalizadaVinculo ? '🚩 Remover sinalização' : '🚩 Sinalizar p/ vincular'}</button>` : ''}
+                                        ${state.canCreateProposalFunil ? `<button type="button" role="menuitem" class="visit-sinalizar-btn${visit.sinalizadaVinculo ? ' is-flagged' : ''}" data-sinalizar-id="${escapeHtml(visit.id)}">${visit.sinalizadaVinculo ? '🚩 Remover sinalização' : '🚩 Sinalizar cliente'}</button>` : ''}
                                         ${visit.observacao ? `<button type="button" role="menuitem" data-obs-id="${escapeHtml(visit.id)}">🗒️ Ver observação</button>` : ''}
                                         <button type="button" role="menuitem" data-share-id="${escapeHtml(visit.id)}">🔗 Compartilhar</button>
                                         ${String(state.currentUser?.profile || '').toLowerCase() === 'admin' ? `<button type="button" role="menuitem" data-agenda-lembrete="${escapeHtml(visit.id)}">⏰ Criar lembrete</button>` : ''}
@@ -679,16 +679,16 @@ export function fillVisitsContent(container, visits) {
                 const nv = normalizedVisits.find((v) => String(v.id) === String(id));
                 if (nv) nv.sinalizadaVinculo = sinalizadaVinculo;
                 btn.classList.toggle('is-flagged', !!sinalizadaVinculo);
-                btn.textContent = sinalizadaVinculo ? '🚩 Remover sinalização' : '🚩 Sinalizar p/ vincular';
+                btn.textContent = sinalizadaVinculo ? '🚩 Remover sinalização' : '🚩 Sinalizar cliente';
                 // Selo 🚩 no cartão (no lugar do antigo botão sempre visível).
                 const cardTop = btn.closest('.visit-card-wrap')?.querySelector('.item-top');
                 const badge = cardTop?.querySelector('.visit-flag-badge');
                 if (sinalizadaVinculo && cardTop && !badge) {
-                    cardTop.insertAdjacentHTML('beforeend', '<span class="visit-flag-badge" title="Sinalizada para vincular a Proposta/Funil" aria-label="Sinalizada para vincular">🚩</span>');
+                    cardTop.insertAdjacentHTML('beforeend', '<span class="visit-flag-badge" title="Cliente sinalizado — pra não esquecer" aria-label="Cliente sinalizado">🚩</span>');
                 } else if (!sinalizadaVinculo && badge) {
                     badge.remove();
                 }
-                showToast(sinalizadaVinculo ? 'Visita sinalizada — vai aparecer na lista de pendências do Início.' : 'Sinalização removida.');
+                showToast(sinalizadaVinculo ? 'Cliente sinalizado — aparece no Início pra você não esquecer.' : 'Sinalização removida.');
             });
         });
         visitsListContainer.querySelectorAll('[data-agenda-toggle]').forEach((btn) => {
@@ -1060,7 +1060,7 @@ export function fillVisitsContent(container, visits) {
             ativos.push({ id, label: VISIT_FILTER_LABELS[id], texto });
         });
         if (state.visitsYearFilter) ativos.push({ id: 'year', label: 'Ano', texto: String(state.visitsYearFilter) });
-        if (state.visitsSoSinalizadas) ativos.unshift({ id: 'sinal', label: '🚩 Sinalizadas', texto: 'sem vínculo ainda' });
+        if (state.visitsSoSinalizadas) ativos.unshift({ id: 'sinal', label: '🚩 Clientes', texto: 'sinalizados' });
         return ativos;
     }
     function renderVisitFilterChips() {
@@ -2251,7 +2251,7 @@ export async function renderCalendarPage(options) {
                                 return `<button class="visit-funil-btn is-in-funil${_alerta ? ' is-alert' : ''}" type="button" data-funil-id="${escapeHtml(String(_fi.id || _fi.Id || ''))}" title="No Funil${_st ? ' (' + _st + ')' : ''} — abrir" aria-label="Cliente já está no Funil de Vendas">${_alerta ? '⚠️' : '✅'}</button>`;
                             })();
                             const sinalizarBtnHtml = state.canCreateProposalFunil
-                                ? `<button class="visit-sinalizar-btn${v.sinalizadaVinculo ? ' is-flagged' : ''}" type="button" data-sinalizar-id="${escapeHtml(v.id)}" title="${v.sinalizadaVinculo ? 'Sinalizada — some da lista de pendências do Início quando você desmarcar' : 'Sinalizar: preciso incluir essa visita em Proposta/Funil depois'}" aria-label="Sinalizar para vincular depois">🚩</button>`
+                                ? `<button class="visit-sinalizar-btn${v.sinalizadaVinculo ? ' is-flagged' : ''}" type="button" data-sinalizar-id="${escapeHtml(v.id)}" title="${v.sinalizadaVinculo ? 'Sinalizado — fica no Início até você desmarcar' : 'Sinalizar cliente pra não esquecer (ex.: falar com o vendedor, alimentar o Funil)'}" aria-label="Sinalizar cliente">🚩</button>`
                                 : '';
                             const obsBtnHtml = obsButtonHtml(v);
                             return `
@@ -2360,8 +2360,8 @@ export async function renderCalendarPage(options) {
                         const dv = (dayVisits || []).find((x) => String(x.id) === String(id));
                         if (dv) dv.sinalizadaVinculo = sinalizadaVinculo;
                         btn.classList.toggle('is-flagged', !!sinalizadaVinculo);
-                        btn.title = sinalizadaVinculo ? 'Sinalizada — some da lista de pendências do Início quando você desmarcar' : 'Sinalizar: preciso incluir essa visita em Proposta/Funil depois';
-                        showToast(sinalizadaVinculo ? 'Visita sinalizada — vai aparecer na lista de pendências do Início.' : 'Sinalização removida.');
+                        btn.title = sinalizadaVinculo ? 'Sinalizado — fica no Início até você desmarcar' : 'Sinalizar cliente pra não esquecer (ex.: falar com o vendedor, alimentar o Funil)';
+                        showToast(sinalizadaVinculo ? 'Cliente sinalizado — aparece no Início pra você não esquecer.' : 'Sinalização removida.');
                     });
                 });
                 bindAgendamentoRowActions(panel, dayAgendamentos, { onMutated: renderAgendamentosSection });
@@ -3476,7 +3476,7 @@ export async function renderVisitDetailPage(id) {
             cidade: visit.cidade, vendedor: visit.vendedorGerente,
             selos: [
                 String(visit.prospeccao).toLowerCase() === 'sim' ? '<span class="dl-selo">Prospecção</span>' : '',
-                visit.sinalizadaVinculo ? '<span class="dl-selo">🚩 Sinalizada p/ vincular</span>' : ''
+                visit.sinalizadaVinculo ? '<span class="dl-selo">🚩 Cliente sinalizado</span>' : ''
             ].filter(Boolean),
             proximoHtml: proximoDaVisita(agsIniciais),
             acoesHtml: acoesHtml([
@@ -3487,7 +3487,7 @@ export async function renderVisitDetailPage(id) {
                 visit.cliente ? { id: 'visit-c360', label: 'Cliente 360°', icone: actionIcon('user', 15), title: 'Ver histórico completo do cliente' } : null,
                 { id: 'duplicate-visit', label: 'Duplicar', icone: actionIcon('copy', 15), title: 'Nova visita com os mesmos dados' }
             ], [
-                podeSinalizar ? { id: 'toggle-sinalizar-visita', label: visit.sinalizadaVinculo ? '🚩 Remover sinalização' : '🚩 Sinalizar p/ vincular depois' } : null,
+                podeSinalizar ? { id: 'toggle-sinalizar-visita', label: visit.sinalizadaVinculo ? '🚩 Remover sinalização' : '🚩 Sinalizar cliente' } : null,
                 state.canDelete ? { id: 'delete-visit', label: '🗑️ Excluir visita', perigo: true } : null
             ])
         })}
@@ -3604,7 +3604,7 @@ export async function renderVisitDetailPage(id) {
         const eh = (x) => String(x.ID || x.id) === String(visit.id);
         state.visits = (state.visits || []).map((x) => eh(x) ? { ...x, ...patch } : x);
         patchCaches(['visits', 'visits_all'], eh, patch);
-        showToast(visit.sinalizadaVinculo ? 'Visita sinalizada — vai aparecer na lista de pendências do Início.' : 'Sinalização removida.');
+        showToast(visit.sinalizadaVinculo ? 'Cliente sinalizado — aparece no Início pra você não esquecer.' : 'Sinalização removida.');
         renderVisitDetailPage(visit.id);
     });
 }

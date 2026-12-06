@@ -911,7 +911,7 @@ function sinalCardHtml(visitas) {
     return `
         <button type="button" class="sinal-card" id="sinal-card-btn" aria-label="Ver ${clientes} cliente(s) sinalizado(s) na lista de visitas">
             <span class="sinal-card-icone" aria-hidden="true">🚩</span>
-            <span class="sinal-card-txt"><b>${clientes}</b> cliente${clientes === 1 ? '' : 's'} sinalizado${clientes === 1 ? '' : 's'} p/ vincular <span class="sinal-card-sub">· ${nv} visita${nv === 1 ? '' : 's'}</span></span>
+            <span class="sinal-card-txt"><b>${clientes}</b> cliente${clientes === 1 ? '' : 's'} sinalizado${clientes === 1 ? '' : 's'} <span class="sinal-card-sub">· ${nv} visita${nv === 1 ? '' : 's'}</span></span>
             <span class="sinal-card-ver">Ver ›</span>
         </button>`;
 }
