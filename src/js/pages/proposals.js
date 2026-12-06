@@ -236,6 +236,49 @@ export function fillProposalsContent(mainContent, proposals) {
     // que está na tela, não a base inteira.
     let lastFilteredProposals = [];
 
+    // Busca com 3+ letras e só a janela de N dias carregada: procura também
+    // no histórico completo, igual a tela de Visitas (ver
+    // garantirHistoricoNaBusca em visits.js) — baixa uma vez (cache
+    // 'proposals_all') e só redesenha a lista, sem perder o foco da busca.
+    let historicoBuscaEstado = ''; // '' | 'carregando' | 'ok' | 'erro'
+    const aplicarHistoricoCompleto = (lista) => {
+        const pendentes = (state.proposals || []).filter((x) => x._pending);
+        state.proposals = pendentes.length ? [...pendentes, ...lista] : lista;
+        state.proposalsScope = 'all';
+        normalized = state.proposals.map(normalizeProposal);
+    };
+    const garantirHistoricoNaBusca = (search) => {
+        if (search.length < 3 || historicoBuscaEstado === 'carregando') return;
+        if (!state.proposalsScope || state.proposalsScope === 'all') return;
+        historicoBuscaEstado = 'carregando';
+        const cachedAll = loadCache('proposals_all');
+        if (Array.isArray(cachedAll) && cachedAll.length) aplicarHistoricoCompleto(mergeById(cachedAll, state.proposals || [], 'Id'));
+        callAPI('getProposals', { user: state.currentUser, dias: 0 })
+            .then((r) => {
+                if (r.status !== 'success') throw new Error(r.message || 'erro');
+                saveCache('proposals_all', r.proposals || []);
+                if (typeof r.serverNow === 'number') setSyncTimestamp('proposals_all', r.serverNow);
+                aplicarHistoricoCompleto(r.proposals || []);
+                historicoBuscaEstado = 'ok';
+            })
+            .catch(() => { historicoBuscaEstado = state.proposalsScope === 'all' ? 'ok' : 'erro'; })
+            .finally(() => { if (state.currentPage === 'proposals' && document.getElementById('proposal-list-container')) renderFiltered(); });
+    };
+    const notaHistoricoBusca = (search) => {
+        const lista = document.getElementById('proposal-list-container');
+        if (!lista) return;
+        let nota = document.getElementById('pf-hist-nota');
+        const txt = search.length >= 3
+            ? (historicoBuscaEstado === 'carregando' ? '🔎 Buscando também nas propostas antigas…'
+                : historicoBuscaEstado === 'erro' ? 'Não deu pra buscar nas propostas antigas (sem conexão?)'
+                : state.proposalsScope === 'all' ? 'Buscando em todo o histórico' : '')
+            : '';
+        if (!txt) { nota?.remove(); return; }
+        if (!nota) { nota = document.createElement('p'); nota.id = 'pf-hist-nota'; nota.className = 'helper-text busca-hist-nota'; lista.parentNode.insertBefore(nota, lista); }
+        nota.textContent = txt;
+        nota.classList.toggle('is-erro', historicoBuscaEstado === 'erro');
+    };
+
     const renderFiltered = async () => {
         persistProposalFilters();
         const dateFromCheck = document.getElementById('pf-date-from')?.value || '';
@@ -257,6 +300,8 @@ export function fillProposalsContent(mainContent, proposals) {
             }
         }
         const search    = document.getElementById('pf-search')?.value.trim().toLowerCase() || '';
+        garantirHistoricoNaBusca(search);
+        notaHistoricoBusca(search);
         const statusSel = (document.getElementById('pf-status')?.value || '').split(',').filter(Boolean);
         const cidade    = (document.getElementById('pf-cidade')?.value || '').split(',').filter(Boolean);
         const foco      = (document.getElementById('pf-foco')?.value || '').split(',').filter(Boolean);
@@ -963,9 +1008,12 @@ export async function renderProposalsPage() {
     // (que só busca poucos dias) nunca reconstrói a lista completa.
     const cachedAll = (Array.isArray(cachedAllRaw) && cachedAllRaw.length > 0) ? cachedAllRaw : null;
     const cached3m  = (Array.isArray(cached3mRaw) && cached3mRaw.length > 0) ? cached3mRaw : null;
-    const cachedProposals = loadAll ? cachedAll : (cachedAll || cached3m);
+    // Padrão: janela de 90 dias (state.loadDias). O histórico completo só
+    // quando a pessoa pede ("Ver tudo"/"Tudo" no filtro) — antes, se o cache
+    // completo existisse de alguma visita anterior, a tela abria em "Tudo".
+    const cachedProposals = loadAll ? cachedAll : cached3m;
     if (cachedProposals) {
-        state.proposalsScope = cachedAll ? 'all' : '3m';
+        state.proposalsScope = loadAll ? 'all' : '3m';
         state.proposals = cachedProposals;
         fillProposalsContent(mainContent, state.proposals);
         addScrollTop();
@@ -982,7 +1030,7 @@ export async function renderProposalsPage() {
         // Não usar getProposals(3): sem 'since' válido (expira em 24h) o merge
         // não roda e a lista era trocada por só os últimos 3 dias. Recarrega a
         // janela cheia; com 'since' o backend já devolve só o delta.
-        getProposals(loadAll || cachedAll ? 0 : undefined);
+        getProposals(loadAll ? 0 : undefined);
         return;
     }
     mainContent.innerHTML = loadingState('📄', 'Carregando suas propostas...');
@@ -1334,6 +1382,26 @@ export async function renderProposalDetailPage(id) {
 }
 
 
+// Opções de Status da edição — a planilha guarda o status de vários jeitos
+// ("ENVIADA", "Enviada ", "Em negociação"...), e a comparação exata com a
+// lista fazia a edição abrir em "Selecione" (campo obrigatório inválido)
+// mesmo com o detalhe mostrando "Enviada". Compara sem maiúsc./acento/espaço
+// e, quando bate, a opção usa o valor EXATO que já está gravado (salvar sem
+// mexer não reescreve o status). Se o status atual não estiver na lista
+// (ex.: "Aguardando"), entra como opção selecionada — sem inventar nada.
+const STATUS_EDICAO = ['Enviada', 'Em negociacao', 'Ganhamos', 'Perdido'];
+function normStatus(s) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase(); }
+function statusOptionsHtml(atual) {
+    const cur = String(atual || '').trim();
+    const idx = STATUS_EDICAO.findIndex((s) => normStatus(s) === normStatus(cur));
+    const opts = STATUS_EDICAO.map((s, i) => {
+        const valor = i === idx ? cur : s;
+        return `<option value="${escapeHtml(valor)}"${i === idx ? ' selected' : ''}>${escapeHtml(s)}</option>`;
+    });
+    if (cur && idx === -1) opts.unshift(`<option value="${escapeHtml(cur)}" selected>${escapeHtml(titleCase(cur))}</option>`);
+    return `<option value="">Selecione</option>${opts.join('')}`;
+}
+
 export async function renderProposalFormPage(proposal) {
     ensureStyles('proposals');
     const normalized = normalizeProposal(proposal || state.currentProposal);
@@ -1407,7 +1475,7 @@ export async function renderProposalFormPage(proposal) {
             <div class="form-group">
                 <label for="proposal-status">Status</label>
                 <select id="proposal-status" required>
-                    ${renderSimpleOptions(['Enviada', 'Em negociacao', 'Ganhamos', 'Perdido'], normalized.status)}
+                    ${statusOptionsHtml(normalized.status)}
                 </select>
             </div>
             <div class="form-group full-width">
@@ -1790,7 +1858,7 @@ function openProposalQuickUpdateModal(p, onUpdated) {
             </div>
             <div class="form-group full-width">
                 <label for="pq-status">Status</label>
-                <select id="pq-status">${renderSimpleOptions(['Enviada', 'Em negociacao', 'Ganhamos', 'Perdido'], p.status)}</select>
+                <select id="pq-status">${statusOptionsHtml(p.status)}</select>
             </div>
             <div class="form-group full-width">
                 <label for="pq-obs">Atualizar / OBS</label>

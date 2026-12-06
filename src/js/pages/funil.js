@@ -58,6 +58,41 @@ function daysUntilDisplayDate(value) {
     return Math.round((target - today) / 86400000);
 }
 
+// ── Contador do Funil (menu, card do Início e esta tela) ─────────────────
+// Um número só, de uma fonte só: "overdueFunil" do getDashboardData — o
+// mesmo que o Início já usava. Definição (lib/handlers/dashboard.js): Ativo
+// = Sim, status diferente de CONCLUIDO/PERDIDO e mais de 30 dias sem
+// atualização (Atualização, ou Data se não tiver), contando TODAS as
+// oportunidades que a pessoa enxerga — é a mesma regra do filtro "Situação →
+// Precisam de atualização" desta tela. Antes, ao abrir o Funil, o menu era
+// recalculado só com o que estava carregado (janela de dias) e sem olhar
+// Ativo/Status, e o número mudava de uma tela pra outra.
+function contadorFunilAtual() {
+    const d = loadCache('dashboard');
+    return d && typeof d.overdueFunil === 'number' ? d.overdueFunil : null;
+}
+function textoParados(n) {
+    return n ? ` · <span class="funil-parados-txt" title="Ativas, não concluídas/perdidas, sem atualização há mais de 30 dias">${n} parado(s)</span>` : '';
+}
+function aplicarContadorFunil(n) {
+    if (typeof n !== 'number') return;
+    updateFunilBadge(n);
+    const el = document.getElementById('funil-contador-parados');
+    if (el) el.innerHTML = textoParados(n);
+}
+let _contadorFunilBusca = 0;
+function atualizarContadorFunil() {
+    aplicarContadorFunil(contadorFunilAtual());
+    if (Date.now() - _contadorFunilBusca < 20000) return;
+    _contadorFunilBusca = Date.now();
+    callAPI('getDashboardData', { user: state.currentUser }).then((r) => {
+        if (r && r.status === 'success' && r.data) {
+            saveCache('dashboard', r.data);
+            aplicarContadorFunil(r.data.overdueFunil || 0);
+        }
+    }).catch(() => {});
+}
+
 export function fillFunilContent(mainContent, funil) {
     let funilData = funil || [];
     const isAdmGer = isAdminOrGerenteUser();
@@ -150,7 +185,7 @@ export function fillFunilContent(mainContent, funil) {
                 <span class="page-header-icon" style="background:${TILE_CORES.funil}" aria-hidden="true">${NAV_ICON_SVG.funil}</span>
                 <div>
                     <h2>Funil de Vendas</h2>
-                    <p class="page-subtitle">${funilData.length} oportunidade(s)</p>
+                    <p class="page-subtitle">${funilData.length} oportunidade(s)<span id="funil-contador-parados">${textoParados(contadorFunilAtual())}</span></p>
                 </div>
             </div>
             <div class="page-header-actions">
@@ -254,6 +289,49 @@ export function fillFunilContent(mainContent, funil) {
     });
 
 
+    // Busca com 3+ letras e só a janela de N dias carregada: procura também
+    // no histórico completo, igual a tela de Visitas (ver
+    // garantirHistoricoNaBusca em visits.js) — baixa uma vez (cache
+    // 'funil_all') e só redesenha a lista, sem perder o foco da busca.
+    let historicoBuscaEstado = ''; // '' | 'carregando' | 'ok' | 'erro'
+    const aplicarHistoricoCompleto = (lista) => {
+        const pendentes = (state.funil || []).filter((x) => x._pending);
+        state.funil = pendentes.length ? [...pendentes, ...lista] : lista;
+        state.funilScope = 'all';
+        funilData = state.funil;
+    };
+    const garantirHistoricoNaBusca = (search) => {
+        if (search.length < 3 || historicoBuscaEstado === 'carregando') return;
+        if (!state.funilScope || state.funilScope === 'all') return;
+        historicoBuscaEstado = 'carregando';
+        const cachedAll = loadCache('funil_all');
+        if (Array.isArray(cachedAll) && cachedAll.length) aplicarHistoricoCompleto(mergeById(cachedAll, state.funil || [], 'id'));
+        callAPI('getFunil', { user: state.currentUser, dias: 0 })
+            .then((r) => {
+                if (r.status !== 'success') throw new Error(r.message || 'erro');
+                saveCache('funil_all', r.funil || []);
+                if (typeof r.serverNow === 'number') setSyncTimestamp('funil_all', r.serverNow);
+                aplicarHistoricoCompleto(r.funil || []);
+                historicoBuscaEstado = 'ok';
+            })
+            .catch(() => { historicoBuscaEstado = state.funilScope === 'all' ? 'ok' : 'erro'; })
+            .finally(() => { if (state.currentPage === 'funil' && document.getElementById('funil-list-container')) renderFiltered(); });
+    };
+    const notaHistoricoBusca = (search) => {
+        const lista = document.getElementById('funil-list-container');
+        if (!lista) return;
+        let nota = document.getElementById('funil-hist-nota');
+        const txt = search.length >= 3
+            ? (historicoBuscaEstado === 'carregando' ? '🔎 Buscando também nas oportunidades antigas…'
+                : historicoBuscaEstado === 'erro' ? 'Não deu pra buscar nas oportunidades antigas (sem conexão?)'
+                : state.funilScope === 'all' ? 'Buscando em todo o histórico' : '')
+            : '';
+        if (!txt) { nota?.remove(); return; }
+        if (!nota) { nota = document.createElement('p'); nota.id = 'funil-hist-nota'; nota.className = 'helper-text busca-hist-nota'; lista.parentNode.insertBefore(nota, lista); }
+        nota.textContent = txt;
+        nota.classList.toggle('is-erro', historicoBuscaEstado === 'erro');
+    };
+
     const renderFiltered = async () => {
         const dateFromCheck = document.getElementById('funil-filter-date-from')?.value || '';
         if (state.funilScope !== 'all' && dateFromCheck) {
@@ -274,6 +352,8 @@ export function fillFunilContent(mainContent, funil) {
             }
         }
         const search       = document.getElementById('funil-filter-search')?.value.trim().toLowerCase() || '';
+        garantirHistoricoNaBusca(search);
+        notaHistoricoBusca(search);
         const statusFilter = (document.getElementById('funil-filter-status')?.value || '').split(',').filter(Boolean);
         const cidadeFilter = (document.getElementById('funil-filter-cidade')?.value || '').split(',').filter(Boolean);
         const focoFilter   = (document.getElementById('funil-filter-foco')?.value || '').split(',').filter(Boolean);
@@ -831,7 +911,7 @@ export function fillFunilContent(mainContent, funil) {
                 if (state.funilScope === 'all') saveCache('funil_all', state.funil);
                 selectedIds.clear();
                 const sub = document.querySelector('.page-header .page-subtitle');
-                if (sub) sub.textContent = `${funilData.length} oportunidade(s)`;
+                if (sub) sub.innerHTML = `${funilData.length} oportunidade(s)<span id="funil-contador-parados">${textoParados(contadorFunilAtual())}</span>`;
                 showToast(r.message || `${gone.size} registro(s) apagado(s).`);
                 renderFiltered();
             } else {
@@ -1331,13 +1411,15 @@ export async function renderFunilPage() {
     state.navLoadAll = null;
     const cachedAll  = loadCache('funil_all');
     const cached3m   = loadCache('funil');
-    const cachedFunil = loadAll ? cachedAll : (cachedAll || (cached3m && Array.isArray(cached3m) && cached3m.length > 0 ? cached3m : null));
+    // Padrão: janela de 90 dias (state.loadDias). O histórico completo só
+    // quando a pessoa pede ("Ver tudo"/"Tudo" no filtro) — antes, se o cache
+    // completo existisse de alguma visita anterior, a tela abria em "Tudo".
+    const cachedFunil = loadAll ? cachedAll : (cached3m && Array.isArray(cached3m) && cached3m.length > 0 ? cached3m : null);
     if (cachedFunil) {
-        state.funilScope = cachedAll ? 'all' : '3m';
+        state.funilScope = loadAll ? 'all' : '3m';
         state.funil = cachedFunil;
         fillFunilContent(mainContent, state.funil);
-        const overdueCountCached = state.funil.filter((f) => calculateDaysFromDisplayDate(f.atualizacao || f.data || '') > 30).length;
-        updateFunilBadge(overdueCountCached);
+        atualizarContadorFunil();
         addScrollTop();
 
         initSearchBarAutoHide();
@@ -1352,7 +1434,7 @@ export async function renderFunilPage() {
         // Não usar getFunil(3): sem 'since' válido (expira em 24h) o merge não
         // roda e a lista era trocada por só os últimos 3 dias. Recarrega a
         // janela cheia; com 'since' o backend já devolve só o delta.
-        getFunil(loadAll || cachedAll ? 0 : undefined);
+        getFunil(loadAll ? 0 : undefined);
         return;
     }
     mainContent.innerHTML = loadingState('📊', 'Carregando o funil de vendas...');
@@ -1376,11 +1458,7 @@ export async function renderFunilPage() {
     }
     state.funil = result.funil || [];
     fillFunilContent(mainContent, state.funil);
-    const overdueCount = state.funil.filter((f) => {
-        const days = calculateDaysFromDisplayDate(f.atualizacao || f.data || '');
-        return days > 30;
-    }).length;
-    updateFunilBadge(overdueCount);
+    atualizarContadorFunil();
     addScrollTop();
 
     initSearchBarAutoHide();

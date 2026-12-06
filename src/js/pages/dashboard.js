@@ -99,11 +99,11 @@ function renderAcessarSection(data, user) {
     }
     if (!telasBloqueadas.includes('proposals')) {
         const overdue = data.overdueProposals || 0;
-        tiles.push(acessarTileHtml({ nav: 'proposals', label: 'Propostas', stat: overdue ? `${overdue} atrasada(s)` : `${data.openProposals || 0} aberta(s)`, urgent: overdue > 0, extraOnClick: 'proposals' }));
+        tiles.push(acessarTileHtml({ nav: 'proposals', label: 'Propostas', stat: overdue ? `${overdue} atrasada(s)` : `${data.openProposals || 0} aberta(s)`, urgent: overdue > 0 }));
     }
     if (!telasBloqueadas.includes('funil')) {
         const overdue = data.overdueFunil || 0;
-        tiles.push(acessarTileHtml({ nav: 'funil', label: 'Funil', stat: overdue ? `${overdue} parado(s)` : `${data.funilAtivo || 0} ativo(s)`, urgent: overdue > 0, extraOnClick: 'funil' }));
+        tiles.push(acessarTileHtml({ nav: 'funil', label: 'Funil', stat: overdue ? `${overdue} parado(s)` : `${data.funilAtivo || 0} ativo(s)`, urgent: overdue > 0 }));
     }
     if (!telasBloqueadas.includes('manutencao')) {
         tiles.push(acessarTileHtml({ nav: 'manutencao', label: 'Manutenção' }));
@@ -327,11 +327,9 @@ export function renderVisaoGeralSection(data, user, recentProposals, recentVisit
 export function wireVisaoGeralEvents(container, recentProposals, recentFunil) {
     container.querySelectorAll('.metric-card[data-nav]').forEach((el) => {
         el.addEventListener('click', () => {
-            const nav = el.dataset.nav;
-            if (nav === 'proposals' || nav === 'funil') {
-                state.navLoadAll = nav;
-            }
-            navigateTo(nav);
+            // Propostas/Funil abrem na janela padrão de 90 dias (o histórico
+            // completo só quando pedido na própria tela).
+            navigateTo(el.dataset.nav);
         });
     });
     container.querySelector('#radar-prospeccao-card')?.addEventListener('click', () => navigateTo('radar', { tab: 'meus-clientes' }));
@@ -350,8 +348,6 @@ export function wireVisaoGeralEvents(container, recentProposals, recentFunil) {
         });
     }));
     container.querySelector('#go-activity')?.addEventListener('click', () => {
-        if (activeAct === 'visits') { navigateTo('visits'); return; }
-        state.navLoadAll = activeAct;
         navigateTo(activeAct);
     });
 }
