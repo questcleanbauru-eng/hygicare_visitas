@@ -990,12 +990,11 @@
     .registro-row { grid-template-columns: 1fr; }
 }
 
-/* Cartão "clientes sinalizados" — compacto, abre Visitas filtrada. */
-.sinal-card { display: flex; align-items: center; gap: 0.75rem; width: 100%; margin: 0 0 0.9rem; padding: 0.75rem 0.9rem; background: var(--warning-bg); border: 1px solid var(--warning-border); border-radius: var(--radius-card, 14px); cursor: pointer; text-align: left; font: inherit; color: var(--text); }
-.sinal-card:hover { filter: brightness(0.98); }
-.sinal-card-icone { font-size: 1.3rem; flex-shrink: 0; }
-.sinal-card-txt { display: flex; flex-direction: column; gap: 0.1rem; flex: 1; min-width: 0; }
-.sinal-card-txt strong { font-size: 0.86rem; font-weight: 600; }
-.sinal-card-n { font-size: 1.05rem; font-weight: 800; color: var(--warning); }
-.sinal-card-txt > span { font-size: 0.74rem; color: var(--text-muted-strong); }
-.sinal-card-ver { font-size: 0.76rem; font-weight: 600; color: var(--warning); white-space: nowrap; }
+/* Cartão "clientes sinalizados" — discreto, abre Visitas filtrada. */
+.sinal-card { display: flex; align-items: center; gap: 0.5rem; width: 100%; margin: 0 0 0.75rem; padding: 0.5rem 0.75rem; background: var(--surface, #fff); border: 1px solid var(--border); border-left: 3px solid var(--warning-border); border-radius: 10px; cursor: pointer; text-align: left; font: inherit; font-size: 0.78rem; color: var(--text-muted-strong); }
+.sinal-card:hover { background: var(--bg); }
+.sinal-card-icone { font-size: 0.9rem; flex-shrink: 0; }
+.sinal-card-txt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sinal-card-txt b { color: var(--warning); font-weight: 700; }
+.sinal-card-sub { color: var(--text-muted); }
+.sinal-card-ver { font-size: 0.74rem; font-weight: 600; color: var(--primary); white-space: nowrap; }

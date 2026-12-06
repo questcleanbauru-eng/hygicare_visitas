@@ -1,5 +1,5 @@
 import { state, navigateTo } from '../app.js';
-import { callAPI, loadCache, getDashboardData, buildLocalDashboardData, warmListCaches } from '../api.js';
+import { callAPI, loadCache, saveCache, getDashboardData, buildLocalDashboardData, warmListCaches } from '../api.js';
 import { escapeHtml, normalizeVisit, normalizeProposal, calculateDaysFromDisplayDate, visitTypeClass, parseDisplayDate, fieldIconSvg, titleCase } from '../utils/format.js';
 import { refreshLembretesBadge } from '../utils/lembretesStatus.js';
 import { updateHeaderUI, updateProposalsBadge, updateFunilBadge, refreshNotificacoesBadge, checkOverdueNotification, checkClientesPrincipaisNotification, hasInstallPrompt, consumeInstallPrompt, NAV_ICON_SVG, useClassicInicio, setClassicInicio, resetNavCache, renderNavigation } from '../utils/ui.js';
@@ -632,7 +632,7 @@ export function fillDashboard(mainContent, data, user) {
             </div>
         </div>
 
-        ${state.canCreateProposalFunil ? '<div id="visitas-sinalizadas-card"></div>' : ''}
+        ${String(user.profile || '').toLowerCase() === 'admin' ? '<div id="visitas-sinalizadas-card"></div>' : ''}
 
         ${useClassicInicio() ? resumoDoDiaHtml : `
             ${seuDiaHtml}
@@ -905,32 +905,37 @@ export async function showResumoDiarioModal() {
 // handleGetVisitasSinalizadas em lib/handlers/visits.js) — sem isso, uma
 // visita já vinculada continuava "cobrando" aqui até alguém lembrar de
 // desmarcar o 🚩 manualmente.
+function sinalCardHtml(visitas) {
+    const clientes = new Set(visitas.map((v) => String(v.cliente || '').trim().toLowerCase()).filter(Boolean)).size;
+    const nv = visitas.length;
+    return `
+        <button type="button" class="sinal-card" id="sinal-card-btn" aria-label="Ver ${clientes} cliente(s) sinalizado(s) na lista de visitas">
+            <span class="sinal-card-icone" aria-hidden="true">🚩</span>
+            <span class="sinal-card-txt"><b>${clientes}</b> cliente${clientes === 1 ? '' : 's'} sinalizado${clientes === 1 ? '' : 's'} p/ vincular <span class="sinal-card-sub">· ${nv} visita${nv === 1 ? '' : 's'}</span></span>
+            <span class="sinal-card-ver">Ver ›</span>
+        </button>`;
+}
+
+// Cartão discreto: aparece sempre que houver visita sinalizada sem vínculo.
+// Mostra na hora com o último número guardado no aparelho e atualiza
+// quando a busca termina; some quando não sobra nenhuma.
 export async function loadVisitasSinalizadasCard() {
     const container = document.getElementById('visitas-sinalizadas-card');
     if (!container) return;
-    const result = await callAPI('getVisitasSinalizadas', { user: state.currentUser }).catch((e) => ({ status: 'error', message: e.message }));
-    if (document.getElementById('visitas-sinalizadas-card') !== container) return;
-    if (!result || result.status !== 'success' || !result.visitas || !result.visitas.length) {
-        container.remove();
-        return;
-    }
-    // Cartão compacto (antes era a lista inteira): quantos clientes e
-    // visitas estão sinalizados; o toque abre Visitas já filtrada.
-    const clientes = new Set(result.visitas.map((v) => String(v.cliente || '').trim().toLowerCase()).filter(Boolean)).size;
-    const nv = result.visitas.length;
-    container.innerHTML = `
-        <button type="button" class="sinal-card" id="sinal-card-btn">
-            <span class="sinal-card-icone" aria-hidden="true">🚩</span>
-            <span class="sinal-card-txt">
-                <strong><span class="sinal-card-n">${clientes}</span> cliente${clientes === 1 ? '' : 's'} sinalizado${clientes === 1 ? '' : 's'} p/ vincular</strong>
-                <span>${nv} visita${nv === 1 ? '' : 's'} sem Proposta/Funil ainda</span>
-            </span>
-            <span class="sinal-card-ver">Ver na lista ›</span>
-        </button>`;
-    container.querySelector('#sinal-card-btn').addEventListener('click', () => {
+    const ligar = () => container.querySelector('#sinal-card-btn')?.addEventListener('click', () => {
         state.visitsSoSinalizadas = true;
         navigateTo('visits');
     });
+    const guardado = loadCache('visitas_sinalizadas');
+    if (Array.isArray(guardado) && guardado.length) { container.innerHTML = sinalCardHtml(guardado); ligar(); }
+    const result = await callAPI('getVisitasSinalizadas', { user: state.currentUser }).catch((e) => ({ status: 'error', message: e.message }));
+    if (document.getElementById('visitas-sinalizadas-card') !== container) return;
+    if (!result || result.status !== 'success') return; // sem conexão: fica o último número
+    const lista = (result.visitas || []).map((v) => ({ id: v.id, cliente: v.cliente }));
+    saveCache('visitas_sinalizadas', lista);
+    if (!lista.length) { container.innerHTML = ''; return; }
+    container.innerHTML = sinalCardHtml(lista);
+    ligar();
 }
 
 export async function renderDashboard() {
