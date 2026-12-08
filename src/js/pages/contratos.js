@@ -3,11 +3,12 @@ import { callAPI, saveCache, loadCache, ensureFormData, attemptOrQueue } from '.
 import { escapeHtml, isAdminOrGerenteUser, normalizeContrato, formatInputDateFromDisplay, filterLabelHtml, multiCheckFilterFieldHtml, clienteSearchItem, findClienteByNome, fieldIconSvg } from '../utils/format.js';
 import {
     debounce, initializeSearchableInput, renderDetailRow, actionIcon, showToast,
-    loadingState, skeletonDetail, addScrollTop, openExternal, setSaving,
+    loadingState, skeletonDetail, addScrollTop, setSaving,
     wireMultiCheckFilter, syncMultiCheckFilterLabel, shareWhatsApp, inlineLoading
 } from '../utils/dom.js';
 import { addDocumentClickListener } from '../app.js';
 import { wireCompactFilter, renderFilterChips } from '../utils/compactFilter.js';
+import { verAnexoContrato } from '../utils/detailLayout.js';
 import { initPullToRefresh, renderBreadcrumb, ensureStyles, NAV_ICON_SVG } from '../utils/ui.js';
 import { TILE_CORES } from './dashboard.js';
 
@@ -299,7 +300,7 @@ function ligarAcoesContrato(root, getC, refresh) {
         }
         else if (acao === 'visita') navigateTo('visit-new', { prefill: { Cliente: c.cliente || '', Cidade: c.cidade || '' } });
         else if (acao === 'c360') navigateTo('cliente-360', { cliente: c.cliente });
-        else if (acao === 'pdf') openExternal(anexoUrl(c));
+        else if (acao === 'pdf') verAnexoContrato(anexoUrl(c));
         else if (acao === 'whatsapp') shareWhatsApp(textoWhatsAppContrato(c));
         else if (acao === 'apagar') apagarContrato(c, () => refresh('apagar'));
     }));
@@ -324,7 +325,7 @@ function renderAnexosBlock(wrapEl, anexos, { onRemove } = {}) {
             </div>`).join('')
         : `<p class="helper-text ct-anexos-empty">Nenhum anexo extra ainda.</p>`;
     wrapEl.querySelectorAll('[data-anexo-ver]').forEach((btn) => {
-        btn.addEventListener('click', () => openExternal(anexos[Number(btn.dataset.anexoVer)]?.url));
+        btn.addEventListener('click', () => verAnexoContrato(anexos[Number(btn.dataset.anexoVer)]?.url));
     });
     wrapEl.querySelectorAll('[data-anexo-del]').forEach((btn) => {
         btn.addEventListener('click', async () => {
@@ -730,7 +731,7 @@ export function fillContratosContent(mainContent, contratos) {
             });
         });
         container.querySelectorAll('[data-anexo]').forEach((el) => {
-            const open = (e) => { e.stopPropagation(); openExternal(el.dataset.anexo); };
+            const open = (e) => { e.stopPropagation(); verAnexoContrato(el.dataset.anexo); };
             el.addEventListener('click', open);
             el.addEventListener('mousedown', (e) => e.stopPropagation());
             el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') open(e); });
@@ -866,7 +867,7 @@ export function fillContratosContent(mainContent, contratos) {
         const anexoInput = document.getElementById('qe-ct-anexo');
         const anexoStatus = document.getElementById('qe-ct-anexo-status');
         document.getElementById('qe-ct-anexo-open')?.addEventListener('click', () => {
-            if (anexoInput.value.trim()) openExternal(anexoInput.value.trim());
+            if (anexoInput.value.trim()) verAnexoContrato(anexoInput.value.trim());
         });
         document.getElementById('qe-ct-anexo-file').addEventListener('change', async (ev) => {
             const file = ev.target.files && ev.target.files[0];
@@ -1172,8 +1173,8 @@ export async function renderContratoDetailPage(id) {
     addDocumentClickListener((e) => {
         if (!e.target.closest('.ag-more-wrap')) document.querySelectorAll('.ag-more-wrap .visit-agenda-menu.is-open').forEach((m) => m.classList.remove('is-open'));
     });
-    document.getElementById('ver-anexo-contrato')?.addEventListener('click', () => openExternal(anexoUrl(contrato)));
-    document.getElementById('ver-contrato-pdf')?.addEventListener('click', () => openExternal(anexoUrl(contrato)));
+    document.getElementById('ver-anexo-contrato')?.addEventListener('click', () => verAnexoContrato(anexoUrl(contrato)));
+    document.getElementById('ver-contrato-pdf')?.addEventListener('click', () => verAnexoContrato(anexoUrl(contrato)));
 
     // Lista de "outros anexos" do detalhe persiste na hora (sem precisar
     // entrar em Editar) — mesmo princípio do toggle Encerrar/Pausar acima.
@@ -1366,7 +1367,7 @@ export async function renderContratoFormPage(contrato) {
     const anexoInput = document.getElementById('ctf-anexo');
     const anexoStatus = document.getElementById('ctf-anexo-status');
     document.getElementById('ctf-anexo-open')?.addEventListener('click', () => {
-        if (anexoInput.value.trim()) openExternal(anexoInput.value.trim());
+        if (anexoInput.value.trim()) verAnexoContrato(anexoInput.value.trim());
     });
     anexoFile?.addEventListener('change', async () => {
         const file = anexoFile.files && anexoFile.files[0];

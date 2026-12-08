@@ -344,6 +344,32 @@ export function sugestoesHtml(itens) {
 
 // ── Anexos ──────────────────────────────────────────────────────────────
 
+// Abre um anexo de Contrato (PDF/Word) sem linkar direto pro
+// drive.google.com — no celular, o app do Drive às vezes mostra "sem
+// permissão" num arquivo que JÁ é público (bug conhecido do app, não da
+// nossa configuração). Em vez disso, baixa os bytes pelo nosso backend
+// (credencial já configurada) e abre num blob local; qualquer problema
+// nesse caminho (link não é do Drive, falha de rede, etc.) cai pro link
+// direto de sempre. Abre a aba ANTES do fetch (preenche depois) pra não
+// esbarrar no bloqueio de pop-up dos navegadores (abrir só depois de um
+// await deixa de contar como resposta direta ao clique).
+export async function verAnexoContrato(url) {
+    const janela = window.open('', '_blank');
+    let blobUrl = '';
+    try {
+        const r = await callAPI('getContratoAnexoArquivo', { url });
+        if (r.status === 'success' && r.dataUrl) {
+            const resp = await fetch(r.dataUrl);
+            blobUrl = URL.createObjectURL(await resp.blob());
+        }
+    } catch (e) { /* cai pro link direto abaixo */ }
+
+    const destino = blobUrl || String(url || '');
+    if (janela && !janela.closed) { janela.location.href = destino; }
+    else if (!blobUrl) { openExternal(url); }
+    if (blobUrl) setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+}
+
 // anexos: [{ nome, url, origem }]; itensHtml: tabela/lista de itens (Proposta)
 export function anexosHtml(anexos, { itensHtml = '' } = {}) {
     const validos = (anexos || []).filter((a) => /^https?:\/\//i.test(String(a.url || '')));
@@ -355,7 +381,7 @@ export function anexosHtml(anexos, { itensHtml = '' } = {}) {
     return {
         html: (itensHtml || '') + (lista || (itensHtml ? '' : '<p class="dl-vazio">Nenhum anexo neste registro.</p>')),
         contagem: validos.length,
-        ligar: (root) => root.querySelectorAll('[data-dl-anexo]').forEach((b) => b.addEventListener('click', () => openExternal(validos[Number(b.dataset.dlAnexo)]?.url)))
+        ligar: (root) => root.querySelectorAll('[data-dl-anexo]').forEach((b) => b.addEventListener('click', () => verAnexoContrato(validos[Number(b.dataset.dlAnexo)]?.url)))
     };
 }
 

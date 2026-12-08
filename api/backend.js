@@ -12,7 +12,7 @@ import {
 } from '../lib/handlers/campanhas.js';
 import {
     handleGetContratos, handleGetContratoById, handleCreateContrato, handleUpdateContrato, handleDeleteContrato,
-    handleUploadContratoPdf, handleGetContratosLegacyData
+    handleUploadContratoPdf, handleGetContratoAnexoArquivo, handleGetContratosLegacyData
 } from '../lib/handlers/contratos.js';
 import {
     handleGetAgendamentos, handleCreateAgendamento, handleUpdateAgendamento, handleDeleteAgendamento
@@ -126,6 +126,7 @@ const HANDLERS = {
     getContratoById: handleGetContratoById,
     createContrato: handleCreateContrato,
     uploadContratoPdf: handleUploadContratoPdf,
+    getContratoAnexoArquivo: handleGetContratoAnexoArquivo,
     updateContrato: handleUpdateContrato,
     deleteContrato: handleDeleteContrato,
     getContratosLegacyData: handleGetContratosLegacyData,
