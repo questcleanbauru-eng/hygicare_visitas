@@ -2363,6 +2363,26 @@ input:disabled {
 .card-in-funil-alert:hover, .card-in-funil-alert:active { background: var(--danger-bg); }
 .qe-layout .card-in-funil { display: none; }
 
+.card-itens-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    margin-left: 0.35rem;
+    border-radius: 50%;
+    font-size: 0.78rem;
+    cursor: pointer;
+    vertical-align: middle;
+}
+.card-itens-btn:hover, .card-itens-btn:active { background: var(--bg); }
+.qe-layout .card-itens-btn { display: none; }
+
+.proposal-itens-preview { margin-top: 0.5rem; padding-top: 0.5rem; border-top: 1px dashed var(--border); }
+.proposal-itens-preview .dl-subtitulo { margin: 0 0 0.3rem; }
+.proposal-itens-preview .dl-itens { width: 100%; margin: 0; }
+.proposal-itens-preview .dl-itens-lista { margin: 0; padding-left: 1.1rem; }
+
 .qe-info {
     display: flex;
     flex-direction: column;

@@ -476,7 +476,9 @@ export function fillProposalsContent(mainContent, proposals) {
                                     const _st = escapeHtml(String(_fi.status || _fi.Status || ''));
                                     return `<span class="card-in-funil${_alerta ? ' card-in-funil-alert' : ''}" role="button" tabindex="0" aria-label="Cliente já está no Funil de Vendas" title="No Funil${_st ? ' (' + _st + ')' : ''} — abrir" data-funil-id="${escapeHtml(String(_fi.id || _fi.Id || ''))}">${_alerta ? '⚠️' : '✅'}</span>`;
                                 })() : ''}
+                                ${p.resumo ? `<span class="card-itens-btn" role="button" tabindex="0" aria-label="Ver itens da proposta" title="Ver itens da proposta" data-proposal-itens="${escapeHtml(p.id)}">🧾</span>` : ''}
                             </div>
+                            ${p.resumo ? `<div class="proposal-itens-preview" hidden>${itensHtml(itensDaProposta(p.resumo), p.resumo)}</div>` : ''}
                             ${p.atrasada ? '<div class="alert-text">Sem atualização há mais de 30 dias.</div>' : ''}
                         </div>
                     </button>
@@ -576,6 +578,15 @@ export function fillProposalsContent(mainContent, proposals) {
                 const id = el.dataset.funilId;
                 if (id) navigateTo('funil-detail', { id });
                 else navigateTo('funil');
+            });
+        });
+        // "🧾" mostra/esconde os itens da proposta ali no card, sem precisar
+        // abrir o Detalhe — mesmo padrão do "💬" de comentário no Funil.
+        container.querySelectorAll('[data-proposal-itens]').forEach((el) => {
+            el.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const prevEl = el.closest('.item-body')?.querySelector('.proposal-itens-preview');
+                if (prevEl) prevEl.hidden = !prevEl.hidden;
             });
         });
 
