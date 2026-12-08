@@ -835,6 +835,8 @@
     border: 1px solid var(--border);
     border-radius: 14px;
 }
+.cal-filtros-header { display: flex; justify-content: flex-end; }
+.cal-filtros-header .text-link { font-size: 0.78rem; font-weight: 600; }
 .cal-filtro-linha { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; }
 .cal-filtro-rotulo {
     display: flex; align-items: center; gap: 0.5rem;
@@ -892,6 +894,7 @@
     .cal-filtro-linha { flex: 1 1 320px; }
     .cal-filtro-scroll { flex-wrap: wrap; overflow: visible; margin: 0; padding: 0; -webkit-mask-image: none; mask-image: none; }
     .cal-filtro-atrasados { flex-basis: 100%; }
+    .cal-filtros-header { flex-basis: 100%; }
 }
 
 .cal-dot.cal-dot-kind { width: 8px; height: 8px; }

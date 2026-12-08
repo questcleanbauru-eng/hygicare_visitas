@@ -1937,6 +1937,10 @@ export async function renderCalendarPage(options) {
     // retornos atrasados de outros meses (os do mês em tela já aparecem
     // na lista do mês, marcados como "Atrasado").
     let atrasadosVisible = Boolean(options && options.abrirAtrasados);
+    // Painel de filtros (Mostrar + Tipo da visita) começa aberto no desktop
+    // e fechado no celular — mesmo critério do isMobile em compactFilter.js
+    // — já que a lista de tipos é longa e empurra o calendário pra baixo.
+    let filtrosVisible = !window.matchMedia('(max-width: 640px)').matches;
     // Filtro por Tipo da Visita (Prospecção, Pedido, Close Manutenção...) —
     // só faz sentido junto do filtro "Visitas"/"Todos" (ver tipoFilterHtml);
     // persiste enquanto a pessoa navega entre meses/filtros na mesma visita
@@ -2114,12 +2118,16 @@ export async function renderCalendarPage(options) {
         const todosLigados = shownKinds.size === CAL_KINDS.length;
         const filtrosCardHtml = `
             <div class="cal-filtros">
+                <div class="cal-filtros-header">
+                    <button type="button" class="text-link" id="cal-filtros-toggle" aria-expanded="${filtrosVisible}">${filtrosVisible ? '▲ Recolher filtros' : '▼ Mostrar filtros'}</button>
+                </div>
+                ${filtrosVisible ? `
                 <div class="cal-filtro-linha">
                     <span class="cal-filtro-rotulo">Mostrar${todosLigados ? '' : ` <button type="button" class="cal-filtro-reset" id="cal-kinds-all">Ver tudo</button>`}</span>
                     <div class="cal-filtro-scroll" role="group" aria-label="Mostrar no calendário">${filterChipsHtml}</div>
                 </div>
                 ${tipoFilterHtml}
-                ${atrasadosToggleHtml ? `<div class="cal-filtro-atrasados">${atrasadosToggleHtml}</div>` : ''}
+                ${atrasadosToggleHtml ? `<div class="cal-filtro-atrasados">${atrasadosToggleHtml}</div>` : ''}` : ''}
             </div>`;
 
         mainContent.innerHTML = `
@@ -2197,6 +2205,10 @@ export async function renderCalendarPage(options) {
         });
         document.getElementById('cal-new-agendamento')?.addEventListener('click', () => {
             showCreateAgendamentoModal(() => renderCalendarPage());
+        });
+        document.getElementById('cal-filtros-toggle')?.addEventListener('click', () => {
+            filtrosVisible = !filtrosVisible;
+            render();
         });
         mainContent.querySelectorAll('[data-cal-kind]').forEach((btn) => {
             btn.addEventListener('click', () => {
