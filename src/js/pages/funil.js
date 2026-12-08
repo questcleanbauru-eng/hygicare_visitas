@@ -1,4 +1,4 @@
-import { state, navigateTo, goBackOrTo } from '../app.js';
+import { state, navigateTo, goBackOrTo, voltarParaDetalhe } from '../app.js';
 import { callAPI, saveCache, loadCache, ensureFormData, getSyncTimestamp, setSyncTimestamp, mergeById, attemptOrQueue } from '../api.js';
 import {
     escapeHtml, isAdminOrGerenteUser, getDateRangeForPeriod, parseDisplayDate, formatMonthKey,
@@ -2495,8 +2495,8 @@ export async function renderFunilFormPage(funil) {
         initializeSearchableInput({ input: document.getElementById('funil-equipamentos'), menu: document.getElementById('funil-equipamentos-menu'), items: equipamentosList, allowFreeText: true });
     }
 
-    document.getElementById('back-funil-detail').addEventListener('click', () => navigateTo('funil-detail', { id: f.id }));
-    document.getElementById('cancel-funil').addEventListener('click', () => navigateTo('funil-detail', { id: f.id }));
+    document.getElementById('back-funil-detail').addEventListener('click', () => voltarParaDetalhe('funil-detail', { id: f.id }));
+    document.getElementById('cancel-funil').addEventListener('click', () => voltarParaDetalhe('funil-detail', { id: f.id }));
     document.getElementById('agendar-funil-retorno')?.addEventListener('click', () => showAgendarRetornoFunilModal(f));
 
     preventEnterSubmit(document.getElementById('funil-form'));
@@ -2545,7 +2545,8 @@ export async function renderFunilFormPage(funil) {
         }
 
         showToast('Funil atualizado com sucesso.');
-        navigateTo('funil-detail', { id: f.id });
+        state.formDirty = false;
+        voltarParaDetalhe('funil-detail', { id: f.id });
 
         // conclusao vai como ISO cru pro servidor (igual o campo "data" do
         // admin, alguns parágrafos acima) — newFConcl (dd/mm/aaaa) fica só

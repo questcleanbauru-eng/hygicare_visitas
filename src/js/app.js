@@ -231,6 +231,28 @@ export function goBackOrTo(fallbackPage) {
     else { navigateTo(fallbackPage); }
 }
 
+// Saída de um formulário de edição (Salvar / Cancelar / Voltar) de volta
+// pro detalhe do mesmo registro. Antes cada saída EMPILHAVA o detalhe de
+// novo (lista → detalhe → edição → detalhe), então o "Voltar" do detalhe
+// fazia history.back() e caía de novo na EDIÇÃO. Agora, se a edição foi
+// aberta a partir desse detalhe, volta no histórico (some a entrada da
+// edição); senão abre o detalhe no lugar da edição, sem empilhar.
+export async function voltarParaDetalhe(page, options = {}) {
+    if (state.formDirty && _FORM_PAGES.has(state.currentPage)) {
+        const ok = typeof state.confirmDiscard === 'function'
+            ? await state.confirmDiscard()
+            : confirm('Você tem alterações não salvas. Deseja sair mesmo assim?');
+        if (!ok) return;
+        state.formDirty = false;
+    }
+    const veioDoDetalhe = _navDepth > 0 && state.paginaAnterior === page
+        && String((state.opcoesAnteriores || {}).id ?? '') === String(options.id ?? '');
+    if (veioDoDetalhe) { state.formDirty = false; window.history.back(); return; }
+    state.formDirty = false;
+    window.history.replaceState({ page, options }, '');
+    navigateTo(page, options, true);
+}
+
 
 export function initTabVisibilitySync() {
     let _lastActive = Date.now();
@@ -295,6 +317,11 @@ export async function navigateTo(page, options = {}, _fromPop = false) {
     }
     state.confirmDiscard = null;
     const _prevPage = state.currentPage;
+    // Lembrados pra voltarParaDetalhe() saber se o formulário foi aberto a
+    // partir do próprio detalhe (aí "voltar" = history.back()).
+    state.paginaAnterior = _prevPage;
+    state.opcoesAnteriores = state.opcoesAtuais || {};
+    state.opcoesAtuais = options || {};
     // Quem rola de verdade é #main-content (um <main> interno com
     // overflow próprio), não window/body — window.scrollY fica sempre 0
     // nesse layout, então salvar/restaurar por ali nunca fazia nada.

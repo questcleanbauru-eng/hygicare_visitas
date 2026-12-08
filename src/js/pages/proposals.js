@@ -1,4 +1,4 @@
-import { state, navigateTo, goBackOrTo } from '../app.js';
+import { state, navigateTo, goBackOrTo, voltarParaDetalhe } from '../app.js';
 import { callAPI, saveCache, loadCache, ensureFormData, getSyncTimestamp, setSyncTimestamp, mergeById, attemptOrQueue } from '../api.js';
 import {
     escapeHtml, isAdminOrGerenteUser, getDateRangeForPeriod, parseDisplayDate, parseInputDate,
@@ -1784,8 +1784,8 @@ export async function renderProposalFormPage(proposal) {
         });
     }
 
-    document.getElementById('back-proposal-detail').addEventListener('click', () => navigateTo('proposal-detail', { id: normalized.id }));
-    document.getElementById('cancel-proposal').addEventListener('click', () => navigateTo('proposal-detail', { id: normalized.id }));
+    document.getElementById('back-proposal-detail').addEventListener('click', () => voltarParaDetalhe('proposal-detail', { id: normalized.id }));
+    document.getElementById('cancel-proposal').addEventListener('click', () => voltarParaDetalhe('proposal-detail', { id: normalized.id }));
 
     preventEnterSubmit(document.getElementById('proposal-form'));
     document.getElementById('proposal-form').addEventListener('submit', async (event) => {
@@ -1834,8 +1834,10 @@ export async function renderProposalFormPage(proposal) {
             saveCache('proposals', state.proposals);
         }
 
-        // Navigate immediately — user sees updated data right away
-        navigateTo('proposal-detail', { id: proposalId });
+        // Volta pro detalhe na hora (já com os dados novos) sem empilhar
+        // outra entrada no histórico — ver voltarParaDetalhe (app.js).
+        state.formDirty = false;
+        voltarParaDetalhe('proposal-detail', { id: proposalId });
         showToast('Proposta atualizada.');
 
         // API call in background
