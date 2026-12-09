@@ -198,7 +198,19 @@ export async function attemptOrQueue(action, payload, meta) {
         return { status: 'queued' };
     }
     try {
-        return await callAPI(action, finalPayload);
+        const result = await callAPI(action, finalPayload);
+        // "transient" (ver lib/sheets.js) é uma falha passageira da infra da
+        // planilha (rate limit, erro do próprio Google) — não um erro de
+        // validação. A pessoa já estava online e preencheu tudo certo; trata
+        // igual a ficar sem conexão (salva local, reenvia sozinho depois) em
+        // vez de só mostrar "tente de novo" e arriscar perder o preenchido
+        // se ela não tentar de novo na hora (ex.: assinatura de cliente).
+        if (result && result.status === 'error' && result.transient) {
+            await enqueueWrite(action, finalPayload, meta);
+            refreshPendingSyncBanner();
+            return { status: 'queued' };
+        }
+        return result;
     } catch (error) {
         if (!error || !error.isNetworkError) throw error;
         await enqueueWrite(action, finalPayload, meta);

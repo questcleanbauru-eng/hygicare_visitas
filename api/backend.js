@@ -249,6 +249,9 @@ export default async function handler(req, res) {
 
         res.status(200).json(response);
     } catch (error) {
-        res.status(200).json({ status: 'error', message: error.message });
+        // "transient" (ver lib/sheets.js) diz pro front que é falha passageira
+        // da infra, não erro de validação — deixa o attemptOrQueue enfileirar
+        // e reenviar sozinho depois em vez de só mostrar o erro.
+        res.status(200).json({ status: 'error', message: error.message, ...(error.transient ? { transient: true } : {}) });
     }
 }
