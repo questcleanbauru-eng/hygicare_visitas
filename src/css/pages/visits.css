@@ -1112,7 +1112,13 @@
 .ct2-secao-vence .ct2-dot { background: #f59e0b; }
 .ct2-secao-ativo .ct2-dot { background: var(--success, #16a34a); }
 .ct2-secao-n { font-weight: 700; padding: 0 0.45rem; border-radius: 999px; background: var(--bg); }
-.ct2-hist-toggle { margin-left: auto; text-transform: none; letter-spacing: 0; font-size: 0.8rem; }
+/* Título da seção vira botão: toca pra recolher/abrir a lista (▾/▸) */
+.ct2-secao-toggle { display: flex; align-items: center; gap: 0.45rem; width: 100%; padding: 0.35rem 0.1rem; margin: 0; background: none; border: 0; border-radius: 8px; font: inherit; color: inherit; letter-spacing: inherit; text-transform: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.ct2-secao-toggle:hover { color: var(--text); }
+.ct2-secao-toggle:focus-visible { outline: 2px solid var(--primary, #2563eb); outline-offset: 2px; }
+.ct2-secao-seta { margin-left: auto; font-size: 1rem; line-height: 1; padding: 0 0.35rem; }
+.ct2-secao.is-fechada { margin-bottom: 0.5rem; }
+.ct2-secao.is-fechada .ct2-secao-titulo { margin-bottom: 0.2rem; }
 .ct2-hist-nota { text-align: left; margin: 0; }
 .ct2-faixa { margin: 0.5rem 0 0.35rem; font-size: 0.74rem; font-weight: 700; color: #b45309; }
 

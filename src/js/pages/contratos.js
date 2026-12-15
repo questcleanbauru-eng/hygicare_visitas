@@ -797,26 +797,46 @@ export function fillContratosContent(mainContent, contratos) {
                     return lista.length ? `<p class="ct2-faixa">${f} (${lista.length})</p>${lista.map(cardHtml).join('')}` : '';
                 }).join('')
                 : vencendo.map(cardHtml).join('');
-            const secao = (key, titulo, lista, corpo, extra = '') => lista.length ? `
-                <section class="ct2-secao ct2-secao-${key}">
-                    <h3 class="ct2-secao-titulo"><span class="ct2-dot"></span>${titulo} <span class="ct2-secao-n">${lista.length}</span>${extra}</h3>
-                    ${corpo}
-                </section>` : '';
+            // Cada seção recolhe/abre tocando no título (▾/▸). Fica guardado
+            // em state (igual os filtros) — volta do detalhe do jeito que
+            // estava. Encerrados continua nascendo recolhido (histórico),
+            // exceto quando o filtro de Situação é "Encerrados".
+            state.contratoSecoesFechadas = state.contratoSecoesFechadas || {};
+            const encPorFiltro = situacao === 'encerrado';
+            const fechada = (key) => (key === 'encerrado' && !encPorFiltro)
+                ? !encerradosAbertos
+                : !!state.contratoSecoesFechadas[key];
+            const secao = (key, titulo, lista, corpo) => {
+                if (!lista.length) return '';
+                const f = fechada(key);
+                return `
+                <section class="ct2-secao ct2-secao-${key}${f ? ' is-fechada' : ''}">
+                    <h3 class="ct2-secao-titulo">
+                        <button type="button" class="ct2-secao-toggle" data-ct2-secao="${key}" aria-expanded="${!f}" title="${f ? 'Mostrar a lista' : 'Recolher a lista'}">
+                            <span class="ct2-dot"></span>${titulo} <span class="ct2-secao-n">${lista.length}</span>
+                            <span class="ct2-secao-seta" aria-hidden="true">${f ? '▸' : '▾'}</span>
+                        </button>
+                    </h3>
+                    ${f ? (key === 'encerrado' ? '<p class="helper-text ct2-hist-nota">Histórico de contratos encerrados — toque no título pra ver.</p>' : '') : corpo}
+                </section>`;
+            };
             const parte = (key, lista) => {
                 const n = Math.min(lista.length, mostrar[key]);
                 return lista.slice(0, n).map(cardHtml).join('')
                     + (n < lista.length ? `<button type="button" class="secondary-button ct2-mais" data-ct2-mais="${key}">Carregar mais (${lista.length - n} restante${lista.length - n === 1 ? '' : 's'})</button>` : '');
             };
-            const encAberto = encerradosAbertos || situacao === 'encerrado';
             container.innerHTML = `
                 ${secao('vencido', 'Vencidos', vencidos, vencidos.map(cardHtml).join(''))}
                 ${secao('vence', 'Vencendo em 30 dias', vencendo, vencendoHtml)}
                 ${secao('ativo', 'Ativos', ativos, parte('ativo', ativos))}
-                ${secao('encerrado', 'Encerrados', encerrados,
-                    encAberto ? parte('encerrado', encerrados) : '<p class="helper-text ct2-hist-nota">Histórico de contratos encerrados.</p>',
-                    situacao === 'encerrado' ? '' : `<button type="button" class="text-link ct2-hist-toggle" id="ct2-hist-toggle">${encAberto ? 'Ocultar' : 'Mostrar histórico'}</button>`)}
+                ${secao('encerrado', 'Encerrados', encerrados, parte('encerrado', encerrados))}
             `;
-            container.querySelector('#ct2-hist-toggle')?.addEventListener('click', () => { encerradosAbertos = !encerradosAbertos; renderFiltered(); });
+            container.querySelectorAll('[data-ct2-secao]').forEach((b) => b.addEventListener('click', () => {
+                const key = b.dataset.ct2Secao;
+                if (key === 'encerrado' && !encPorFiltro) encerradosAbertos = !encerradosAbertos;
+                else state.contratoSecoesFechadas[key] = !state.contratoSecoesFechadas[key];
+                renderFiltered();
+            }));
             container.querySelectorAll('[data-ct2-mais]').forEach((b) => b.addEventListener('click', () => { mostrar[b.dataset.ct2Mais] += PAGINA; renderFiltered(); }));
             ligarAcoesContrato(container, (id) => normalizedAtual().find((x) => String(x.id) === String(id)), () => {
                 const el = document.getElementById('main-content');
@@ -1095,6 +1115,9 @@ export function fillContratosContent(mainContent, contratos) {
 
     mainContent.querySelectorAll('[data-ct2-painel]').forEach((b) => b.addEventListener('click', () => {
         const k = b.dataset.ct2Painel;
+        // Abre de novo as seções recolhidas — senão o número tocado podia
+        // cair numa seção fechada e a lista parecer vazia.
+        state.contratoSecoesFechadas = {};
         const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
         ['ct-situacao', 'ct-anexo', 'ct-assinado', 'ct-pausado', 'ct-lembrete', 'ct-cidade', 'ct-vendor', 'ct-search'].forEach((id) => set(id, ''));
         syncMultiCheckFilterLabel('ct-cidade-trigger', 'ct-cidade');
