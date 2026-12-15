@@ -1,6 +1,6 @@
 import { state, navigateTo } from '../app.js';
 import { callAPI, saveCache, loadCache, ensureFormData, attemptOrQueue } from '../api.js';
-import { escapeHtml, isAdminOrGerenteUser, normalizeContrato, formatInputDateFromDisplay, filterLabelHtml, multiCheckFilterFieldHtml, clienteSearchItem, findClienteByNome, fieldIconSvg } from '../utils/format.js';
+import { escapeHtml, isAdminOrGerenteUser, normalizeContrato, PERIODOS_CONFIRMACAO, periodoConfirmacaoLabel, formatInputDateFromDisplay, filterLabelHtml, multiCheckFilterFieldHtml, clienteSearchItem, findClienteByNome, fieldIconSvg } from '../utils/format.js';
 import {
     debounce, initializeSearchableInput, renderDetailRow, actionIcon, showToast,
     loadingState, skeletonDetail, addScrollTop, setSaving,
@@ -220,6 +220,60 @@ function renovarContrato(c, onDone) {
     }));
 }
 
+// Lembrete de "confirme que segue ativo": desativado, mensal, bimestral,
+// semestral ou a cada N dias (PERIODOS_CONFIRMACAO em format.js). O
+// servidor guarda o intervalo em dias (ConfirmacaoIntervalo) e o cron
+// diário manda o pedido quando passar esse tanto desde a última
+// confirmação/pedido.
+
+function lembreteConfirmacaoContrato(c, onDone) {
+    const ativo = c.confirmacaoPeriodica === 'Sim';
+    const atual = Number(c.confirmacaoIntervalo) || 30;
+    const ehPadrao = PERIODOS_CONFIRMACAO.some((p) => p.dias === atual);
+    const marcado = !ativo ? '0' : ehPadrao ? String(atual) : 'custom';
+    const opcao = (valor, texto, dica) => `
+        <label class="radio-pill"><input type="radio" name="ct2-periodo" value="${valor}" ${marcado === valor ? 'checked' : ''}><span>${texto}${dica ? ` <small>${dica}</small>` : ''}</span></label>`;
+    const overlay = abrirModalContrato({
+        titulo: 'Lembrete de confirmação', icone: '🔔', botao: 'Salvar',
+        corpo: `
+            <p class="ct2-modal-cliente"><strong>${escapeHtml(c.cliente || 'Cliente')}</strong>${c.unidade ? ' — ' + escapeHtml(c.unidade) : ''}</p>
+            <p class="helper-text" style="text-align:left">De quanto em quanto tempo ${c.vendedor ? escapeHtml(c.vendedor) : 'o vendedor'} recebe o aviso pra confirmar que este contrato segue ativo.</p>
+            <div class="radio-group ct2-periodos">
+                ${opcao('0', 'Desativado')}
+                ${PERIODOS_CONFIRMACAO.map((p) => opcao(String(p.dias), p.nome, `${p.dias} dias`)).join('')}
+                ${opcao('custom', 'Personalizado')}
+            </div>
+            <div class="form-group full-width" id="ct2-periodo-custom" ${marcado === 'custom' ? '' : 'hidden'}>
+                <label for="ct2-periodo-dias">A cada quantos dias?</label>
+                <input type="number" id="ct2-periodo-dias" min="7" max="730" step="1" inputmode="numeric" value="${ehPadrao ? 90 : atual}">
+                <p class="field-helper-text">Entre 7 e 730 dias. Ex.: 90 = trimestral, 365 = anual.</p>
+            </div>`,
+        onConfirm: async (ov) => {
+            const escolha = ov.querySelector('input[name="ct2-periodo"]:checked')?.value;
+            if (!escolha) { showToast('Escolha uma opção.', true); return false; }
+            let campos;
+            if (escolha === '0') campos = { confirmacaoPeriodica: 'Nao' };
+            else {
+                const dias = escolha === 'custom' ? Math.round(Number(ov.querySelector('#ct2-periodo-dias').value)) : Number(escolha);
+                if (!Number.isFinite(dias) || dias < 7 || dias > 730) { showToast('Informe um intervalo entre 7 e 730 dias.', true); return false; }
+                campos = { confirmacaoPeriodica: 'Sim', confirmacaoIntervalo: dias };
+            }
+            const r = await salvarContrato(c, campos);
+            if (!(r && (r.status === 'success' || r.status === 'queued'))) { showToast((r && r.message) || 'Não foi possível salvar o lembrete.', true); return false; }
+            showToast(campos.confirmacaoPeriodica === 'Nao'
+                ? 'Lembrete de confirmação desativado.'
+                : `Lembrete ${periodoConfirmacaoLabel(campos.confirmacaoIntervalo)} ativado para este contrato.`);
+            onDone && onDone();
+            return true;
+        }
+    });
+    const customWrap = overlay.querySelector('#ct2-periodo-custom');
+    overlay.querySelectorAll('input[name="ct2-periodo"]').forEach((r) => r.addEventListener('change', () => {
+        customWrap.hidden = r.value !== 'custom' || !r.checked;
+        if (!customWrap.hidden) overlay.querySelector('#ct2-periodo-dias').focus();
+    }));
+}
+
 async function pausarContrato(c, onDone) {
     const novo = c.pausado === 'Sim' ? 'Nao' : 'Sim';
     const r = await salvarContrato(c, { pausado: novo });
@@ -294,6 +348,16 @@ function ligarAcoesContrato(root, getC, refresh) {
         else if (acao === 'retomar') retomarContrato(c, refresh);
         else if (acao === 'renovar') renovarContrato(c, refresh);
         else if (acao === 'pausar') { setSaving(true, b, ''); await pausarContrato(c, refresh); setSaving(false, b); }
+        else if (acao === 'confirmar-ativo') {
+            setSaving(true, b, '');
+            const r = await salvarContrato(c, { confirmarAtivo: true });
+            setSaving(false, b);
+            if (r && (r.status === 'success' || r.status === 'queued')) {
+                showToast(r.status === 'queued' ? 'Confirmação salva e será enviada quando houver conexão.' : 'Contrato confirmado como ativo.');
+                refresh();
+            } else showToast((r && r.message) || 'Não foi possível confirmar o contrato.', true);
+        }
+        else if (acao === 'lembrete-confirmacao') lembreteConfirmacaoContrato(c, refresh);
         else if (acao === 'lembrete') {
             const { openCreateLembreteModal } = await import('./lembretes.js');
             openCreateLembreteModal(`Contrato ${c.cliente}${c.unidade ? ' — ' + c.unidade : ''}: ${c.fim ? prazoRelativo(c) + ' (' + c.fim + ')' : 'conferir vencimento'}. Providenciar renovação.`, 'nenhuma', null, c.vendedor ? [c.vendedor] : []);
@@ -312,20 +376,36 @@ const ANEXO_MIME_RE = /^(application\/pdf|application\/msword|application\/vnd\.
 // (singular, o contrato principal). Lista re-renderizada por completo a
 // cada mudança; quem chama decide o que fazer ao remover (só tirar do
 // array local, ou já persistir — ver renderContratoDetailPage).
-function renderAnexosBlock(wrapEl, anexos, { onRemove } = {}) {
+// `principalUrl` (string ou função) marca o item que é o contrato principal
+// hoje; `onPrincipal(i, item)` liga o botão "Tornar principal" nos outros.
+function renderAnexosBlock(wrapEl, anexos, { onRemove, onPrincipal, principalUrl } = {}) {
     if (!wrapEl) return;
+    const principal = String((typeof principalUrl === 'function' ? principalUrl() : principalUrl) || '').trim();
     wrapEl.innerHTML = anexos.length
-        ? anexos.map((a, i) => `
-            <div class="ct-anexo-item">
-                <span class="ct-anexo-name">📎 ${escapeHtml(a.nome || 'Anexo')}${a.origem ? `<small class="ct-anexo-origem">${escapeHtml(a.origem)}${a.data ? ' · ' + escapeHtml(a.data) : ''}</small>` : ''}</span>
+        ? anexos.map((a, i) => {
+            const ehPrincipal = !!principal && a.url === principal;
+            return `
+            <div class="ct-anexo-item${ehPrincipal ? ' is-principal' : ''}">
+                <span class="ct-anexo-name">📎 ${escapeHtml(a.nome || 'Anexo')}${ehPrincipal ? ' <span class="ct-anexo-principal-tag">⭐ Principal</span>' : ''}${a.origem ? `<small class="ct-anexo-origem">${escapeHtml(a.origem)}${a.data ? ' · ' + escapeHtml(a.data) : ''}</small>` : ''}</span>
                 <div class="ct-anexo-actions">
+                    ${onPrincipal && !ehPrincipal ? `<button type="button" class="mini-button" data-anexo-principal="${i}" title="Usar este arquivo como o contrato principal e ativo">⭐ Tornar principal</button>` : ''}
                     <button type="button" class="mini-button" data-anexo-ver="${i}">Ver</button>
-                    <button type="button" class="mini-button mini-button-danger" data-anexo-del="${i}">Remover</button>
+                    ${ehPrincipal ? '' : `<button type="button" class="mini-button mini-button-danger" data-anexo-del="${i}">Remover</button>`}
                 </div>
-            </div>`).join('')
+            </div>`;
+        }).join('')
         : `<p class="helper-text ct-anexos-empty">Nenhum anexo extra ainda.</p>`;
     wrapEl.querySelectorAll('[data-anexo-ver]').forEach((btn) => {
         btn.addEventListener('click', () => verAnexoContrato(anexos[Number(btn.dataset.anexoVer)]?.url));
+    });
+    wrapEl.querySelectorAll('[data-anexo-principal]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+            const i = Number(btn.dataset.anexoPrincipal);
+            const item = anexos[i];
+            if (!item || !onPrincipal) return;
+            if (!confirm(`Usar "${item.nome || 'anexo'}" como o contrato principal?${principal ? '\n\nO principal de hoje continua guardado em "Outros anexos".' : ''}`)) return;
+            await onPrincipal(i, item, btn);
+        });
     });
     wrapEl.querySelectorAll('[data-anexo-del]').forEach((btn) => {
         btn.addEventListener('click', async () => {
@@ -336,6 +416,22 @@ function renderAnexosBlock(wrapEl, anexos, { onRemove } = {}) {
             await onRemove(i, item);
         });
     });
+}
+
+// "Tornar principal": o arquivo escolhido passa a ser o Anexo (o contrato
+// que vale — o que abre em "Ver contrato", vai no WhatsApp etc.). Ele fica
+// na lista, marcado como principal; o principal de antes entra no começo
+// da lista como "Contrato anterior" (se ainda não estava lá) — nenhum
+// arquivo some. Mexe em `lista` no lugar; devolve a nova URL principal, ou
+// null se não couber (limite de 30 anexos extras do backend).
+function promoverAnexoPrincipal(lista, item, anexoAtual) {
+    const atual = String(anexoAtual || '').trim();
+    const guardarAtual = /^https?:\/\//i.test(atual) && atual !== item.url && !lista.some((a) => a.url === atual);
+    if (guardarAtual) {
+        if (lista.length >= 30) { showToast('Limite de 30 anexos extras — remova um antes de trocar o principal.', true); return null; }
+        lista.unshift({ nome: `Contrato anterior (principal até ${hojeBr()})`, url: atual });
+    }
+    return item.url;
 }
 
 // Sobe um ou mais arquivos pro Drive (mesma pasta do anexo principal) e
@@ -453,7 +549,7 @@ export function fillContratosContent(mainContent, contratos) {
                         </select>
                     </div>
                 </div>
-                <button type="button" class="text-link vf2-more-btn" id="ct-filters-more" aria-expanded="false" aria-controls="ct-filters-more-panel">+ Mais filtros (anexo, assinado, pausado)</button>
+                <button type="button" class="text-link vf2-more-btn" id="ct-filters-more" aria-expanded="false" aria-controls="ct-filters-more-panel">+ Mais filtros (anexo, assinado, pausado, lembrete)</button>
                 <div class="visits-filter-grid vf2-more" id="ct-filters-more-panel" hidden>
                     <div class="form-group">
                         <label for="ct-anexo">${filterLabelHtml('Anexo')}</label>
@@ -479,6 +575,16 @@ export function fillContratosContent(mainContent, contratos) {
                             <option value="Nao">Não</option>
                         </select>
                     </div>
+                    <div class="form-group">
+                        <label for="ct-lembrete">${filterLabelHtml('Lembrete de confirmação')}</label>
+                        <select id="ct-lembrete">
+                            <option value="">Todos</option>
+                            <option value="ativo">Com lembrete ativo</option>
+                            ${PERIODOS_CONFIRMACAO.map((p) => `<option value="${p.dias}">${p.nome}</option>`).join('')}
+                            <option value="custom">Personalizado</option>
+                            <option value="sem">Sem lembrete</option>
+                        </select>
+                    </div>
                 </div>
             </div>
             <div class="vf2-chips" id="ct-filter-chips" hidden><span class="vf2-chips-list" id="ct-filter-chips-list"></span><button type="button" class="text-link" id="ct-filter-clear">Limpar todos</button></div>
@@ -486,13 +592,32 @@ export function fillContratosContent(mainContent, contratos) {
         <div id="contratos-list-container"></div>
     `;
 
+    // Lembra os filtros entre re-renders da tela (sincronizar, voltar do
+    // detalhe de um contrato, atualizar em 2º plano...) — mesmo padrão de
+    // Visitas/Propostas (state.visitFilters/state.proposalFilters). Sem isso
+    // a lista era redesenhada do zero e o filtro "sumia" sozinho.
+    const CT_FILTER_IDS = ['ct-search', 'ct-situacao', 'ct-cidade', 'ct-vendor', 'ct-anexo', 'ct-assinado', 'ct-pausado', 'ct-lembrete', 'ct-ordem'];
+    state.contratoFilters = state.contratoFilters || {};
+    CT_FILTER_IDS.forEach((id) => {
+        const el = document.getElementById(id);
+        const v = state.contratoFilters[id];
+        if (!el || !v) return;
+        // <select>: só restaura se a opção ainda existe (ex.: lista de
+        // vendedores/cidades mudou desde a última vez).
+        if (el.tagName === 'SELECT' && !Array.from(el.options).some((o) => o.value === v)) return;
+        el.value = v;
+    });
+    const lembrarFiltrosContrato = () => {
+        CT_FILTER_IDS.forEach((id) => { const el = document.getElementById(id); if (el) state.contratoFilters[id] = el.value; });
+    };
+
     wireCompactFilter({
         toggleId: 'ct-filter-toggle', panelId: 'ct-filter-panel',
         moreBtnId: 'ct-filters-more', morePanelId: 'ct-filters-more-panel',
-        moreLabel: '+ Mais filtros (anexo, assinado, pausado)', openKey: 'contratoFiltersOpen', moreOpenKey: 'contratoMoreFiltersOpen',
-        moreIds: ['ct-anexo', 'ct-assinado', 'ct-pausado']
+        moreLabel: '+ Mais filtros (anexo, assinado, pausado, lembrete)', openKey: 'contratoFiltersOpen', moreOpenKey: 'contratoMoreFiltersOpen',
+        moreIds: ['ct-anexo', 'ct-assinado', 'ct-pausado', 'ct-lembrete']
     });
-    const CT_FILTER_LABELS = { 'ct-situacao': 'Situação', 'ct-vendor': 'Vendedor', 'ct-cidade': 'Cidade', 'ct-ordem': 'Ordem', 'ct-anexo': 'Anexo', 'ct-assinado': 'Assinado', 'ct-pausado': 'Pausado' };
+    const CT_FILTER_LABELS = { 'ct-situacao': 'Situação', 'ct-vendor': 'Vendedor', 'ct-cidade': 'Cidade', 'ct-ordem': 'Ordem', 'ct-anexo': 'Anexo', 'ct-assinado': 'Assinado', 'ct-pausado': 'Pausado', 'ct-lembrete': 'Lembrete' };
     // Quanto de cada seção está aberto (carregamento por partes) e se o
     // histórico de encerrados está à mostra — sobrevivem ao refiltrar.
     const PAGINA = 20;
@@ -500,6 +625,7 @@ export function fillContratosContent(mainContent, contratos) {
     let encerradosAbertos = false;
 
     const renderFiltered = () => {
+        lembrarFiltrosContrato();
         const search   = document.getElementById('ct-search')?.value.trim().toLowerCase() || '';
         const situacao = document.getElementById('ct-situacao')?.value || '';
         const cidade   = (document.getElementById('ct-cidade')?.value || '').split(',').filter(Boolean);
@@ -507,6 +633,7 @@ export function fillContratosContent(mainContent, contratos) {
         const anexoF   = document.getElementById('ct-anexo')?.value || '';
         const assinadoF = document.getElementById('ct-assinado')?.value || '';
         const pausadoF = document.getElementById('ct-pausado')?.value || '';
+        const lembreteF = document.getElementById('ct-lembrete')?.value || '';
         const ordem    = document.getElementById('ct-ordem')?.value || '';
         renderFilterChips({
             chipsId: 'ct-filter-chips', listId: 'ct-filter-chips-list', titleId: 'ct-filters-title', labels: CT_FILTER_LABELS,
@@ -542,7 +669,13 @@ export function fillContratosContent(mainContent, contratos) {
                 || (anexoF === 'falta' && !anexoUrl(c));
             const matchAssinado = !assinadoF || (assinadoF === 'Sim' ? c.assinado === 'Sim' : c.assinado !== 'Sim');
             const matchPausado = !pausadoF || c.pausado === pausadoF;
-            return matchSearch && matchCidade && matchVendor && matchSituacao && matchAnexo && matchAssinado && matchPausado;
+            const temLembrete = c.confirmacaoPeriodica === 'Sim';
+            const matchLembrete = !lembreteF
+                || (lembreteF === 'ativo' && temLembrete)
+                || (lembreteF === 'sem' && !temLembrete)
+                || (lembreteF === 'custom' && temLembrete && !PERIODOS_CONFIRMACAO.some((p) => p.dias === c.confirmacaoIntervalo))
+                || (temLembrete && String(c.confirmacaoIntervalo) === lembreteF);
+            return matchSearch && matchCidade && matchVendor && matchSituacao && matchAnexo && matchAssinado && matchPausado && matchLembrete;
         });
 
         const container = document.getElementById('contratos-list-container');
@@ -626,7 +759,8 @@ export function fillContratosContent(mainContent, contratos) {
                 const tags = [
                     c.pausado === 'Sim' && !c.encerrado ? '<span class="ct2-tag">⏸️ Cobrança pausada</span>' : '',
                     !anexoUrl(c) && !c.encerrado ? '<span class="ct2-tag is-warn">⚠️ Falta anexar</span>' : '',
-                    c.assinado !== 'Sim' && !c.encerrado ? '<span class="ct2-tag">✍️ Não assinado</span>' : ''
+                    c.assinado !== 'Sim' && !c.encerrado ? '<span class="ct2-tag">✍️ Não assinado</span>' : '',
+                    c.confirmacaoPeriodica === 'Sim' && !c.encerrado ? `<span class="ct2-tag is-info" title="O vendedor recebe o aviso pra confirmar que o contrato segue ativo">🔔 Lembrete ${escapeHtml(periodoConfirmacaoLabel(c.confirmacaoIntervalo))}</span>` : ''
                 ].filter(Boolean).join('');
                 const acoes = c.encerrado
                     ? '<button type="button" class="ct2-acao" data-ct2-acao="retomar">↩️ Retomar</button>'
@@ -832,7 +966,7 @@ export function fillContratosContent(mainContent, contratos) {
                     <div id="qe-ct-anexos-list"></div>
                     <label class="mini-button" for="qe-ct-anexos-file" style="cursor:pointer;margin-top:0.4rem;display:inline-block">📎 Adicionar anexo</label>
                     <input type="file" id="qe-ct-anexos-file" accept="application/pdf,.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple hidden>
-                    <p class="helper-text" style="margin-top:0.35rem">Pra aditivos, comprovantes etc. — o contrato principal continua no campo acima.</p>
+                    <p class="helper-text" style="margin-top:0.35rem">Pra aditivos, comprovantes, contratos novos etc. — use "⭐ Tornar principal" pra escolher qual arquivo é o contrato que vale.</p>
                 </div>
             </form>
             </div>`;
@@ -892,8 +1026,18 @@ export function fillContratosContent(mainContent, contratos) {
         const qeAnexosList = Array.isArray(c.anexos) ? c.anexos.slice() : [];
         const qeAnexosWrap = document.getElementById('qe-ct-anexos-list');
         const renderQeAnexos = () => renderAnexosBlock(qeAnexosWrap, qeAnexosList, {
-            onRemove: (i) => { qeAnexosList.splice(i, 1); renderQeAnexos(); }
+            principalUrl: () => anexoInput.value.trim(),
+            onRemove: (i) => { qeAnexosList.splice(i, 1); renderQeAnexos(); },
+            onPrincipal: (i, item) => {
+                const novo = promoverAnexoPrincipal(qeAnexosList, item, anexoInput.value);
+                if (!novo) return;
+                anexoInput.value = novo;
+                anexoStatus.textContent = '✅ Anexado';
+                renderQeAnexos();
+                showToast('Contrato principal trocado — clique em Salvar para gravar.');
+            }
         });
+        anexoInput.addEventListener('change', renderQeAnexos);
         renderQeAnexos();
         document.getElementById('qe-ct-anexos-file').addEventListener('change', async (ev) => {
             const files = Array.from(ev.target.files || []);
@@ -952,7 +1096,7 @@ export function fillContratosContent(mainContent, contratos) {
     mainContent.querySelectorAll('[data-ct2-painel]').forEach((b) => b.addEventListener('click', () => {
         const k = b.dataset.ct2Painel;
         const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
-        ['ct-situacao', 'ct-anexo', 'ct-assinado', 'ct-pausado', 'ct-cidade', 'ct-vendor', 'ct-search'].forEach((id) => set(id, ''));
+        ['ct-situacao', 'ct-anexo', 'ct-assinado', 'ct-pausado', 'ct-lembrete', 'ct-cidade', 'ct-vendor', 'ct-search'].forEach((id) => set(id, ''));
         syncMultiCheckFilterLabel('ct-cidade-trigger', 'ct-cidade');
         syncMultiCheckFilterLabel('ct-vendor-trigger', 'ct-vendor');
         if (['vencido', 'vence-breve', 'ativo', 'encerrado'].includes(k)) set('ct-situacao', k);
@@ -969,8 +1113,10 @@ export function fillContratosContent(mainContent, contratos) {
     if (isAdmGer) {
         wireMultiCheckFilter({ triggerId: 'ct-vendor-trigger', inputId: 'ct-vendor', menuId: 'ct-vendor-menu', options: availableVendors });
     }
+    syncMultiCheckFilterLabel('ct-cidade-trigger', 'ct-cidade');
+    syncMultiCheckFilterLabel('ct-vendor-trigger', 'ct-vendor');
 
-    const _ctFilterIds = ['ct-search', 'ct-situacao', 'ct-cidade', 'ct-vendor', 'ct-anexo', 'ct-assinado', 'ct-pausado', 'ct-ordem'];
+    const _ctFilterIds = CT_FILTER_IDS;
     const _ctTextFilterIds = new Set(['ct-search']);
     const _debouncedFilter = debounce(renderFiltered, 250);
     _ctFilterIds.forEach((id) => {
@@ -1076,6 +1222,9 @@ export async function renderContratoDetailPage(id) {
 
     const contrato = normalizeContrato(result.contrato);
     state.currentContrato = contrato;
+    // Nome do arquivo principal, quando ele foi escolhido entre os "Outros
+    // anexos" (o campo Anexo em si só guarda o link).
+    const nomePrincipal = anexoUrl(contrato) ? ((contrato.anexos || []).find((a) => a.url === anexoUrl(contrato))?.nome || '') : '';
 
     mainContent.innerHTML = `
         ${renderBreadcrumb([{ label: 'Contratos', page: 'contratos' }, { label: contrato.cliente || 'Contrato' }])}
@@ -1095,6 +1244,8 @@ export async function renderContratoDetailPage(id) {
         <div class="ct2-detalhe-acoes" data-ct2-id="${escapeHtml(contrato.id)}">
             <span class="status-tag ${SELO[tipoContrato(contrato)].cls}">${SELO[tipoContrato(contrato)].txt}</span>
             <span class="ct2-prazo">${escapeHtml(prazoRelativo(contrato))}</span>
+            ${!contrato.encerrado ? '<button type="button" class="mini-button" data-ct2-acao="confirmar-ativo">✓ Confirmar que segue ativo</button>' : ''}
+            ${!contrato.encerrado ? `<button type="button" class="mini-button" data-ct2-acao="lembrete-confirmacao" title="Escolher de quanto em quanto tempo o vendedor confirma que o contrato segue ativo">${contrato.confirmacaoPeriodica === 'Sim' ? `🔔 Lembrete ${escapeHtml(periodoConfirmacaoLabel(contrato.confirmacaoIntervalo))}` : '🔔 Ativar lembrete'}</button>` : ''}
             <span class="ct2-detalhe-botoes">
                 ${contrato.encerrado
                     ? '<button type="button" class="mini-button" data-ct2-acao="retomar">↩️ Retomar contrato</button>'
@@ -1130,20 +1281,23 @@ export async function renderContratoDetailPage(id) {
             ${renderDetailRow('Assinado', contrato.assinado)}
             ${renderDetailRow('Início', contrato.inicio || '-')}
             ${renderDetailRow('Fim', contrato.fim || '-')}
+            ${renderDetailRow('Confirmação periódica', contrato.confirmacaoPeriodica === 'Sim' ? `Ativa — ${periodoConfirmacaoLabel(contrato.confirmacaoIntervalo)}${PERIODOS_CONFIRMACAO.some((p) => p.dias === contrato.confirmacaoIntervalo) ? ` (a cada ${contrato.confirmacaoIntervalo} dias)` : ''}` : 'Desativada')}
+            ${renderDetailRow('Última confirmação de ativo', contrato.confirmadoAtivoEm ? `${contrato.confirmadoAtivoEm}${contrato.confirmadoAtivoPor ? ` · ${contrato.confirmadoAtivoPor}` : ''}` : 'Ainda não confirmada')}
             ${renderDetailRow('Enviar Aviso de vencimento', contrato.enviarAviso)}
             ${renderDetailRow('⏸️ Pausado', contrato.pausado === 'Sim' ? 'Sim' : 'Não')}
             <div class="detail-row">
                 <span class="detail-label">PDF do contrato</span>
                 <span class="detail-value">
                     ${anexoUrl(contrato)
-                        ? '<button type="button" class="mini-button" id="ver-contrato-pdf">📎 Ver contrato</button>'
+                        ? `${nomePrincipal ? `<small class="ct-anexo-principal-nome">⭐ ${escapeHtml(nomePrincipal)}</small>` : ''}<button type="button" class="mini-button" id="ver-contrato-pdf">📎 Ver contrato</button>`
                         : '<strong class="ct-anexo-missing">⚠️ Falta anexar</strong>'}
                 </span>
             </div>
             ${renderDetailRow('Obs', contrato.obs || '-')}
         </div>
         <div class="card detail-card">
-            <p class="detail-label" style="margin-bottom:0.5rem">Outros anexos</p>
+            <p class="detail-label" style="margin-bottom:0.25rem">Outros anexos</p>
+            <p class="helper-text" style="margin:0 0 0.5rem">Subiu um contrato novo? Toque em "⭐ Tornar principal" nele — vira o que abre em "Ver contrato".</p>
             <div id="ct-detail-anexos-list"></div>
             <label class="mini-button" for="ct-detail-anexos-file" style="cursor:pointer;margin-top:0.6rem;display:inline-block">📎 Adicionar anexo</label>
             <input type="file" id="ct-detail-anexos-file" accept="application/pdf,.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple hidden>
@@ -1191,7 +1345,25 @@ export async function renderContratoDetailPage(id) {
         }
     };
     const renderDetailAnexos = () => renderAnexosBlock(detailAnexosWrap, detailAnexosList, {
-        onRemove: async (i) => { detailAnexosList.splice(i, 1); renderDetailAnexos(); await persistDetailAnexos(); }
+        principalUrl: anexoUrl(contrato),
+        onRemove: async (i) => { detailAnexosList.splice(i, 1); renderDetailAnexos(); await persistDetailAnexos(); },
+        onPrincipal: async (i, item, btn) => {
+            const novaLista = detailAnexosList.slice();
+            const novoPrincipal = promoverAnexoPrincipal(novaLista, item, contrato.anexo);
+            if (!novoPrincipal) return;
+            setSaving(true, btn, '');
+            const r = await salvarContrato(contrato, { anexo: novoPrincipal, anexos: novaLista });
+            setSaving(false, btn);
+            if (r && (r.status === 'success' || r.status === 'queued')) {
+                showToast(r.status === 'queued' ? 'Troca salva no aparelho — será enviada quando houver conexão.' : 'Contrato principal atualizado.');
+                if (r.status === 'success') renderContratoDetailPage(contrato.id);
+                else {
+                    contrato.anexo = novoPrincipal;
+                    detailAnexosList.splice(0, detailAnexosList.length, ...novaLista);
+                    renderDetailAnexos();
+                }
+            } else showToast((r && r.message) || 'Não foi possível trocar o contrato principal.', true);
+        }
     });
     renderDetailAnexos();
     document.getElementById('ct-detail-anexos-file').addEventListener('change', async (ev) => {
@@ -1328,7 +1500,7 @@ export async function renderContratoFormPage(contrato) {
                 <div id="ctf-anexos-list"></div>
                 <label class="mini-button" for="ctf-anexos-file" style="cursor:pointer;margin-top:0.4rem;display:inline-block">📎 Adicionar anexo</label>
                 <input type="file" id="ctf-anexos-file" accept="application/pdf,.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple hidden>
-                <p class="helper-text" style="margin-top:0.35rem">Pra aditivos, comprovantes etc. — o contrato principal continua no campo acima.</p>
+                <p class="helper-text" style="margin-top:0.35rem">Pra aditivos, comprovantes, contratos novos etc. — use "⭐ Tornar principal" pra escolher qual arquivo é o contrato que vale.</p>
             </div>
             <div class="form-actions full-width">
                 <button type="button" class="secondary-button" id="cancel-contrato-form">Cancelar</button>
@@ -1404,8 +1576,18 @@ export async function renderContratoFormPage(contrato) {
     const ctfAnexosList = Array.isArray(normalized.anexos) ? normalized.anexos.slice() : [];
     const ctfAnexosWrap = document.getElementById('ctf-anexos-list');
     const renderCtfAnexos = () => renderAnexosBlock(ctfAnexosWrap, ctfAnexosList, {
-        onRemove: (i) => { ctfAnexosList.splice(i, 1); renderCtfAnexos(); }
+        principalUrl: () => anexoInput.value.trim(),
+        onRemove: (i) => { ctfAnexosList.splice(i, 1); renderCtfAnexos(); },
+        onPrincipal: (i, item) => {
+            const novo = promoverAnexoPrincipal(ctfAnexosList, item, anexoInput.value);
+            if (!novo) return;
+            anexoInput.value = novo;
+            anexoStatus.textContent = '✅ Anexado';
+            renderCtfAnexos();
+            showToast('Contrato principal trocado — clique em Salvar para gravar.');
+        }
     });
+    anexoInput.addEventListener('change', renderCtfAnexos);
     renderCtfAnexos();
     document.getElementById('ctf-anexos-file').addEventListener('change', async (ev) => {
         const files = Array.from(ev.target.files || []);

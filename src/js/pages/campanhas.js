@@ -13,7 +13,7 @@ import { TILE_CORES } from './dashboard.js';
 // ícones de linha já usado em Manutenção/Funil/Propostas, pra não ganhar um
 // quarto jeito de desenhar "tipo de registro" no app.
 const campanhaTipoIconSvg = (tipo) => fieldIconSvg(
-    tipo === 'funil' ? 'barChart' : tipo === 'visita' ? 'clipboard' : tipo === 'manutencao' ? 'wrench' : tipo === 'relatoriotecnico' ? 'note' : 'file'
+    tipo === 'funil' || tipo === 'combinada' ? 'barChart' : tipo === 'visita' ? 'clipboard' : tipo === 'manutencao' ? 'wrench' : tipo === 'relatoriotecnico' ? 'note' : 'file'
 );
 
 const PROP_STATUS = ['Enviada', 'Em negociacao', 'Ganhamos', 'Perdido'];
@@ -49,7 +49,7 @@ function campanhaLink(id, loginNome) {
 }
 
 const CAMPANHA_TIPO_ACAO = {
-    proposta: 'atualizar as propostas', funil: 'atualizar o funil de vendas',
+    proposta: 'atualizar as propostas', funil: 'atualizar o funil de vendas', combinada: 'atualizar Funil e Propostas',
     visita: 'completar o relatório de visita', manutencao: 'completar o relatório de aferição',
     relatoriotecnico: 'completar o relatório SPSP'
 };
@@ -489,7 +489,35 @@ function formatDateFromInputValue(isoDate) {
 // ── Modal "Gerar link de atualização" (chamado das telas Propostas/Funil) ──
 // selectedItems: [{ id, cliente, cidade, extra }] — os mesmos itens marcados
 // no modal de seleção, só pra montar a mensagem do WhatsApp com os nomes.
-export async function openGerarCampanhaModal(tipo, itemIds, selectedItems) {
+export async function openCampanhaCombinadaModal() {
+    const [pr, fr] = await Promise.all([
+        import('./proposals.js').then((m) => m.getProposals(0)).catch(() => null),
+        import('./funil.js').then((m) => m.getFunil(0)).catch(() => null)
+    ]);
+    let registros = [
+        ...((pr && pr.proposals) || []).map((p) => ({ tipo: 'proposta', id: String(p.id || p.Id), cliente: p.cliente || p.Cliente, cidade: p.cidade || p.Cidade, foco: p.foco || p.Foco, extra: p.produto || p.produtos || p.Produtos, status: p.status || p.Status || '', funilVinculado: p.funilVinculado || p.FunilVinculado })),
+        ...((fr && fr.funil) || []).map((f) => ({ tipo: 'funil', id: String(f.id || f.Id), cliente: f.cliente || f.Cliente, cidade: f.cidade || f.Cidade, foco: f.foco || f.Foco, extra: f.atuacao || f.aplicacao, status: f.status || f.Status || '', propostaVinculada: f.propostaVinculada || f.PropostaVinculada, funilDiversey: f.funilDiversey === 'Sim' }))
+    ].filter((x) => x.id && x.cliente);
+    const escopos = {
+        proposta: Array.isArray(state.combinedCampaignProposalScope) ? new Set(state.combinedCampaignProposalScope.map((x) => String(x.id))) : null,
+        funil: Array.isArray(state.combinedCampaignFunilScope) ? new Set(state.combinedCampaignFunilScope.map((x) => String(x.id))) : null
+    };
+    registros = registros.filter((x) => !escopos[x.tipo] || escopos[x.tipo].has(String(x.id)));
+    if (!registros.length) { showToast('Não encontrei registros de Funil ou Propostas para selecionar.', true); return; }
+    ensureStyles('proposals');
+    const overlay = document.createElement('div'); overlay.className = 'modal-overlay';
+    overlay.innerHTML = `<div class="modal-card camp-modal" style="text-align:left;max-width:620px"><h3 style="margin-top:0">🔗 Campanha combinada</h3><p class="helper-text">Usando os filtros ativos das telas Propostas e Funil. Selecione os registros que devem entrar no link.</p><input id="camp-comb-search" class="form-input" placeholder="Buscar cliente ou foco" style="margin-bottom:.5rem"><label class="camp-sel-row" style="font-weight:700"><input type="checkbox" id="camp-comb-all"> Selecionar todos visíveis</label><div style="display:flex;gap:.4rem;margin:.3rem 0"><button type="button" class="mini-button" data-comb-filter="todos">Todos</button><button type="button" class="mini-button" data-comb-filter="funil">Funil</button><button type="button" class="mini-button" data-comb-filter="proposta">Propostas</button></div><div id="camp-comb-list" style="max-height:50vh;overflow:auto">${registros.map((x,i)=>`<label class="camp-sel-row" data-txt="${escapeHtml(`${x.cliente} ${x.cidade||''} ${x.foco||''} ${x.extra||''}`.toLowerCase())}" data-tipo="${x.tipo}"><input type="checkbox" class="camp-comb-item" value="${i}"><span><strong>${escapeHtml(x.cliente)}</strong><br><span class="helper-text">${x.tipo === 'funil' ? 'Funil' : 'Proposta'} · ${escapeHtml([x.cidade,x.foco,x.extra,x.status].filter(Boolean).join(' · '))}</span></span></label>`).join('')}</div><div class="form-actions full-width" style="display:flex;gap:.5rem"><button type="button" class="secondary-button" id="camp-comb-cancel">Cancelar</button><button type="button" class="primary-button" id="camp-comb-next">Continuar</button></div></div>`;
+    document.body.appendChild(overlay);
+    const close=()=>overlay.remove(); overlay.querySelector('#camp-comb-cancel').onclick=close; overlay.addEventListener('mousedown',(e)=>{if(e.target===overlay)close();});
+    let typeFilter='todos';
+    const applyFilter=()=>{const q=overlay.querySelector('#camp-comb-search').value.trim().toLowerCase();overlay.querySelectorAll('#camp-comb-list label').forEach((row)=>{row.style.display=(typeFilter==='todos'||row.dataset.tipo===typeFilter)&&(!q||row.dataset.txt.includes(q))?'':'none';});};
+    overlay.querySelector('#camp-comb-search').addEventListener('input',applyFilter);
+    overlay.querySelectorAll('[data-comb-filter]').forEach((b)=>b.addEventListener('click',()=>{typeFilter=b.dataset.combFilter;applyFilter();}));
+    overlay.querySelector('#camp-comb-all').addEventListener('change',(e)=>overlay.querySelectorAll('.camp-comb-item').forEach((c)=>{if(c.closest('label').style.display!=='none')c.checked=e.target.checked;}));
+    overlay.querySelector('#camp-comb-next').addEventListener('click',()=>{const selected=Array.from(overlay.querySelectorAll('.camp-comb-item:checked')).map((c)=>registros[Number(c.value)]);if(!selected.length){showToast('Selecione ao menos um item.',true);return;}close();const refs=selected.map(({tipo,id})=>({tipo,id}));openGerarCampanhaModal('combinada',refs.map((x)=>`${x.tipo}:${x.id}`),selected,refs);});
+}
+
+export async function openGerarCampanhaModal(tipo, itemIds, selectedItems, itemRefs = []) {
     if (!itemIds || !itemIds.length) { showToast('Selecione ao menos um cliente.', true); return; }
     ensureStyles('proposals');
     const fd = await ensureFormData().then((r) => r.data).catch(() => null);
@@ -506,7 +534,7 @@ export async function openGerarCampanhaModal(tipo, itemIds, selectedItems) {
     overlay.innerHTML = `
         <div class="modal-card camp-modal" style="text-align:left;max-width:440px">
             <h3 style="margin-top:0">🔗 Gerar link de atualização</h3>
-            <p class="helper-text" style="margin:-0.3rem 0 0.9rem">${itemIds.length} ${tipo === 'funil' ? 'oportunidade(s) do Funil' : 'proposta(s)'} selecionada(s).</p>
+            <p class="helper-text" style="margin:-0.3rem 0 0.9rem">${tipo === 'combinada' ? itemRefs.length + ' registro(s) de Funil e/ou Propostas' : itemIds.length + (tipo === 'funil' ? ' oportunidade(s) do Funil' : ' proposta(s)')} selecionado(s).</p>
             <div class="form-group full-width">
                 <label for="camp-titulo">Título</label>
                 <input type="text" id="camp-titulo" placeholder="Ex.: Atualização de setembro" value="Atualização ${new Date().toLocaleDateString('pt-BR')}">
@@ -581,6 +609,7 @@ export async function openGerarCampanhaModal(tipo, itemIds, selectedItems) {
             vendedorDestino,
             prazoAte,
             itemIds,
+            ...(tipo === 'combinada' ? { itemRefs } : {}),
             user: state.currentUser
         }).catch(() => null);
         if (!r || r.status !== 'success') {
@@ -711,6 +740,10 @@ export async function renderCampanhaPreencherPage(id) {
         const ctx = camp.tipo === 'funil'
             ? [it.cidade, it.foco, it.atuacao, it.valor ? formatCurrency(it.valor) : ''].filter(Boolean).join(' · ')
             : [it.cidade, it.foco, it.produtos].filter(Boolean).join(' · ');
+        const statusHtml = camp.tipo === 'combinada'
+            ? (it.targets || []).filter((t) => !t.ausente).map((t) => `<div style="margin-top:.45rem"><label style="font-size:.8rem;font-weight:600">Status da ${t.tipo === 'funil' ? 'oportunidade do Funil' : 'Proposta'}${t.cliente && t.cliente !== it.cliente ? ` · ${escapeHtml(t.cliente)}` : ''}</label><div class="qe-status-row camp-status-row" data-kind="${t.tipo}">${(t.tipo === 'funil' ? FUNIL_STATUS : PROP_STATUS).map((s) => `<button type="button" class="qe-status-btn${s === (t.status || '') ? ' is-active' : ''}" data-s="${s}">${s}${s === 'CONCLUIDO' ? '<span class="qe-status-caption">(Ganhamos)</span>' : ''}</button>`).join('')}</div></div>`).join('')
+            : `<label style="font-size:0.8rem;font-weight:600">Status</label><div class="qe-status-row camp-status-row" data-idx="${idx}">${statuses.map((s) => `<button type="button" class="qe-status-btn${s === (it.status || '') ? ' is-active' : ''}" data-s="${s}">${s}${s === 'CONCLUIDO' ? '<span class="qe-status-caption">(Ganhamos)</span>' : ''}</button>`).join('')}</div>`;
+        const tipoHtml = camp.tipo === 'combinada' ? `<p class="helper-text" style="margin:.15rem 0 .5rem">${(it.targets || []).map((t) => `${t.tipo === 'funil' ? 'Funil' : 'Proposta'}: ${escapeHtml(t.cliente || it.cliente)}${t.foco ? ' · ' + escapeHtml(t.foco) : ''}`).join(' / ')}</p>` : '';
         return `
         <div class="card camp-card${it.respondidoEm ? ' camp-card-done' : ''}" data-idx="${idx}">
             <div class="camp-card-head">
@@ -718,18 +751,16 @@ export async function renderCampanhaPreencherPage(id) {
                 ${it.funilDiversey ? '<span class="funil-diversey-tag">⭐ Diversey</span>' : ''}
                 ${it.respondidoEm ? '<span class="camp-tag-ok">✓ atualizado</span>' : ''}
             </div>
-            <p class="helper-text" style="margin:0.15rem 0 0.5rem">${escapeHtml(ctx || '-')}<br>Status atual: <strong>${escapeHtml(it.status || '-')}</strong> · última atualização ${escapeHtml(it.atualizacao || '-')}</p>
+            <p class="helper-text" style="margin:0.15rem 0 0.5rem">${escapeHtml(ctx || it.foco || '-')}<br>${camp.tipo === 'combinada' ? '' : `Status atual: <strong>${escapeHtml(it.status || '-')}</strong> · última atualização ${escapeHtml(it.atualizacao || '-')}`}</p>
+            ${tipoHtml}
             ${it.resumo ? `<details class="detail-resumo camp-resumo"><summary>Ver itens da proposta</summary><p>${escapeHtml(it.resumo).replace(/\s*\/\s*(?=Item\s+\d)/gi, '<br>')}</p></details>` : ''}
-            <label style="font-size:0.8rem;font-weight:600">Status</label>
-            <div class="qe-status-row camp-status-row" data-idx="${idx}">
-                ${statuses.map((s) => `<button type="button" class="qe-status-btn${s === (it.status || '') ? ' is-active' : ''}" data-s="${s}">${s}${s === 'CONCLUIDO' ? '<span class="qe-status-caption">(Ganhamos)</span>' : ''}</button>`).join('')}
-            </div>
-            ${camp.tipo === 'funil' ? `<div class="camp-motivo" data-idx="${idx}" style="margin-top:0.5rem;display:${it.status === 'PERDIDO' ? '' : 'none'}">
+            ${statusHtml}
+            ${camp.tipo === 'funil' || camp.tipo === 'combinada' ? `<div class="camp-motivo" data-idx="${idx}" style="margin-top:0.5rem;display:${it.status === 'PERDIDO' ? '' : 'none'}">
                 <label style="font-size:0.8rem;font-weight:600">Motivo da perda</label>
                 <input type="text" class="camp-motivo-input" value="${escapeHtml(it.motivoPerda || '')}" placeholder="Ex.: preço, concorrência...">
             </div>` : ''}
             <label style="font-size:0.8rem;font-weight:600;margin-top:0.5rem;display:block">Comentário</label>
-            <textarea class="camp-coment" rows="4">${escapeHtml(withDatedNoteHeader(it.comentarios))}</textarea>
+            <textarea class="camp-coment" rows="4">${escapeHtml(withDatedNoteHeader(camp.tipo === 'combinada' ? '' : it.comentarios))}</textarea>
             <p class="helper-text" style="margin:0.35rem 0 0">Atualize o status e o comentário deste cliente e toque em "Salvar" abaixo — senão a atualização não é enviada.</p>
             <button type="button" class="primary-button camp-save" data-idx="${idx}" style="margin-top:0.35rem">${idx === lastRespondableIdx ? '✅ Salvar e enviar' : 'Salvar este cliente'}</button>
         </div>`;
@@ -739,18 +770,19 @@ export async function renderCampanhaPreencherPage(id) {
         if (it.ausente) return;
         const card = main.querySelector(`.camp-card[data-idx="${idx}"]`);
         if (!card) return;
-        let sel = it.status || statuses[0];
+        const selectedStatuses = camp.tipo === 'combinada' ? Object.fromEntries((it.targets || []).map((t) => [t.tipo, t.status || (t.tipo === 'funil' ? FUNIL_STATUS[0] : PROP_STATUS[0])])) : { [camp.tipo]: it.status || statuses[0] };
         card.querySelectorAll('.camp-status-row .qe-status-btn').forEach((b) => b.addEventListener('click', () => {
-            sel = b.dataset.s;
-            card.querySelectorAll('.qe-status-btn').forEach((x) => x.classList.toggle('is-active', x === b));
+            const kind = b.closest('.camp-status-row').dataset.kind || camp.tipo;
+            selectedStatuses[kind] = b.dataset.s;
+            b.closest('.camp-status-row').querySelectorAll('.qe-status-btn').forEach((x) => x.classList.toggle('is-active', x === b));
             const mot = card.querySelector('.camp-motivo');
-            if (mot) mot.style.display = sel === 'PERDIDO' ? '' : 'none';
+            if (mot) mot.style.display = selectedStatuses.funil === 'PERDIDO' ? '' : 'none';
         }));
         card.querySelector('.camp-save').addEventListener('click', async (ev) => {
             const btn = ev.currentTarget;
             const comentario = stripEmptyDatedLine(card.querySelector('.camp-coment').value);
             const motivoPerda = card.querySelector('.camp-motivo-input')?.value.trim() || '';
-            if (camp.tipo === 'funil' && sel === 'PERDIDO' && !motivoPerda) { showToast('Informe o motivo da perda.', true); return; }
+            if ((camp.tipo === 'funil' || camp.tipo === 'combinada') && selectedStatuses.funil === 'PERDIDO' && !motivoPerda) { showToast('Informe o motivo da perda.', true); return; }
             setSaving(true, btn, 'Salvando...');
             // attemptOrQueue (não callAPI direto): sem conexão ou com a rede
             // instável — bem comum pra quem preenche isso do celular, em
@@ -760,11 +792,11 @@ export async function renderCampanhaPreencherPage(id) {
             // Funil), agora fica na fila e reenvia sozinho quando a conexão
             // voltar.
             const rr = await attemptOrQueue('responderCampanhaItem', {
-                campanhaId: camp.id, itemId: it.id, status: sel, comentario, motivoPerda, user: state.currentUser
+                campanhaId: camp.id, itemId: it.id, status: selectedStatuses[camp.tipo], statuses: selectedStatuses, comentario, motivoPerda, user: state.currentUser
             }, { entity: 'campanha', tempId: it.id }).catch((e) => ({ status: 'error', message: e.message }));
             if (rr && rr.status === 'success') {
                 it.respondidoEm = 'agora';
-                it.status = sel;
+                it.status = selectedStatuses[camp.tipo];
                 it.comentarios = comentario;
                 if (rr.concluida) {
                     renderObrigado();
@@ -777,7 +809,7 @@ export async function renderCampanhaPreencherPage(id) {
                 }
             } else if (rr && rr.status === 'queued') {
                 it.respondidoEm = 'agora';
-                it.status = sel;
+                it.status = selectedStatuses[camp.tipo];
                 it.comentarios = comentario;
                 if (idx === lastRespondableIdx) {
                     avisarPendentesNoUltimo(itens, true);
@@ -1038,6 +1070,7 @@ export async function renderCampanhasPage() {
                 </div>
             </div>
             <div class="page-header-actions">
+                <button type="button" class="text-link" id="camp-nova-combinada" title="Enviar um único link para atualizar Funil e Propostas por cliente">🔗 Funil + Propostas</button>
                 <button type="button" class="text-link" id="camp-nova-visita" title="Pedir pra um vendedor completar um relatório de visita">📋 Relatório de Visita</button>
                 <button type="button" class="text-link" id="camp-nova-manutencao" title="Pedir pra um vendedor completar um relatório de manutenção ou técnico">🔧 Pedir Relatório</button>
                 ${campanhas.length ? `<button type="button" class="text-link${campSelectMode ? ' is-on' : ''}" id="camp-select-toggle" title="Marcar várias campanhas para apagar de uma vez">☑️ Selecionar</button>` : ''}
@@ -1207,6 +1240,7 @@ export async function renderCampanhasPage() {
         el.closest('.camp-admin-row')?.classList.toggle('is-selected', e.target.checked);
         refreshCampSelBar();
     }));
+    document.getElementById('camp-nova-combinada')?.addEventListener('click', () => openCampanhaCombinadaModal());
     document.getElementById('camp-nova-visita')?.addEventListener('click', () => openGerarCampanhaVisitaModal());
     document.getElementById('camp-nova-manutencao')?.addEventListener('click', () => openGerarCampanhaManutencaoModal());
     main.querySelectorAll('[data-camp-status-filter]').forEach((el) => el.addEventListener('click', () => {
@@ -1279,7 +1313,7 @@ function campanhaRow(c, selectMode) {
             <span class="status-pill ${statusClass}">${statusLabel}</span>
         </div>
         <p class="helper-text camp-admin-meta">
-            <span class="item-name-icon" aria-hidden="true">${campanhaTipoIconSvg(c.tipo)}</span> ${c.tipo === 'funil' ? 'Funil' : c.tipo === 'visita' ? 'Relatório de Visita' : c.tipo === 'manutencao' ? 'Relatório de Aferição' : c.tipo === 'relatoriotecnico' ? 'Relatório SPSP' : 'Propostas'} · para <strong>${escapeHtml(c.vendedorDestino || '-')}</strong>${c.prazoAte ? ` · prazo <span class="${vencida ? 'camp-prazo-vencido' : ''}">${escapeHtml(c.prazoAte)}</span>` : ''}<br>
+            <span class="item-name-icon" aria-hidden="true">${campanhaTipoIconSvg(c.tipo)}</span> ${c.tipo === 'combinada' ? 'Funil + Propostas' : c.tipo === 'funil' ? 'Funil' : c.tipo === 'visita' ? 'Relatório de Visita' : c.tipo === 'manutencao' ? 'Relatório de Aferição' : c.tipo === 'relatoriotecnico' ? 'Relatório SPSP' : 'Propostas'} · para <strong>${escapeHtml(c.vendedorDestino || '-')}</strong>${c.prazoAte ? ` · prazo <span class="${vencida ? 'camp-prazo-vencido' : ''}">${escapeHtml(c.prazoAte)}</span>` : ''}<br>
             ${c.primeiroAcessoEm
                 ? `👁️ Acessou em ${escapeHtml(c.primeiroAcessoEm)}${c.ultimoAcessoEm && c.ultimoAcessoEm !== c.primeiroAcessoEm ? ` (última vez ${escapeHtml(c.ultimoAcessoEm)})` : ''}`
                 : '⏳ Ainda não abriu o link'}

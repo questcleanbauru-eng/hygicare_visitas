@@ -16,3 +16,8 @@ hygicare-visitas-*.json
 # de cliente, não vão pro repositório.
 CONTRATOS_CLIENTES_Files_/
 RELATÓRIO DE VISITA*.xlsx
+
+# Cópia local do robô de WhatsApp antigo (tem .env e a sessão do WhatsApp em
+# auth_info/) e atalhos da Área de Trabalho — nunca vão pro repositório.
+whatsapp-bot-antigo/
+*.lnk

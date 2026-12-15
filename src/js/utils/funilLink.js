@@ -5,7 +5,15 @@ import { state } from '../app.js';
 // duplicada. Match por cliente + foco/potencial (mesmo campo conceitual:
 // "Foco" no Funil, "Potencial do Cliente" na Visita, "Foco" na Proposta).
 
-const _key = (name) => String(name || '').trim().toLowerCase();
+const _key = (name) => String(name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase().replace(/\s+/g, ' ');
+
+function mesmoClienteEFoco(a, b) {
+    const cliente = _key(a.cliente || a.Cliente);
+    const foco = _key(a.foco || a.Foco);
+    return !!cliente && !!foco
+        && cliente === _key(b.cliente || b.Cliente)
+        && foco === _key(b.foco || b.Foco);
+}
 
 // Carrega o Funil uma vez (best-effort) só pra essa checagem — barato de
 // propósito (ícone ✅/⚠️ na lista de Visitas/Propostas): usa o que já
@@ -77,6 +85,32 @@ export function propostaItemFor(cliente, foco) {
     const kf = _key(foco);
     return (state.proposals || []).find((p) =>
         _key(p.cliente || p.Cliente) === kc && _key(p.foco || p.Foco) === kf) || null;
+}
+
+// Correspondências de cliente + foco que ainda podem ser vinculadas. Mantém
+// fora sugestões para uma oportunidade/proposta já associada a outro registro.
+export function funilCandidateForProposal(proposal) {
+    if (!proposal) return null;
+    const id = String(proposal.id || proposal.Id || '');
+    const linkedId = String(proposal.funilVinculado || proposal.FunilVinculado || '');
+    if (linkedId) return null;
+    return (state.funil || []).find((f) => {
+        if (!mesmoClienteEFoco(f, proposal)) return false;
+        const proposalId = String(f.propostaVinculada || f.PropostaVinculada || '');
+        return !proposalId || proposalId === id;
+    }) || null;
+}
+
+export function propostaCandidateForFunil(funil) {
+    if (!funil) return null;
+    const id = String(funil.id || funil.Id || '');
+    const linkedId = String(funil.propostaVinculada || funil.PropostaVinculada || '');
+    if (linkedId) return null;
+    return (state.proposals || []).find((p) => {
+        if (!mesmoClienteEFoco(p, funil)) return false;
+        const funilId = String(p.funilVinculado || p.FunilVinculado || '');
+        return !funilId || funilId === id;
+    }) || null;
 }
 
 // Proposta "em alerta" (Perdido) → indicador em vermelho.

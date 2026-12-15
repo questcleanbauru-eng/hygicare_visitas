@@ -2,7 +2,7 @@ import { state, navigateTo } from '../app.js';
 import { callAPI, loadCache, saveCache, getDashboardData, buildLocalDashboardData, warmListCaches } from '../api.js';
 import { escapeHtml, normalizeVisit, normalizeProposal, calculateDaysFromDisplayDate, visitTypeClass, parseDisplayDate, fieldIconSvg, titleCase } from '../utils/format.js';
 import { refreshLembretesBadge } from '../utils/lembretesStatus.js';
-import { updateHeaderUI, updateProposalsBadge, updateFunilBadge, refreshNotificacoesBadge, checkOverdueNotification, checkClientesPrincipaisNotification, hasInstallPrompt, consumeInstallPrompt, NAV_ICON_SVG, useClassicInicio, setClassicInicio, resetNavCache, renderNavigation } from '../utils/ui.js';
+import { updateHeaderUI, updateProposalsBadge, updateFunilBadge, refreshNotificacoesBadge, checkOverdueNotification, checkClientesPrincipaisNotification, hasInstallPrompt, consumeInstallPrompt, NAV_ICON_SVG, COMODATOS_TELA_ATIVA, useClassicInicio, setClassicInicio, resetNavCache, renderNavigation } from '../utils/ui.js';
 import { showSuccessPopup, showToast, setSaving, openExternal, inlineLoading } from '../utils/dom.js';
 import { isPushSupported, isAppInstalled, isIOS, enablePush } from '../utils/push.js';
 
@@ -124,7 +124,7 @@ function renderAcessarSection(data, user) {
         const pendentes = data.campanhasPendentes || 0;
         tiles.push(acessarTileHtml({ nav: 'campanhas', label: 'Campanhas', stat: pendentes ? `${pendentes} aguardando` : `${data.campanhasTotal || 0} criada(s)`, urgent: pendentes > 0 }));
         // Comodatos: mesma regra do menu lateral (Admin e Gerente).
-        if (!telasBloqueadas.includes('comodatos')) {
+        if (COMODATOS_TELA_ATIVA && !telasBloqueadas.includes('comodatos')) {
             tiles.push(acessarTileHtml({ nav: 'comodatos', label: 'Comodatos' }));
         }
     }

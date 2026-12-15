@@ -4,7 +4,8 @@ import { escapeHtml, resolveNotifyOptions, multiCheckFilterFieldHtml, fieldIconS
 import { showToast, setSaving, loadingState, addScrollTop, wireMultiCheckFilter, shareWhatsApp } from '../utils/dom.js';
 import { addDocumentClickListener } from '../app.js';
 import { contarLembretes, situacaoPendente, aplicarContagemLembretes } from '../utils/lembretesStatus.js';
-import { initPullToRefresh, ensureStyles, NAV_ICON_SVG } from '../utils/ui.js';
+import { initPullToRefresh, ensureStyles, NAV_ICON_SVG, COMODATOS_TELA_ATIVA } from '../utils/ui.js';
+import { renderConfirmacoesContratos } from '../utils/contratoConfirmacao.js';
 import { TILE_CORES } from './dashboard.js';
 import { openComunicadoGeralModal } from './admin.js';
 
@@ -217,7 +218,7 @@ const COMODATO_ORIGEM_LINK = {
     'comodato-conferencia': { page: 'comodato-conferencia', label: '🔍 Enviar conferência', texto: 'Por gentileza, confirma quais equipamentos ainda estão com o cliente.' }
 };
 function comodatoOrigemBotaoHtml(l) {
-    const def = COMODATO_ORIGEM_LINK[l.origem];
+    const def = COMODATOS_TELA_ATIVA && COMODATO_ORIGEM_LINK[l.origem];
     if (!def || l.status !== 'Pendente') return '';
     return `<button type="button" class="text-link" data-lembrete-comodato-link="${escapeHtml(l.id)}" data-comodato-origem="${escapeHtml(l.origem)}">${def.label}</button>`;
 }
@@ -237,7 +238,7 @@ function lembreteWhatsappTexto(l) {
     return partes.join('\n');
 }
 function lembreteWhatsappBotaoHtml(l) {
-    if (COMODATO_ORIGEM_LINK[l.origem]) return '';
+    if (COMODATOS_TELA_ATIVA && COMODATO_ORIGEM_LINK[l.origem]) return '';
     return `<button type="button" class="text-link" data-lembrete-whatsapp="${escapeHtml(l.id)}">${fieldIconSvg('send')} Copiar mensagem</button>`;
 }
 
@@ -662,6 +663,7 @@ function fillLembretesContent(mainContent, lembretes) {
         </div>
         ${vazio ? '' : painelHtml(contagem)}
         ${isAdmin ? `<div class="lem-tools">${resumoVisitasCardHtml()}${lembretesPorPessoaCardHtml(lembretes)}</div>` : ''}
+        <div id="lem-contratos"></div>
         ${vazio ? `
             <div class="empty-state">
                 <span class="empty-state-icon">📌</span>
@@ -711,6 +713,10 @@ function fillLembretesContent(mainContent, lembretes) {
             setFerramentaOculta(key, body.hidden);
         });
     });
+
+    // Pedidos de "confirme que o contrato segue ativo" (lembrete ligado no
+    // contrato) — calculados do próprio contrato, não são lembretes gravados.
+    renderConfirmacoesContratos(document.getElementById('lem-contratos'));
 
     if (vazio) return;
 

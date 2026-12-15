@@ -96,19 +96,37 @@ function pendente(a) { return String(a.status || 'Pendente').trim().toLowerCase(
 // Próximo retorno pendente: primeiro o que nasceu desta visita (quando
 // for visita), senão o do mesmo cliente. Prefere o mais próximo de hoje
 // em diante; sem nenhum futuro, o pendente mais recente que já passou.
-export function proximoRetorno(agendamentos, { cliente, visitaId } = {}) {
+function agendamentoTemOrigem(a) {
+    return [a.visitaOrigemId, a.funilOrigemId, a.propostaOrigemId].some(Boolean);
+}
+
+function agendamentoOrigemCombina(a, { visitaId, funilId, propostaId } = {}) {
+    return (visitaId && String(a.visitaOrigemId || '') === String(visitaId))
+        || (funilId && String(a.funilOrigemId || '') === String(funilId))
+        || (propostaId && String(a.propostaOrigemId || '') === String(propostaId));
+}
+
+function agendamentoPertenceAoRegistro(a, registro) {
+    if (agendamentoTemOrigem(a)) return !!agendamentoOrigemCombina(a, registro);
+    // Compatibilidade com retornos antigos e agendamentos sem registro de origem.
+    return mesmoCliente(a.cliente, registro.cliente);
+}
+
+export function proximoRetorno(agendamentos, { cliente, visitaId, funilId, propostaId } = {}) {
     const lista = (agendamentos || []).filter(pendente).map((a) => ({ ...a, _dias: diasAte(a.dataAgendada) })).filter((a) => a._dias !== null);
-    const daVisita = visitaId ? lista.filter((a) => String(a.visitaOrigemId) === String(visitaId)) : [];
-    const doCliente = lista.filter((a) => mesmoCliente(a.cliente, cliente));
-    const base = daVisita.length ? daVisita : doCliente;
+    const registro = { cliente, visitaId, funilId, propostaId };
+    const diretos = lista.filter((a) => agendamentoOrigemCombina(a, registro));
+    const base = diretos.length
+        ? diretos
+        : lista.filter((a) => !agendamentoTemOrigem(a) && mesmoCliente(a.cliente, cliente));
     if (!base.length) return null;
     const futuros = base.filter((a) => a._dias >= 0).sort((a, b) => a._dias - b._dias);
     if (futuros.length) return futuros[0];
     return base.sort((a, b) => b._dias - a._dias)[0];
 }
 
-export function agendamentosDoCliente(agendamentos, { cliente, visitaId } = {}) {
-    return (agendamentos || []).filter((a) => (visitaId && String(a.visitaOrigemId) === String(visitaId)) || mesmoCliente(a.cliente, cliente));
+export function agendamentosDoCliente(agendamentos, { cliente, visitaId, funilId, propostaId } = {}) {
+    return (agendamentos || []).filter((a) => agendamentoPertenceAoRegistro(a, { cliente, visitaId, funilId, propostaId }));
 }
 
 export function proximoPassoHtml(ret, { podeAgendar = true, textoSemRetorno = 'Nenhum retorno agendado para este cliente.' } = {}) {
@@ -135,7 +153,7 @@ export function proximoPassoHtml(ret, { podeAgendar = true, textoSemRetorno = 'N
 // Mesmo modal de "Agendar retorno" do Funil/Nova Visita (data padrão +30
 // dias, observação opcional) e o mesmo createAgendamento — só reunido aqui
 // pra servir aos três detalhes.
-export function abrirAgendarRetorno({ cliente, cidade, vendedor, visitaOrigemId }, onCriado) {
+export function abrirAgendarRetorno({ cliente, cidade, vendedor, visitaOrigemId, funilOrigemId, propostaOrigemId }, onCriado) {
     const padrao = new Date();
     padrao.setDate(padrao.getDate() + 30);
     const overlay = document.createElement('div');
@@ -168,6 +186,8 @@ export function abrirAgendarRetorno({ cliente, cidade, vendedor, visitaOrigemId 
         setSaving(true, btn, 'Salvando...');
         const payload = { cliente, cidade: cidade || '', dataAgendada: dataVal, observacao: obsVal, vendedor: vendedor || '', user: state.currentUser };
         if (visitaOrigemId) payload.visitaOrigemId = visitaOrigemId;
+        if (funilOrigemId) payload.funilOrigemId = funilOrigemId;
+        if (propostaOrigemId) payload.propostaOrigemId = propostaOrigemId;
         const r = await callAPI('createAgendamento', payload).catch((e) => ({ status: 'error', message: e.message }));
         if (r && r.status === 'success') {
             if (r.agendamento) state.agendamentos = [...(state.agendamentos || []), r.agendamento];
@@ -389,8 +409,14 @@ export function anexosDeContratos(contratos) {
     const out = [];
     contratos.forEach((c) => {
         const origem = `Contrato${c.unidade ? ' ' + c.unidade : ''}`;
-        if (/^https?:\/\//i.test(String(c.anexo || '').trim())) out.push({ nome: 'Contrato (PDF)', url: c.anexo.trim(), origem });
-        (c.anexos || []).forEach((a) => out.push({ nome: a.nome || 'Anexo', url: a.url, origem }));
+        const principal = String(c.anexo || '').trim();
+        const temPrincipal = /^https?:\/\//i.test(principal);
+        // O principal pode ter sido escolhido entre os "Outros anexos"
+        // ("Tornar principal") — aí ele também está na lista: usa o nome
+        // dele e não repete o arquivo.
+        const nomePrincipal = temPrincipal ? (c.anexos || []).find((a) => a.url === principal)?.nome : '';
+        if (temPrincipal) out.push({ nome: nomePrincipal ? `Contrato principal — ${nomePrincipal}` : 'Contrato (PDF)', url: principal, origem });
+        (c.anexos || []).forEach((a) => { if (!(temPrincipal && a.url === principal)) out.push({ nome: a.nome || 'Anexo', url: a.url, origem }); });
     });
     return out;
 }

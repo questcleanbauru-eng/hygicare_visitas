@@ -2,7 +2,7 @@ import { state, navigateTo } from '../app.js';
 import { callAPI, attemptOrQueue, ensureFormData } from '../api.js';
 import { escapeHtml, clienteSearchItem, findClienteByNome, isAdminOrGerenteUser, fieldIconSvg } from '../utils/format.js';
 import { showToast, setSaving, loadingState, initializeSearchableInput, actionIcon } from '../utils/dom.js';
-import { ensureStyles, NAV_ICON_SVG } from '../utils/ui.js';
+import { ensureStyles, NAV_ICON_SVG, COMODATOS_TELA_ATIVA } from '../utils/ui.js';
 import { TILE_CORES } from './dashboard.js';
 
 // Comodato de Equipamento — ver lib/handlers/comodatos.js pro desenho
@@ -400,7 +400,7 @@ export async function renderComodatoPreencherPage() {
             if (res.status === 'queued') {
                 setSaving(false, btn);
                 showToast('Sem conexão — será enviado assim que voltar.');
-                navigateTo(isAdminOrGerenteUser() ? 'comodatos' : 'dashboard');
+                navigateTo(isAdminOrGerenteUser() && COMODATOS_TELA_ATIVA ? 'comodatos' : 'dashboard');
                 return true;
             }
             if (res.status !== 'success') { setSaving(false, btn); showToast(res.message || 'Erro ao enviar.', true); return false; }
@@ -419,7 +419,7 @@ export async function renderComodatoPreencherPage() {
             }
             setSaving(false, btn);
             showToast(avisos.length ? `Comodato registrado. ${avisos.join(' · ')}` : 'Comodato registrado e anexado ao contrato!', avisos.some((a) => /não enviado/.test(a)));
-            navigateTo(isAdminOrGerenteUser() ? 'comodatos' : 'dashboard');
+            navigateTo(isAdminOrGerenteUser() && COMODATOS_TELA_ATIVA ? 'comodatos' : 'dashboard');
             return true;
         } catch (e) {
             setSaving(false, btn);

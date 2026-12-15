@@ -1,9 +1,5 @@
 node_modules/
-auth_info/
 estado-envio.json
-mensagens-enviadas.json
 .env
 bot.pid
 robo.log
-robo.log.old
-vigia.log

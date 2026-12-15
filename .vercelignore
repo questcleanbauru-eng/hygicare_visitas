@@ -1,0 +1,16 @@
+# Lista do que PODE subir pro Vercel (todo o resto fica de fora).
+# Sem isso, o `vercel --prod` desta pasta mandou junto o robô do WhatsApp
+# antigo (.env + sessão), os .env do robô e os PDFs de clientes da
+# migração de Contratos (15/12/2026). Só o que o build e a API usam:
+/*
+!/api
+!/lib
+!/public
+!/src
+!/index.html
+!/sw.js
+!/build.js
+!/package.json
+!/package-lock.json
+!/vercel.json
+!/version.json

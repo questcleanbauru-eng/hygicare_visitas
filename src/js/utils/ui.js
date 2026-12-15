@@ -143,6 +143,13 @@ window.addEventListener('beforeinstallprompt', (e) => {
 // usado pela navegação (sidebar/bottom nav) e também pelos cards de atalho
 // do Início (ver renderAcessarSection em pages/dashboard.js), pra manter o
 // mesmo ícone de cada tela em todo canto do app.
+// Comodato de Equipamento desligado pra todo mundo (pedido do admin em
+// 15/12/2026): o painel some do menu e do Início, e as rotas 'comodatos',
+// 'comodato-preencher' e 'comodato-conferencia' (o link do Kadu) voltam pro
+// Início (ver app.js); nos Lembretes some o botão "Enviar link pro Kadu".
+// Dados e servidor continuam — pra religar tudo é só voltar isto pra true.
+export const COMODATOS_TELA_ATIVA = false;
+
 export const NAV_ICON_SVG = {
     dashboard: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg>',
     visits: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><line x1="9" y1="12" x2="15" y2="12"/><line x1="9" y1="16" x2="15" y2="16"/></svg>',
@@ -203,7 +210,7 @@ export function renderNavigation() {
     const profileLower = String((state.currentUser && state.currentUser.profile) || '').trim().toLowerCase();
     if (profileLower === 'admin' || profileLower === 'gerente') {
         allNavItems.push({ id: 'campanhas', label: 'Campanhas', icon: NAV_ICON_SVG.campanhas });
-        allNavItems.push({ id: 'comodatos', label: 'Comodatos', icon: NAV_ICON_SVG.comodatos });
+        if (COMODATOS_TELA_ATIVA) allNavItems.push({ id: 'comodatos', label: 'Comodatos', icon: NAV_ICON_SVG.comodatos });
     }
 
     if (profileLower === 'admin') {
@@ -638,6 +645,7 @@ export function initSessionExpiry() {
     function resetTimer() {
         clearTimeout(_idleTimer);
         if (!state.currentUser) return;
+        if (state.currentUser.noExpiry === true) return;
         _idleTimer = setTimeout(() => {
             showToast('Sessão expirada por inatividade.', true);
             setTimeout(() => logout(), 2000);

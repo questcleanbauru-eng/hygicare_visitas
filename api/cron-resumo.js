@@ -9,6 +9,7 @@ import { computeResumoDiario, buildResumoEmailHtml } from '../lib/handlers/resum
 import { runLembreteClientesDiario } from '../lib/handlers/lembreteClientes.js';
 import { sendPushToVendedor } from '../lib/handlers/push.js';
 import { sendEmail } from '../lib/email.js';
+import { runContratoAlertasDiario } from '../lib/handlers/contratos.js';
 
 const TOGGLE_BY_PROFILE = {
     admin: 'resumo_diario_admin',
@@ -48,11 +49,12 @@ export default async function handler(req, res) {
         // lembreteClientes.js. Roda aqui dentro (em vez de um cron
         // próprio) porque o plano Hobby da Vercel só permite 2 cron jobs.
         const lembreteClientesEnviados = await runLembreteClientesDiario(config);
+        const alertasContratos = await runContratoAlertasDiario();
 
         const hasAny = resumo.visitas.total || resumo.agendamentos.vencidosTotal || resumo.agendamentos.proximosTotal
             || resumo.relatorios.total || resumo.campanhas.respondidasOntem || resumo.campanhas.pendentesTotal;
         if (!hasAny) {
-            res.status(200).json({ status: 'ok', enviados: 0, lembreteClientesEnviados, motivo: 'dia_sem_atividade' });
+            res.status(200).json({ status: 'ok', enviados: 0, lembreteClientesEnviados, alertasContratos, motivo: 'dia_sem_atividade' });
             return;
         }
 
@@ -74,7 +76,7 @@ export default async function handler(req, res) {
             }
         }
 
-        res.status(200).json({ status: 'ok', destinatarios: recipients.length, enviados, lembreteClientesEnviados });
+        res.status(200).json({ status: 'ok', destinatarios: recipients.length, enviados, lembreteClientesEnviados, alertasContratos });
     } catch (error) {
         console.error('cron-resumo:', error);
         res.status(200).json({ status: 'error', message: error.message });

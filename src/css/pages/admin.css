@@ -657,6 +657,23 @@
    pra caber a seta custom do select sem sobrepor o texto. */
 .uif-field select { padding-right: 2.2rem; }
 
+.uif-field .uif-session-check {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-height: 44px;
+    font-size: 0.82rem;
+    font-weight: 500;
+    line-height: 1.25;
+    cursor: pointer;
+}
+.uif-field .uif-session-check input {
+    width: 17px;
+    min-height: 17px;
+    margin: 0;
+    flex: 0 0 auto;
+}
+
 .uif-actions {
     display: flex;
     gap: 0.5rem;

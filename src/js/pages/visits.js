@@ -33,6 +33,7 @@ import { getProposals } from './proposals.js';
 import { getFunil } from './funil.js';
 import { clientesRecentes, tiposMaisUsados, lerPreferencia, salvarPreferencia } from '../utils/recentes.js';
 import { TILE_CORES } from './dashboard.js';
+import { contratosEmCache, buscarContratos, contratosComConfirmacao, prazoConfirmacao, tituloContrato, metaConfirmacao, confirmarContratoAtivo } from '../utils/contratoConfirmacao.js';
 
 // Botão "🗒️" nos cartões de visita (lista de Visitas e painel do dia na
 // Agenda) — só aparece quando a visita tem observação escrita; o clique
@@ -1326,6 +1327,12 @@ export async function renderCalendarPage(options) {
     const VISITA_COLOR   = TILE_CORES.visits;      // azul da tela Visitas
     const MANUT_COLOR    = TILE_CORES.manutencao;  // laranja da tela Manutenção
     const VENCIDO_COLOR  = '#dc2626';
+    // Pedido de "confirme que o contrato segue ativo" (lembrete ligado no
+    // contrato), no dia previsto — calculado do próprio contrato (ver
+    // utils/contratoConfirmacao.js). Usa o que já está em cache e atualiza
+    // em 2º plano, igual Manutenção.
+    const CONTRATO_COLOR = TILE_CORES.contratos;
+    let contratosConf = contratosComConfirmacao(contratosEmCache());
 
     // Manutenção (relatórios de Manutenção + Rel. SPSP), pela data do
     // relatório — mesmas consultas e mesmo escopo de permissão da tela
@@ -1908,23 +1915,25 @@ export async function renderCalendarPage(options) {
     // Agenda reaberta vindo de "Voltar" num card de visita/proposta/funil
     // clicado por aqui (ver agendaReturnTo) — reabre no mesmo dia em vez de
     // sempre cair no mês atual e precisar procurar o dia nos olhos de novo.
-    const openDay = options && options.openDay ? Number(options.openDay) : null;
-    let viewYear  = options && options.openYear != null ? Number(options.openYear) : new Date().getFullYear();
-    let viewMonth = options && options.openMonth != null ? Number(options.openMonth) : new Date().getMonth();
+    const viewOptions = { ...(state.calendarView || {}), ...(options || {}) };
+    const openDay = viewOptions.openDay ? Number(viewOptions.openDay) : null;
+    let selectedDay = openDay;
+    let viewYear  = viewOptions.openYear != null ? Number(viewOptions.openYear) : new Date().getFullYear();
+    let viewMonth = viewOptions.openMonth != null ? Number(viewOptions.openMonth) : new Date().getMonth();
     // 'todos' | 'visitas' | 'propostas' | 'funil' | 'retornos' — "Próximos
     // retornos" na Home já abre aqui filtrado, em vez de cair sempre em
     // "Todos" e o usuário precisar clicar no chip de novo.
     // Filtros rápidos por tipo de evento (liga/desliga, vários ao mesmo
     // tempo). options.filter pode vir no formato antigo ('todos',
     // 'retornos'...) — atalhos do Início — ou como lista (volta do detalhe).
-    const CAL_KINDS = ['visitas', 'propostas', 'funil', 'retornos', 'campanha', 'manutencao'];
+    const CAL_KINDS = ['visitas', 'propostas', 'funil', 'retornos', 'campanha', 'manutencao', 'contratos'];
     const kindsFromFilter = (f) => {
         if (Array.isArray(f)) return f.filter((k) => CAL_KINDS.includes(k));
         if (!f || f === 'todos') return CAL_KINDS.slice();
         if (f === 'retornos') return ['retornos', 'campanha'];
         return CAL_KINDS.includes(f) ? [f] : CAL_KINDS.slice();
     };
-    const shownKinds = new Set(kindsFromFilter(options && options.filter));
+    const shownKinds = new Set(kindsFromFilter(viewOptions.filter));
     const isOn = (k) => shownKinds.has(k);
     const filtroAtual = () => Array.from(shownKinds);
     // Legenda nasce oculta toda vez que a Agenda é aberta (ela já tem
@@ -1940,18 +1949,38 @@ export async function renderCalendarPage(options) {
     // Painel de filtros (Mostrar + Tipo da visita) começa aberto no desktop
     // e fechado no celular — mesmo critério do isMobile em compactFilter.js
     // — já que a lista de tipos é longa e empurra o calendário pra baixo.
-    let filtrosVisible = !window.matchMedia('(max-width: 640px)').matches;
+    let filtrosVisible = typeof viewOptions.filtrosVisible === 'boolean'
+        ? viewOptions.filtrosVisible
+        : !window.matchMedia('(max-width: 640px)').matches;
     // Filtro por Tipo da Visita (Prospecção, Pedido, Close Manutenção...) —
     // só faz sentido junto do filtro "Visitas"/"Todos" (ver tipoFilterHtml);
     // persiste enquanto a pessoa navega entre meses/filtros na mesma visita
     // à tela, igual activeFilter.
-    let activeTipoFilter = '';
     // Tipos com grafia variante (PREVENTIVA/Preventiva, CLOSE MANUTENÇÃO/
     // CLOSE-MANUTENÇÃO) viram UM botão só: a chave ignora maiúscula, acento,
     // hífen e espaços. O nome mostrado é o da lista oficial (Admin > Listas)
     // quando existe; senão, a grafia mais usada. Os registros antigos não
     // mudam — ao filtrar, entram todos os que têm a mesma chave.
     const chaveTipo = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    let activeTipoFilters = new Set(Array.isArray(viewOptions.tipoFilter) ? viewOptions.tipoFilter.map(chaveTipo).filter(Boolean) : []);
+    const tipoFiltroAtual = () => Array.from(activeTipoFilters);
+    const salvarEstadoAgenda = () => {
+        state.calendarView = {
+            openDay: selectedDay,
+            openMonth: viewMonth,
+            openYear: viewYear,
+            filter: filtroAtual(),
+            tipoFilter: tipoFiltroAtual(),
+            filtrosVisible
+        };
+        const historyState = window.history.state;
+        if (historyState?.page === 'calendar') {
+            window.history.replaceState({
+                ...historyState,
+                options: { ...(historyState.options || {}), ...state.calendarView }
+            }, '');
+        }
+    };
     const tiposOficiais = new Map(((fdCalendar && fdCalendar.tiposVisita) || []).map((it) => [chaveTipo(it.tipo), it.tipo]));
     const tiposDoFiltro = () => {
         const grupos = new Map();
@@ -1969,6 +1998,7 @@ export async function renderCalendarPage(options) {
     };
 
     const render = () => {
+        salvarEstadoAgenda();
         const firstDay  = new Date(viewYear, viewMonth, 1);
         const lastDay   = new Date(viewYear, viewMonth + 1, 0);
         const startDow  = firstDay.getDay();
@@ -1988,6 +2018,12 @@ export async function renderCalendarPage(options) {
         // campanhas.js/createAgendamentoInterno); "Retornos" = os demais.
         const agendamentosParaGrade = agendamentos.filter((a) => (a.campanhaOrigemId ? isOn('campanha') : isOn('retornos')));
         const buscandoHistorico = garantirHistorico() || carregandoHistorico;
+        const contratosByDay = {};
+        if (isOn('contratos')) contratosConf.forEach((x) => {
+            const d = x.lem.data;
+            if (!d || d.getFullYear() !== viewYear || d.getMonth() !== viewMonth) { return; }
+            (contratosByDay[d.getDate()] = contratosByDay[d.getDate()] || []).push(x);
+        });
         const manutByDay = {};
         if (showManut) manutencoes.forEach((m) => {
             const d = parseDisplayDate(m.data);
@@ -2011,7 +2047,9 @@ export async function renderCalendarPage(options) {
                 .sort((a, b) => (parseDisplayDate(a.dataAgendada)?.getTime() || 0) - (parseDisplayDate(b.dataAgendada)?.getTime() || 0))
             : [];
 
-        const visitsParaGrade = activeTipoFilter ? visits.filter((v) => chaveTipo(v.tipoVisita) === activeTipoFilter) : visits;
+        const visitsParaGrade = activeTipoFilters.size
+            ? visits.filter((v) => activeTipoFilters.has(chaveTipo(v.tipoVisita)))
+            : visits;
         if (showVisitas) visitsParaGrade.forEach((v) => {
             const d = parseDisplayDate(v.dataVisita);
             if (!d || d.getFullYear() !== viewYear || d.getMonth() !== viewMonth) { return; }
@@ -2050,7 +2088,8 @@ export async function renderCalendarPage(options) {
             const dayFunil        = funilByDay[d]        || [];
             const dayAgendamentos = agendamentosByDay[d] || [];
             const dayManut        = manutByDay[d]        || [];
-            const total = dayVisits.length + dayProposals.length + dayFunil.length + dayAgendamentos.length + dayManut.length;
+            const dayContratos    = contratosByDay[d]    || [];
+            const total = dayVisits.length + dayProposals.length + dayFunil.length + dayAgendamentos.length + dayManut.length + dayContratos.length;
             const isToday = new Date(viewYear, viewMonth, d).toDateString() === todayStr;
             const diaPassou = new Date(viewYear, viewMonth, d) < hojeZero;
             const temVencido = diaPassou && dayAgendamentos.length > 0;
@@ -2061,6 +2100,7 @@ export async function renderCalendarPage(options) {
             const marcas = [
                 temVencido && { cor: VENCIDO_COLOR, nome: 'Retorno vencido', vencido: true },
                 !temVencido && dayAgendamentos.length && { cor: AGENDAMENTO_COLOR, nome: 'Retorno' },
+                dayContratos.length && { cor: CONTRATO_COLOR, nome: 'Confirmar contrato' },
                 dayVisits.length && { cor: VISITA_COLOR, nome: 'Visita' },
                 dayProposals.length && { cor: PROPOSAL_COLOR, nome: 'Proposta' },
                 dayFunil.length && { cor: FUNIL_COLOR, nome: 'Funil' },
@@ -2082,7 +2122,8 @@ export async function renderCalendarPage(options) {
         // Legenda fixa embaixo do calendário: uma cor por tipo de evento.
         const legendHtml = [
             ['Visita', VISITA_COLOR], ['Proposta', PROPOSAL_COLOR], ['Funil', FUNIL_COLOR],
-            ['Retorno', AGENDAMENTO_COLOR], ['Retorno vencido', VENCIDO_COLOR, true], ['Manutenção', MANUT_COLOR]
+            ['Retorno', AGENDAMENTO_COLOR], ['Retorno vencido', VENCIDO_COLOR, true], ['Manutenção', MANUT_COLOR],
+            ['Confirmar contrato', CONTRATO_COLOR]
         ].map(([nome, cor, venc]) => `<span class="cal-legend-item"><span class="cal-legend-dot${venc ? ' is-vencido' : ''}" style="background:${cor}"></span>${nome}</span>`).join('');
 
         // Filtros rápidos (liga/desliga): escondem/mostram no calendário e
@@ -2093,7 +2134,8 @@ export async function renderCalendarPage(options) {
             { key: 'funil', label: 'Funil', cor: FUNIL_COLOR },
             { key: 'retornos', label: 'Retornos', cor: AGENDAMENTO_COLOR },
             { key: 'campanha', label: 'Campanha', cor: AGENDAMENTO_COLOR },
-            { key: 'manutencao', label: 'Manutenção', cor: MANUT_COLOR }
+            { key: 'manutencao', label: 'Manutenção', cor: MANUT_COLOR },
+            { key: 'contratos', label: 'Contratos', cor: CONTRATO_COLOR }
         ];
         const filterChipsHtml = filterOptions.map((opt) =>
             `<button type="button" class="cal-kind-chip${isOn(opt.key) ? ' is-on' : ''}" data-cal-kind="${opt.key}" aria-pressed="${isOn(opt.key)}" style="--kind:${opt.cor}"><span class="cal-kind-sw" aria-hidden="true">${isOn(opt.key) ? '✓' : ''}</span>${opt.label}</button>`
@@ -2109,7 +2151,10 @@ export async function renderCalendarPage(options) {
         // filtrar por tipo.
         // Tipo da Visita em pílulas roláveis (antes era um <select>) — só
         // aparece com "Visitas" ligado.
-        const tipoPill = (valor, rotulo) => `<button type="button" class="cal-tipo-pill${activeTipoFilter === valor ? ' is-on' : ''}" data-cal-tipo="${escapeHtml(valor)}" aria-pressed="${activeTipoFilter === valor}">${escapeHtml(rotulo)}</button>`;
+        const tipoPill = (valor, rotulo) => {
+            const ativo = valor ? activeTipoFilters.has(valor) : activeTipoFilters.size === 0;
+            return `<button type="button" class="cal-tipo-pill${ativo ? ' is-on' : ''}" data-cal-tipo="${escapeHtml(valor)}" aria-pressed="${ativo}">${escapeHtml(rotulo)}</button>`;
+        };
         const tipoFilterHtml = showVisitas && types.length ? `
             <div class="cal-filtro-linha">
                 <span class="cal-filtro-rotulo">Tipo da visita</span>
@@ -2134,20 +2179,12 @@ export async function renderCalendarPage(options) {
             <div class="page-header">
                 <div class="page-header-title-group">
                     <span class="page-header-icon" style="background:${TILE_CORES.calendar}" aria-hidden="true">${NAV_ICON_SVG.calendar}</span>
-                    <div><h2>Agenda</h2><p class="page-subtitle">Visitas, Propostas, Funil, Retornos e Manutenção</p></div>
+                    <div><h2>Agenda</h2><p class="page-subtitle">Visitas, Propostas, Funil, Retornos, Manutenção e Contratos</p></div>
                 </div>
                 <button type="button" class="primary-btn" id="cal-new-agendamento">+ Agendar</button>
             </div>
             ${filtrosCardHtml}
             <div id="ag-sel-bar-container"></div>
-            ${atrasadosVisible && atrasadosOutroMes.length ? `
-            <div class="card" id="cal-atrasados-section" style="margin-bottom:0.75rem;border-left:3px solid var(--danger)">
-                <div class="visit-month-header">
-                    <h3>⚠️ Retornos atrasados (outros meses)</h3>
-                    <span>${atrasadosOutroMes.length} · <span class="text-link" role="button" tabindex="0" id="ag-atrasados-sel-toggle">${selecaoAtiva ? 'Cancelar seleção' : '☑️ Selecionar'}</span></span>
-                </div>
-                <div class="visits-list">${atrasadosOutroMes.map((a) => agendamentoCardHtml(a, { showDate: true, selectMode: selecaoAtiva })).join('')}</div>
-            </div>` : ''}
             <div class="cal-layout">
             <div class="card cal-card">
                 <div class="cal-nav">
@@ -2168,9 +2205,19 @@ export async function renderCalendarPage(options) {
                 ${buscandoHistorico ? '<p class="helper-text" style="text-align:center;margin:0.5rem 0 0">Carregando visitas desse mês…</p>' : ''}
                 <div class="cal-legend cal-legend-fixa">${legendHtml}</div>
             </div>
+            <div class="cal-list-scroll">
+            ${atrasadosVisible && atrasadosOutroMes.length ? `
+            <div class="card" id="cal-atrasados-section" style="margin-bottom:0.75rem;border-left:3px solid var(--danger)">
+                <div class="visit-month-header">
+                    <h3>⚠️ Retornos atrasados (outros meses)</h3>
+                    <span>${atrasadosOutroMes.length} · <span class="text-link" role="button" tabindex="0" id="ag-atrasados-sel-toggle">${selecaoAtiva ? 'Cancelar seleção' : '☑️ Selecionar'}</span></span>
+                </div>
+                <div class="visits-list">${atrasadosOutroMes.map((a) => agendamentoCardHtml(a, { showDate: true, selectMode: selecaoAtiva })).join('')}</div>
+            </div>` : ''}
             <div id="cal-day-panel"><p class="helper-text cal-day-hint">Toque num dia para ver os compromissos.</p></div>
-            </div>
             <div class="card" id="cal-agendamentos-section" style="margin-top:0.75rem"></div>
+            </div>
+            </div>
         `;
 
         renderAgendamentosSection();
@@ -2196,11 +2243,13 @@ export async function renderCalendarPage(options) {
         document.getElementById('cal-prev').addEventListener('click', () => {
             viewMonth--;
             if (viewMonth < 0) { viewMonth = 11; viewYear--; }
+            selectedDay = null;
             render();
         });
         document.getElementById('cal-next').addEventListener('click', () => {
             viewMonth++;
             if (viewMonth > 11) { viewMonth = 0; viewYear++; }
+            selectedDay = null;
             render();
         });
         document.getElementById('cal-new-agendamento')?.addEventListener('click', () => {
@@ -2225,7 +2274,12 @@ export async function renderCalendarPage(options) {
             if (diaAberto) mainContent.querySelector(`[data-day="${diaAberto}"]`)?.click();
         };
         mainContent.querySelectorAll('[data-cal-tipo]').forEach((btn) => {
-            btn.addEventListener('click', () => reabrirDia(() => { activeTipoFilter = btn.dataset.calTipo; }));
+            btn.addEventListener('click', () => reabrirDia(() => {
+                const tipo = btn.dataset.calTipo;
+                if (!tipo) activeTipoFilters.clear();
+                else if (activeTipoFilters.has(tipo)) activeTipoFilters.delete(tipo);
+                else activeTipoFilters.add(tipo);
+            }));
         });
         document.getElementById('cal-kinds-all')?.addEventListener('click', () => reabrirDia(() => { CAL_KINDS.forEach((k) => shownKinds.add(k)); }));
         // Mantém a pílula ativa à vista quando a lista rola de lado.
@@ -2242,21 +2296,24 @@ export async function renderCalendarPage(options) {
                 mainContent.querySelectorAll('[data-day].is-selected-day').forEach((c) => c.classList.remove('is-selected-day'));
                 btn.classList.add('is-selected-day');
                 const day = Number(btn.dataset.day);
+                selectedDay = day;
+                salvarEstadoAgenda();
                 const dayVisits       = visitsByDay[day]       || [];
                 const dayProposals    = proposalsByDay[day]    || [];
                 const dayFunil        = funilByDay[day]        || [];
                 const dayAgendamentos = agendamentosByDay[day] || [];
                 const dayManut        = manutByDay[day]        || [];
+                const dayContratos    = contratosByDay[day]    || [];
                 const panel = document.getElementById('cal-day-panel');
                 if (!panel) { return; }
                 const dateLabel = new Date(viewYear, viewMonth, day).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
                 const dateLabelCap = dateLabel.charAt(0).toUpperCase() + dateLabel.slice(1);
-                if (!dayVisits.length && !dayProposals.length && !dayFunil.length && !dayAgendamentos.length && !dayManut.length) {
+                if (!dayVisits.length && !dayProposals.length && !dayFunil.length && !dayAgendamentos.length && !dayManut.length && !dayContratos.length) {
                     panel.innerHTML = `<div class="visit-month-header cal-day-header"><h3>${escapeHtml(dateLabelCap)}</h3></div>
                         <p class="helper-text" style="text-align:center;padding:1rem">Sem registros neste dia${shownKinds.size < CAL_KINDS.length ? ' (com os filtros atuais)' : ''}.</p>`;
                     return;
                 }
-                const total = dayVisits.length + dayProposals.length + dayFunil.length + dayAgendamentos.length + dayManut.length;
+                const total = dayVisits.length + dayProposals.length + dayFunil.length + dayAgendamentos.length + dayManut.length + dayContratos.length;
                 const diaPassou = new Date(viewYear, viewMonth, day) < hojeZero;
                 // Lista do dia agrupada por tipo de evento, cada grupo com a
                 // cor da legenda. Visitas por horário.
@@ -2272,6 +2329,23 @@ export async function renderCalendarPage(options) {
                         <span>${total} registro(s)</span>
                     </div>
                     ${grupo(diaPassou ? 'Retornos vencidos' : 'Retornos', diaPassou ? VENCIDO_COLOR : AGENDAMENTO_COLOR, dayAgendamentos.length, dayAgendamentos.map((a) => agendamentoCardHtml(a, { showDate: diaPassou })).join(''))}
+                    ${grupo('Confirmar contrato ativo', CONTRATO_COLOR, dayContratos.length, dayContratos.map(({ c, lem }) => {
+                        const pz = prazoConfirmacao(lem);
+                        return `
+                        <div class="visit-card-wrap">
+                            <button type="button" class="visit-card" data-cal-contrato="${escapeHtml(c.id)}" style="border-left:4px solid ${pz.atrasado ? VENCIDO_COLOR : CONTRATO_COLOR}">
+                                <div class="visit-card-header">
+                                    <strong>🔔 ${escapeHtml(tituloContrato(c))}</strong>
+                                    <span class="status-tag ${pz.cls}">${escapeHtml(pz.texto)}</span>
+                                </div>
+                                <div class="visit-card-body">
+                                    <span class="tag" style="background:${CONTRATO_COLOR}20;color:${CONTRATO_COLOR}">Contrato</span>
+                                    <span>${escapeHtml(metaConfirmacao(c, { comVendedor: isAdminOrGerenteUser() }))}</span>
+                                </div>
+                            </button>
+                            <div class="visit-card-actions"><button type="button" class="mini-button" data-cal-contrato-confirmar="${escapeHtml(c.id)}" title="Confirmar que o contrato segue ativo">✓ Confirmar</button></div>
+                        </div>`;
+                    }).join(''))}
                     ${grupo('Visitas', VISITA_COLOR, visitasOrdenadas.length, visitasOrdenadas.map((v) => {
                             const funilBtnHtml = (() => {
                                 if (!state.canCreateProposalFunil || !v.cliente) return '';
@@ -2347,6 +2421,19 @@ export async function renderCalendarPage(options) {
                 panel.querySelectorAll('[data-manut-id]').forEach((b) => {
                     b.addEventListener('click', () => navigateTo(b.dataset.manutRota, { id: b.dataset.manutId }));
                 });
+                panel.querySelectorAll('[data-cal-contrato]').forEach((b) => {
+                    b.addEventListener('click', () => { salvarEstadoAgenda(); navigateTo('contrato-detail', { id: b.dataset.calContrato }); });
+                });
+                panel.querySelectorAll('[data-cal-contrato-confirmar]').forEach((b) => {
+                    b.addEventListener('click', async (e) => {
+                        e.stopPropagation();
+                        if (!(await confirmarContratoAtivo(b.dataset.calContratoConfirmar, b))) return;
+                        contratosConf = contratosComConfirmacao(contratosEmCache());
+                        if (state.currentPage !== 'calendar') return;
+                        render();
+                        mainContent.querySelector(`[data-day="${day}"]`)?.click();
+                    });
+                });
                 if (window.matchMedia('(max-width: 1099px)').matches && btn.dataset.userClick === '1') {
                     panel.scrollIntoView({ block: 'start', behavior: 'smooth' });
                 }
@@ -2355,7 +2442,13 @@ export async function renderCalendarPage(options) {
                 // proposta/funil) reabrir a Agenda aqui de novo, em vez de
                 // cair sempre na lista/mês atual (ver renderVisitDetailPage,
                 // proposals.js e funil.js).
-                const setAgendaReturn = () => { state.agendaReturnTo = { day, month: viewMonth, year: viewYear, filter: filtroAtual() }; };
+                const setAgendaReturn = () => {
+                    salvarEstadoAgenda();
+                    state.agendaReturnTo = {
+                        day, month: viewMonth, year: viewYear, filter: filtroAtual(),
+                        tipoFilter: tipoFiltroAtual(), filtrosVisible
+                    };
+                };
                 panel.querySelectorAll('[data-visit-id]').forEach((b) => {
                     b.addEventListener('click', () => { setAgendaReturn(); navigateTo('visit-detail', { id: b.dataset.visitId }); });
                 });
@@ -2369,7 +2462,11 @@ export async function renderCalendarPage(options) {
                     btn.addEventListener('click', (e) => {
                         e.stopPropagation();
                         state.funilPrefill = { cliente: btn.dataset.cliente || '', cidade: btn.dataset.cidade || '', foco: btn.dataset.foco || '', atuacao: btn.dataset.atuacao || '', vendedor: btn.dataset.vendedor || '' };
-                        state.funilCreateReturnTo = { page: 'calendar', options: { openDay: day, openMonth: viewMonth, openYear: viewYear, filter: filtroAtual() } };
+                        salvarEstadoAgenda();
+                        state.funilCreateReturnTo = { page: 'calendar', options: {
+                            openDay: day, openMonth: viewMonth, openYear: viewYear,
+                            filter: filtroAtual(), tipoFilter: tipoFiltroAtual(), filtrosVisible
+                        } };
                         navigateTo('funil-new');
                     });
                 });
@@ -2414,6 +2511,15 @@ export async function renderCalendarPage(options) {
     render();
     carregarManutencoes().then(() => {
         if (!manutencoes.length || state.currentPage !== 'calendar') return;
+        const diaAberto = mainContent.querySelector('[data-day].is-selected-day')?.dataset.day;
+        render();
+        if (diaAberto) mainContent.querySelector(`[data-day="${diaAberto}"]`)?.click();
+    });
+    buscarContratos({ seMaisVelhoQue: 60000 }).then((lista) => {
+        if (!lista || state.currentPage !== 'calendar') return;
+        const novos = contratosComConfirmacao(lista);
+        if (!novos.length && !contratosConf.length) return;
+        contratosConf = novos;
         const diaAberto = mainContent.querySelector('[data-day].is-selected-day')?.dataset.day;
         render();
         if (diaAberto) mainContent.querySelector(`[data-day="${diaAberto}"]`)?.click();
@@ -3563,7 +3669,10 @@ export async function renderVisitDetailPage(id) {
     carregarVinculosVisita(visit, () => renderVisitDetailPage(visit.id));
 
     document.getElementById('back-visits').addEventListener('click', () => {
-        if (agendaReturn) { navigateTo('calendar', { openDay: agendaReturn.day, openMonth: agendaReturn.month, openYear: agendaReturn.year, filter: agendaReturn.filter }); }
+        if (agendaReturn) { navigateTo('calendar', {
+            openDay: agendaReturn.day, openMonth: agendaReturn.month, openYear: agendaReturn.year,
+            filter: agendaReturn.filter, tipoFilter: agendaReturn.tipoFilter, filtrosVisible: agendaReturn.filtrosVisible
+        }); }
         else { navigateTo('visits'); }
     });
     document.getElementById('visit-nav-prev')?.addEventListener('click', () => { if (navPrevId) navigateTo('visit-detail', { id: navPrevId }); });

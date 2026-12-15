@@ -16,7 +16,7 @@ import {
 } from '../utils/dom.js';
 import { initPullToRefresh, renderBreadcrumb, updateProposalsBadge, ensureStyles, initSearchBarAutoHide, NAV_ICON_SVG } from '../utils/ui.js';
 import { trackUpdate, getSummaryCount, openSummaryModal } from '../utils/updateSummary.js';
-import { ensureFunilForDedup, funilItemFor as funilItemForProposta, funilEmAlerta, ensureVisitsForDedup, fetchTudoFunil, fetchTudoVisitas } from '../utils/funilLink.js';
+import { ensureFunilForDedup, funilItemFor as funilItemForProposta, funilCandidateForProposal, funilEmAlerta, ensureVisitsForDedup, fetchTudoFunil, fetchTudoVisitas } from '../utils/funilLink.js';
 import { openLinkPickerModal } from '../utils/linkPicker.js';
 import { downloadXLSX } from '../utils/xlsxWriter.js';
 import { wireCompactFilter, renderFilterChips } from '../utils/compactFilter.js';
@@ -147,6 +147,7 @@ export function fillProposalsContent(mainContent, proposals) {
             <div class="page-header-actions">
                 ${state.canDelete ? '<button type="button" class="text-link" id="proposal-select-toggle" title="Marcar várias propostas para apagar de uma vez">☑️ Selecionar</button>' : ''}
                 ${isAdmGer ? '<button type="button" class="text-link" id="proposals-campanha-btn" title="Gerar link para um vendedor atualizar clientes">🔗 Campanha</button>' : ''}
+                ${isAdmGer ? '<button type="button" class="text-link" id="proposals-campanha-combinada-btn" title="Gerar um único link para atualizar Funil e Propostas usando os filtros atuais">🔗 Funil + Propostas</button>' : ''}
                 ${isAdmin ? `<button type="button" class="text-link qe-toggle${quickEdit ? ' is-on' : ''}" id="qe-toggle" title="Editar na mesma tela, uma proposta após a outra">⚡ Edição rápida</button>` : ''}
                 ${btnNovaProposta('btn-new-proposal')}
             </div>
@@ -401,6 +402,8 @@ export function fillProposalsContent(mainContent, proposals) {
         const countLabelP = document.getElementById('proposal-count-label');
 
         if (filtered.length === 0) {
+            _propsCampanhaList = [];
+            state.combinedCampaignProposalScope = [];
             lastFilteredProposals = [];
             if (countLabelP) countLabelP.innerHTML = '';
             container.innerHTML = `<div class="empty-state"><span class="empty-state-icon">🔍</span><p>Nenhuma proposta para os filtros selecionados.</p></div>`;
@@ -412,7 +415,8 @@ export function fillProposalsContent(mainContent, proposals) {
             const db = parseDisplayDate(b.data) || parseDisplayDate(b.atualizacao);
             return (db ? db.getTime() : 0) - (da ? da.getTime() : 0);
         });
-        _propsCampanhaList = sorted.map((p) => ({ id: p.id, cliente: p.cliente, cidade: p.cidade, extra: [p.foco, p.produto || p.produtos].filter(Boolean).join(' · ') }));
+        _propsCampanhaList = sorted.map((p) => ({ id: p.id, cliente: p.cliente, cidade: p.cidade, foco: p.foco, status: p.status, extra: [p.foco, p.produto || p.produtos].filter(Boolean).join(' · ') }));
+        state.combinedCampaignProposalScope = _propsCampanhaList;
         lastFilteredProposals = sorted;
         // Ordem "atual" pra Anterior/Próxima no Detalhe — captura sempre que a
         // lista (re)renderiza, então navegar dentro do Detalhe segue a mesma
@@ -468,13 +472,17 @@ export function fillProposalsContent(mainContent, proposals) {
                                 ${isDup(p) ? `<span class="funil-dup-tag" title="Mesmo cliente e mesmo foco${dupDe(p) ? ` da proposta de ${escapeHtml(dupDe(p).data || '-')} (${escapeHtml(dupDe(p).foco || '-')})` : ''}">⚠️ Duplicado${dupDe(p) && dupDe(p).data ? ` de ${escapeHtml(dupDe(p).data)}` : ''}</span><span class="text-link" role="button" tabindex="0" data-nao-dup="${escapeHtml(p.id)}" title="Marca que essa proposta NÃO é duplicada de outra — o aviso some">Não é duplicado</span>` : ''}
                                 <span class="card-quick-edit-btn" role="button" tabindex="0" aria-label="Atualização rápida" title="Atualização rápida" data-proposal-quick="${escapeHtml(p.id)}">⚡</span>
                                 ${state.canCreateProposalFunil && p.cliente ? (() => {
-                                    const _fi = funilItemForProposta(p.cliente, p.foco);
+                                    const _candidate = funilCandidateForProposal(p);
+                                    const _fi = _candidate || funilItemForProposta(p.cliente, p.foco);
                                     if (!_fi) {
                                         return `<span class="card-to-funil-btn" role="button" tabindex="0" aria-label="Adicionar ao Funil de Vendas" title="Adicionar ao Funil de Vendas" data-proposal-funil="${escapeHtml(p.id)}" data-cliente="${escapeHtml(p.cliente || '')}" data-cidade="${escapeHtml(p.cidade || '')}" data-foco="${escapeHtml(p.foco || '')}">📊</span>`;
                                     }
+                                    const _linked = String(p.funilVinculado || p.FunilVinculado || '') === String(_fi.id || _fi.Id || '')
+                                        || String(_fi.propostaVinculada || _fi.PropostaVinculada || '') === String(p.id);
+                                    const _available = !_linked && !!_candidate;
                                     const _alerta = funilEmAlerta(_fi);
                                     const _st = escapeHtml(String(_fi.status || _fi.Status || ''));
-                                    return `<span class="card-in-funil${_alerta ? ' card-in-funil-alert' : ''}" role="button" tabindex="0" aria-label="Cliente já está no Funil de Vendas" title="No Funil${_st ? ' (' + _st + ')' : ''} — abrir" data-funil-id="${escapeHtml(String(_fi.id || _fi.Id || ''))}">${_alerta ? '⚠️' : '✅'}</span>`;
+                                    return `<span class="card-in-funil${_available ? ' card-link-suggestion' : ''}${_alerta && _linked ? ' card-in-funil-alert' : ''}" role="button" tabindex="0" aria-label="${_available ? 'Oportunidade compatível encontrada; abra a proposta para vincular' : _linked ? 'Proposta vinculada ao Funil' : 'Oportunidade encontrada no Funil'}" title="${_available ? `Correspondência por cliente e foco${_st ? ' · ' + _st : ''} — abra para vincular` : `${_linked ? 'Vinculada ao Funil' : 'Oportunidade correspondente'}${_st ? ' (' + _st + ')' : ''} — abrir`}" data-funil-id="${escapeHtml(String(_fi.id || _fi.Id || ''))}">${_available ? '🔗' : _alerta && _linked ? '⚠️' : '✅'}</span>`;
                                 })() : ''}
                                 ${p.resumo ? `<span class="card-itens-btn" role="button" tabindex="0" aria-label="Ver itens da proposta" title="Ver itens da proposta" data-proposal-itens="${escapeHtml(p.id)}">🧾</span>` : ''}
                             </div>
@@ -669,6 +677,7 @@ export function fillProposalsContent(mainContent, proposals) {
         const fd = state.formData || (await ensureFormData().then((r) => r.data).catch(() => null));
         const listaCidades = (fd && fd.cidades) || [];
         const listaFoco = (fd && fd.potenciaisCliente) || [];
+        await ensureFunilForDedup();
         await ensureVisitsForDedup();
         if (String(qeSelectedId) !== String(id) || document.getElementById('qe-panel') !== panel) { return; }
         // Uma Proposta pode ter várias Visitas vinculadas (ex.: mais de uma
@@ -693,6 +702,7 @@ export function fillProposalsContent(mainContent, proposals) {
         const STAT = ['Aguardando', 'Enviada', 'Em negociacao', 'Ganhamos', 'Perdido'];
         const STAT_LABELS = { Aguardando: 'Aguardando', Enviada: 'Enviada', 'Em negociacao': 'Em negociação', Ganhamos: 'Ganhamos', Perdido: '✕ Perdido' };
         const funilLinkado = p.funilVinculado ? (state.funil || []).find((fx) => String(fx.id || fx.Id) === String(p.funilVinculado)) : null;
+        const funilSugestao = !funilLinkado ? funilCandidateForProposal(p) : null;
         const diasPrazo = daysUntilDisplayDate(p.dataLimite);
         let draftProdutos = parseProdutos(p.produtos);
         const chipListHtml = () => draftProdutos.map((prod, i) => `
@@ -709,10 +719,14 @@ export function fillProposalsContent(mainContent, proposals) {
                         <p class="helper-text qe-v2-meta">📍 ${escapeHtml(p.cidade || '-')} &nbsp;·&nbsp; 👤 ${escapeHtml(p.vendedor || '-')} &nbsp;·&nbsp; 📅 ${escapeHtml(p.data || '-')}</p>
                     </div>
                     <div class="qe-v2-header-actions">
+                        <button type="button" class="mini-button" id="qe-act-edit" title="Abrir edição completa">✏️ Editar</button>
+                        <button type="button" class="mini-button" id="qe-act-agendar">📅 Agendar retorno</button>
                         ${funilLinkado
                             ? `<button type="button" class="mini-button" id="qe-ver-funil" data-funil-id="${escapeHtml(String(funilLinkado.id || funilLinkado.Id || ''))}" title="Abrir oportunidade vinculada">🔗 ${escapeHtml(funilLinkado.cliente || funilLinkado.Cliente || '-')}</button>`
-                            : `<button type="button" class="mini-button" id="qe-link-funil" title="Buscar e vincular a uma oportunidade do Funil já cadastrada">🔗 Vincular funil</button>`}
+                            : `<button type="button" class="mini-button${funilSugestao ? ' qe-link-suggestion' : ''}" id="qe-link-funil" title="${funilSugestao ? `Correspondência por cliente e foco: ${escapeHtml(funilSugestao.cliente || funilSugestao.Cliente || 'oportunidade')} · ${escapeHtml(funilSugestao.foco || funilSugestao.Foco || '')}` : 'Buscar e vincular a uma oportunidade do Funil já cadastrada'}">${funilSugestao ? `🔗 Vincular: ${escapeHtml(funilSugestao.foco || funilSugestao.Foco || 'Funil')}` : '🔗 Vincular funil'}</button>`}
                         ${linkedVisitasCount > 0 ? `<button type="button" class="mini-button" id="qe-ver-visitas" title="Ver visitas vinculadas (abre o Detalhe)">📋 ${linkedVisitasCount} visita${linkedVisitasCount > 1 ? 's' : ''}</button>` : `<button type="button" class="mini-button" id="qe-link-visita" title="Buscar e vincular a uma visita já registrada">📋 Vincular visita</button>`}
+                        <button type="button" class="mini-button mini-button-whatsapp" id="qe-act-whatsapp">💬 WhatsApp</button>
+                        ${p.cliente ? '<button type="button" class="mini-button" id="qe-act-c360">👤 Cliente 360°</button>' : ''}
                         <button type="button" class="primary-button qe-v2-save-btn is-clean" id="qe-save" disabled>✓ Salvo</button>
                         <div class="qe-v2-menu-wrap">
                             <button type="button" class="qe-v2-menu-toggle" id="qe-menu-toggle" aria-label="Mais opções">⋮</button>
@@ -814,7 +828,7 @@ export function fillProposalsContent(mainContent, proposals) {
         }));
 
         const ta = panel.querySelector('#qe-obs');
-        setTimeout(() => { ta.focus(); selectNoteHint(ta); }, 20);
+        setTimeout(() => { ta.focus({ preventScroll: true }); selectNoteHint(ta); }, 20);
 
         // Produtos: chips a partir do texto livre existente ("A + B + C").
         // "+ Adicionar" usa prompt() — mais simples que um input inline extra
@@ -862,6 +876,13 @@ export function fillProposalsContent(mainContent, proposals) {
         });
 
         panel.querySelector('#qe-full').addEventListener('click', () => navigateTo('proposal-edit', { proposal: p }));
+        panel.querySelector('#qe-act-edit')?.addEventListener('click', () => navigateTo('proposal-edit', { proposal: p }));
+        panel.querySelector('#qe-act-agendar')?.addEventListener('click', () => abrirAgendarRetorno({ cliente: p.cliente, cidade: p.cidade, vendedor: p.vendedor, propostaOrigemId: p.id }, () => openProposalQuickPanel(p.id)));
+        panel.querySelector('#qe-act-c360')?.addEventListener('click', () => navigateTo('cliente-360', { cliente: p.cliente }));
+        panel.querySelector('#qe-act-whatsapp')?.addEventListener('click', () => {
+            const text = `*Proposta - ${p.cliente}*\nStatus: ${p.status}\nFoco: ${p.foco || '-'}\nCidade: ${p.cidade || '-'}\nÚltima atualização: ${p.atualizacao || '-'}\nObs: ${p.obs || '-'}`;
+            shareWhatsApp(text);
+        });
         panel.querySelector('#qe-link-funil')?.addEventListener('click', () => openLinkFunilModal(p, () => openProposalQuickPanel(p.id)));
         panel.querySelector('#qe-ver-funil')?.addEventListener('click', (e) => {
             const id = e.currentTarget.dataset.funilId;
@@ -1040,12 +1061,20 @@ export function fillProposalsContent(mainContent, proposals) {
         const { openSelecionarClientesModal } = await import('./campanhas.js');
         openSelecionarClientesModal('proposta', _propsCampanhaList);
     });
+    document.getElementById('proposals-campanha-combinada-btn')?.addEventListener('click', async () => {
+        const { openCampanhaCombinadaModal } = await import('./campanhas.js');
+        openCampanhaCombinadaModal();
+    });
     document.getElementById('qe-toggle')?.addEventListener('click', (e) => {
         quickEdit = !quickEdit;
         try { localStorage.setItem('proposals_quick_edit', quickEdit ? '1' : '0'); } catch (err) {}
         e.currentTarget.classList.toggle('is-on', quickEdit);
-        qeSelectedId = null;
         const goingOn = quickEdit;
+        // Abre o primeiro card junto com o painel para não deixar um card
+        // focado na lista enquanto o painel ainda mostra a instrução vazia.
+        qeSelectedId = goingOn
+            ? (document.querySelector('#proposal-list-container .proposal-card[data-proposal-id]')?.dataset.proposalId || null)
+            : null;
         // Ao LIGAR: esconde busca/filtros/período (só lista + painel).
         document.getElementById('main-content')?.classList.toggle('qe-focus', goingOn);
         renderFiltered();
@@ -1310,6 +1339,7 @@ export async function renderProposalDetailPage(id) {
     const funilLinkado = proposal.funilVinculado
         ? (state.funil || []).find((fx) => String(fx.id || fx.Id) === String(proposal.funilVinculado))
         : null;
+    const funilSugestao = !funilLinkado ? funilCandidateForProposal(proposal) : null;
 
     // Visitas vinculadas manualmente (ver openLinkVisitaModal) — mesmo
     // padrão de Visita↔Funil, quem guarda o vínculo é a própria Visita.
@@ -1343,14 +1373,14 @@ export async function renderProposalDetailPage(id) {
         ['Obs', proposal.obs, 'note']
     ];
     const statusSelect = `<select id="dl-status-proposta" class="${proposalStatusClass(proposal.status, false)} dl-status-select" aria-label="Status da proposta (toque para trocar)" title="Trocar status">${statusOptionsHtml(proposal.status).replace(proposal.status ? '<option value="">Selecione</option>' : '<option value="">Selecione</option>', proposal.status ? '' : '<option value="" selected disabled>Sem status</option>')}</select>`;
-    const proximoDaProposta = (ags) => proximoPassoHtml(proximoRetorno(ags, { cliente: proposal.cliente }));
+    const proximoDaProposta = (ags) => proximoPassoHtml(proximoRetorno(ags, { cliente: proposal.cliente, propostaId: proposal.id }));
     const rawProposal = result.proposal || {};
     const eventosProposta = (ags) => [
         { data: proposal.data, hora: proposal.hora, titulo: 'Proposta criada', detalhe: [proposal.foco, proposal.produtos].filter(Boolean).join(' · '), quem: proposal.vendedor, tipo: 'criacao', ordem: 9 },
         eventoUltimaAlteracao(rawProposal.SyncTimestamp || rawProposal.syncTimestamp, proposal.atualizacao, `Última atualização${proposal.status ? ' · status atual: ' + proposal.status : ''}`),
         ...entradasDatadas(proposal.obs).map((e) => ({ data: e.data, titulo: 'Anotação registrada', detalhe: e.texto, tipo: 'nota' })),
         ...visitasLinkadas.map((v) => ({ data: v.dataVisita, hora: v.horario, titulo: `Visita vinculada${v.tipoVisita ? ' · ' + v.tipoVisita : ''}`, quem: v.vendedorGerente, tipo: 'vinculo' })),
-        ...eventosDeAgendamentos(agendamentosDoCliente(ags, { cliente: proposal.cliente }))
+        ...eventosDeAgendamentos(agendamentosDoCliente(ags, { cliente: proposal.cliente, propostaId: proposal.id }))
     ].filter(Boolean);
     const vinculoMenu = vincularMenuHtml([
         { id: 'dl-vinc-funil', label: '🎯 Vincular ao Funil', desabilitado: !!proposal.funilVinculado || !podeVerTela('funil'), motivo: proposal.funilVinculado ? 'já vinculada' : '' },
@@ -1396,9 +1426,13 @@ export async function renderProposalDetailPage(id) {
                 { html: vinculoMenu },
                 { id: 'share-proposal-whatsapp', label: 'WhatsApp', icone: '💬', cls: 'mini-button-whatsapp' },
                 proposal.cliente ? { id: 'proposal-c360', label: 'Cliente 360°', icone: actionIcon('user', 15), title: 'Ver histórico completo do cliente' } : null,
-                proposal.cliente && state.canCreateProposalFunil && podeVerTela('funil') ? (funilDoCliente
-                    ? { id: 'proposal-in-funil', label: `No Funil${funilAlerta && funilStatusTxt ? ' · ' + funilStatusTxt : ''}`, icone: actionIcon(funilAlerta ? 'alert' : 'check', 15), cls: funilAlerta ? 'mini-button-danger' : '', title: 'Já no Funil — abrir' }
-                    : { id: 'proposal-to-funil', label: 'Ao Funil', icone: actionIcon('funnel', 15), title: 'Adicionar este cliente ao Funil de Vendas' }) : null
+                proposal.cliente && state.canCreateProposalFunil && podeVerTela('funil') ? (funilLinkado
+                    ? { id: 'proposal-in-funil', label: `No Funil${funilAlerta && funilStatusTxt ? ' · ' + funilStatusTxt : ''}`, icone: actionIcon(funilAlerta ? 'alert' : 'check', 15), cls: funilAlerta ? 'mini-button-danger' : '', title: 'Oportunidade vinculada — abrir' }
+                    : funilSugestao
+                        ? { id: 'proposal-link-suggested', label: 'Vincular ao Funil', icone: actionIcon('link', 15), title: `Correspondência por cliente e foco: ${funilSugestao.cliente || funilSugestao.Cliente || ''} · ${funilSugestao.foco || funilSugestao.Foco || ''}` }
+                        : funilDoCliente
+                            ? { id: 'proposal-in-funil', label: 'Ver oportunidade', icone: actionIcon('funnel', 15), title: 'Há uma oportunidade correspondente no Funil — abrir' }
+                            : { id: 'proposal-to-funil', label: 'Ao Funil', icone: actionIcon('funnel', 15), title: 'Adicionar este cliente ao Funil de Vendas' }) : null
             ], [
                 state.canDelete ? { id: 'delete-proposal', label: '🗑️ Excluir proposta', perigo: true } : null
             ])
@@ -1422,13 +1456,14 @@ export async function renderProposalDetailPage(id) {
                     <button type="button" class="mini-button mini-button-danger" id="desvincular-funil">Desvincular</button>
                 </span>
             </div>
-        </div>` : (!funilDoCliente ? `
+        </div>` : `
         <div class="card detail-card funil-link-card">
             <div class="funil-readonly-row">
-                <span>Funil vinculado</span>
-                <button type="button" class="mini-button" id="vincular-funil">🔗 Vincular ao Funil</button>
+                <span>${funilSugestao ? 'Oportunidade compatível' : 'Funil vinculado'}</span>
+                <span>${funilSugestao ? `${escapeHtml(funilSugestao.cliente || funilSugestao.Cliente || '-')} · ${escapeHtml(funilSugestao.foco || funilSugestao.Foco || '-')}` : ''}</span>
+                <button type="button" class="mini-button${funilSugestao ? ' qe-link-suggestion' : ''}" id="vincular-funil">${funilSugestao ? '🔗 Vincular oportunidade sugerida' : '🔗 Vincular ao Funil'}</button>
             </div>
-        </div>` : '')}
+        </div>`}
         <div class="card detail-card funil-link-card">
             <div class="funil-readonly-row">
                 <span>Visitas vinculadas${visitasLinkadas.length ? ` (${visitasLinkadas.length})` : ''}</span>
@@ -1458,7 +1493,7 @@ export async function renderProposalDetailPage(id) {
         if (tl) { const aberto = tl.querySelector('details')?.open; tl.innerHTML = secaoHtml('Linha do tempo', timelineHtml(eventosProposta(ags)) + '<p class="dl-tl-nota-rodape">Mudanças de status não ficam registradas com data; aparecem só a data da última atualização e as anotações.</p>', { aberta: !!aberto }); ligarTimeline(tl); }
     };
     function agendarRetorno() {
-        abrirAgendarRetorno({ cliente: proposal.cliente, cidade: proposal.cidade, vendedor: proposal.vendedor }, () => redesenharRetorno(state.agendamentos));
+        abrirAgendarRetorno({ cliente: proposal.cliente, cidade: proposal.cidade, vendedor: proposal.vendedor, propostaOrigemId: proposal.id }, () => redesenharRetorno(state.agendamentos));
     }
     carregarAgendamentos((ags) => { if (state.currentPage === 'proposal-detail' && String(state.currentProposal?.id) === String(proposal.id)) redesenharRetorno(ags); });
     ligarMenus(mainContent);
@@ -1521,6 +1556,7 @@ export async function renderProposalDetailPage(id) {
         if (id) navigateTo('funil-detail', { id: String(id) });
         else navigateTo('funil');
     });
+    document.getElementById('proposal-link-suggested')?.addEventListener('click', () => openLinkFunilModal(proposal));
     document.getElementById('vincular-funil')?.addEventListener('click', () => openLinkFunilModal(proposal));
     document.getElementById('ver-funil-vinculado')?.addEventListener('click', () => {
         if (funilLinkado) navigateTo('funil-detail', { id: String(funilLinkado.id || funilLinkado.Id) });

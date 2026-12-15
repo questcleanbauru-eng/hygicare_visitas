@@ -277,6 +277,29 @@
 }
 .ct-anexo-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ct-anexo-actions { display: flex; gap: 0.4rem; flex-shrink: 0; }
+/* O arquivo que é o contrato principal hoje (= campo Anexo) — escolhido
+   com "Tornar principal" entre os outros anexos. */
+.ct-anexo-item.is-principal { border-color: var(--warning-border); background: var(--warning-bg); }
+.ct-anexo-principal-tag {
+    display: inline-block;
+    margin-left: 0.35rem;
+    padding: 0.05rem 0.45rem;
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    border: 1px solid var(--warning-border);
+    color: var(--warning);
+    font-size: 0.7rem;
+    font-weight: 700;
+    vertical-align: middle;
+}
+.ct-anexo-principal-nome { display: block; margin-bottom: 0.35rem; font-size: 0.75rem; color: var(--text-muted-strong); font-weight: 600; overflow-wrap: anywhere; }
+/* Celular: com "Tornar principal" são três botões — não cabem ao lado do
+   nome, então as ações descem pra uma linha própria. */
+@media (max-width: 640px) {
+    .ct-anexo-item { flex-wrap: wrap; }
+    .ct-anexo-name { flex: 1 1 100%; }
+    .ct-anexo-actions { flex-wrap: wrap; }
+}
 
 /* Histórico de renovações (Contratos) — lista só-leitura, mais recente
    primeiro, data antiga -> nova + quando/quem renovou. */
@@ -2361,6 +2384,8 @@ input:disabled {
 .card-in-funil:hover, .card-in-funil:active { background: var(--success-bg); }
 .card-in-funil-alert { color: #b91c1c; }
 .card-in-funil-alert:hover, .card-in-funil-alert:active { background: var(--danger-bg); }
+.card-link-suggestion { color: var(--info); background: var(--info-bg); }
+.card-link-suggestion:hover, .card-link-suggestion:active { background: var(--info-bg); }
 .qe-layout .card-in-funil { display: none; }
 
 .card-itens-btn {
@@ -2626,12 +2651,35 @@ input:disabled {
    é sempre mouse/teclado. */
 #main-content.qe-focus .search-bar-wrapper { padding-top: 0; padding-bottom: 0; margin-bottom: 0.5rem; }
 #main-content.qe-focus .search-bar-wrapper input { min-height: 38px; padding-top: 0.45rem; padding-bottom: 0.45rem; }
+#main-content.qe-focus .qe-v2-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.6rem;
+}
+#main-content.qe-focus .qe-v2-header > div:first-child { min-width: 0; }
+#main-content.qe-focus .qe-v2-header-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.35rem;
+    min-width: 0;
+}
+#main-content.qe-focus .qe-v2-header-actions .qe-v2-save-btn {
+    display: inline-flex;
+    width: auto;
+    align-items: center;
+    justify-content: center;
+}
 
 .qe-layout {
     display: grid;
     grid-template-columns: minmax(300px, 380px) 1fr;
     gap: 1rem;
     align-items: start;
+}
+#main-content.qe-focus .qe-layout {
+    grid-template-columns: minmax(300px, 0.78fr) minmax(0, 1.5fr);
 }
 
 .qe-list { min-width: 0; }
@@ -3089,6 +3137,8 @@ input:disabled {
 .qe-v2-meta { margin: 0.1rem 0 0; text-align: left; font-size: 0.72rem; }
 
 .qe-v2-header-actions { display: flex; align-items: center; gap: 0.3rem; flex-shrink: 0; }
+.qe-v2-header-actions .qe-link-suggestion { background: var(--info-bg); color: var(--info); border-color: var(--border); }
+.qe-link-suggestion { background: var(--info-bg); color: var(--info); border-color: var(--border); }
 .qe-v2-menu-wrap { position: relative; }
 .qe-v2-menu-toggle {
     width: 26px;

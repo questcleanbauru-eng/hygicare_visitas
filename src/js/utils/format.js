@@ -65,6 +65,36 @@ export function normalizeProposal(proposal) {
 }
 
 
+// Lembrete de "confirme que o contrato segue ativo" (Contratos → 🔔).
+// Períodos com nome; qualquer outro número de dias é "personalizado".
+export const PERIODOS_CONFIRMACAO = [
+    { dias: 30, nome: 'Mensal' },
+    { dias: 60, nome: 'Bimestral' },
+    { dias: 180, nome: 'Semestral' }
+];
+export function periodoConfirmacaoLabel(dias) {
+    const p = PERIODOS_CONFIRMACAO.find((x) => x.dias === Number(dias));
+    return p ? p.nome.toLowerCase() : `a cada ${Number(dias) || 30} dias`;
+}
+
+// Quando cai o próximo pedido de confirmação de um contrato (já
+// normalizado) — mesma regra do envio diário no servidor
+// (runContratoAlertasDiario): conta o período a partir da última
+// confirmação (ou do cadastro). Se já saiu um pedido depois da última
+// confirmação, o contrato está "aguardando" desde aquele dia, até alguém
+// tocar em "Confirmar que segue ativo". null = sem lembrete ligado.
+export function lembreteConfirmacaoContrato(c) {
+    if (!c || c.encerrado || c.confirmacaoPeriodica !== 'Sim') return null;
+    const intervalo = Number(c.confirmacaoIntervalo) || 30;
+    const confirmado = parseDisplayDate(c.confirmadoAtivoEm || c.data);
+    const pedido = parseDisplayDate(c.pedidoConfirmacaoAtivoEm);
+    if (pedido && (!confirmado || pedido >= confirmado)) return { data: pedido, aguardando: true, intervalo };
+    if (!confirmado) return null;
+    const data = new Date(confirmado);
+    data.setDate(data.getDate() + intervalo);
+    return { data, aguardando: false, intervalo };
+}
+
 export function normalizeContrato(contrato) {
     const c = contrato || {};
     const fim = c.Fim || c.fim || '';
@@ -96,6 +126,13 @@ export function normalizeContrato(contrato) {
         enviarAviso,
         obs: c.Obs || c.obs || '',
         pausado,
+        confirmacaoPeriodica: c.ConfirmacaoPeriodica || c.confirmacaoPeriodica || 'Nao',
+        // Dias entre um pedido de confirmação e outro (30 = mensal, o padrão
+        // de antes dessa opção existir).
+        confirmacaoIntervalo: Number(c.ConfirmacaoIntervalo || c.confirmacaoIntervalo) || 30,
+        confirmadoAtivoEm: c.ConfirmadoAtivoEm || c.confirmadoAtivoEm || '',
+        confirmadoAtivoPor: c.ConfirmadoAtivoPor || c.confirmadoAtivoPor || '',
+        pedidoConfirmacaoAtivoEm: c.PedidoConfirmacaoAtivoEm || c.pedidoConfirmacaoAtivoEm || '',
         diasRestantes,
         encerrado,
         // Contrato encerrado não cobra vencimento nunca mais — some de

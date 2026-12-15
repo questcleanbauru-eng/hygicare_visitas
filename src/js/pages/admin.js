@@ -935,6 +935,10 @@ export function bindAdminEvents(data) {
                         <label>WhatsApp <span class="uif-hint">(com DDD, ex.: 14 99999-8888)</span></label>
                         <input type="text" class="uif-whatsapp" placeholder="(14) 99999-8888">
                     </div>
+                    <div class="uif-field uif-session-field">
+                        <label>Sessão</label>
+                        <label class="uif-session-check"><input type="checkbox" class="uif-no-expiry"> Não expirar após 8 horas</label>
+                    </div>
                     ${renderPermFieldsHtml({})}
                     ${renderTelasFieldHtml([])}
                 </div>
@@ -968,6 +972,7 @@ export function bindAdminEvents(data) {
                 perfil: overlay.querySelector('.uif-perfil').value,
                 metaVisitasMes: overlay.querySelector('.uif-meta').value.trim(),
                 telefoneWhatsapp: overlay.querySelector('.uif-whatsapp').value.trim(),
+                sessaoSemExpiracao: overlay.querySelector('.uif-no-expiry').checked,
                 ...readPermFieldsValue(overlay),
                 ...readTelasFieldValue(overlay)
             });
@@ -998,6 +1003,7 @@ export function bindAdminEvents(data) {
             const gerenciaExtra = user.gerenciaExtra || user.GerenciaExtra || '';
             const metaVisitasMes = user.metaVisitasMes || user.MetaVisitasMes || '';
             const nomeLogin = user.nomeLogin || user.NomeLogin || '';
+            const noExpiry = user.sessaoSemExpiracao === true || String(user.sessaoSemExpiracao || user.SessaoSemExpiracao || '').trim().toLowerCase() === 'sim';
             // Mostra sem o "55" na frente pro admin editar do jeito que digitou
             // (normalizeTelefoneWhatsapp no backend recoloca ao salvar).
             const telefoneWhatsappRaw = String(user.telefoneWhatsapp || user.TelefoneWhatsapp || '').trim();
@@ -1058,6 +1064,10 @@ export function bindAdminEvents(data) {
                             <label>WhatsApp <span class="uif-hint">(com DDD, ex.: 14 99999-8888)</span></label>
                             <input type="text" class="uif-whatsapp" value="${escapeHtml(telefoneWhatsapp)}" placeholder="(14) 99999-8888">
                         </div>
+                        <div class="uif-field uif-session-field">
+                            <label>Sessão</label>
+                            <label class="uif-session-check"><input type="checkbox" class="uif-no-expiry" ${noExpiry ? 'checked' : ''}> Não expirar após 8 horas</label>
+                        </div>
                         ${renderPermFieldsHtml(perms)}
                         ${renderTelasFieldHtml(user.telasBloqueadas)}
                     </div>
@@ -1111,6 +1121,7 @@ export function bindAdminEvents(data) {
                 perfil: overlay.querySelector('.uif-perfil').value,
                 metaVisitasMes: overlay.querySelector('.uif-meta').value.trim(),
                 telefoneWhatsapp: overlay.querySelector('.uif-whatsapp').value.trim(),
+                sessaoSemExpiracao: overlay.querySelector('.uif-no-expiry').checked,
                 ...readPermFieldsValue(overlay),
                 ...readTelasFieldValue(overlay)
             });

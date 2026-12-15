@@ -927,11 +927,43 @@
 
 /* Computador: calendário e lista do dia lado a lado. */
 @media (min-width: 1100px) {
+    /* Na Agenda desktop, a rolagem vertical fica somente na coluna de
+       registros; cabeçalho, filtros e calendário permanecem no quadro. */
+    #main-content:has(.cal-layout) {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        overflow: hidden;
+    }
     .cal-layout {
         display: grid;
         grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+        grid-template-rows: minmax(0, 1fr);
+        flex: 1 1 0;
+        min-height: 220px;
         gap: 1rem;
-        align-items: start;
+        align-items: stretch;
+        overflow: hidden;
+    }
+    .cal-layout > .cal-card,
+    .cal-layout > .cal-list-scroll { min-height: 0; }
+    .cal-layout > .cal-card { overflow: hidden; }
+    .cal-layout > .cal-card .cal-cell { min-height: 40px; }
+    .cal-list-scroll {
+        min-width: 0;
+        overflow-y: auto;
+        overflow-x: hidden;
+        overscroll-behavior: contain;
+        scrollbar-width: thin;
+        scrollbar-color: #94a3b8 transparent;
+    }
+    .cal-list-scroll::-webkit-scrollbar { width: 10px; }
+    .cal-list-scroll::-webkit-scrollbar-track { background: transparent; }
+    .cal-list-scroll::-webkit-scrollbar-thumb {
+        background: #94a3b8;
+        border: 3px solid transparent;
+        border-radius: 999px;
+        background-clip: content-box;
     }
     .cal-layout #cal-day-panel .cal-day-header:first-child { margin-top: 0; }
 }
@@ -1012,6 +1044,30 @@
 }
 .lem-filtros-info { margin: 0 0 0.5rem; font-size: 0.8rem; color: var(--text-muted); }
 
+/* "Confirmação de contratos" (lembrete ligado no contrato) — ver
+   utils/contratoConfirmacao.js. Uma linha por contrato: nome+meta (abre o
+   contrato), prazo e o botão de confirmar. */
+.lem-ct-sec { margin-bottom: 0.75rem; }
+.lem-ct-lista { display: flex; flex-direction: column; gap: 0.4rem; margin: 0.5rem 0 0.25rem; }
+.lem-ct-item {
+    display: flex; align-items: center; gap: 0.6rem;
+    padding: 0.5rem 0.6rem; border: 1px solid var(--line); border-left: 3px solid #0d9488;
+    border-radius: var(--radius-sm);
+}
+.lem-ct-item.is-atrasado { border-left-color: var(--danger); background: var(--danger-bg); }
+.lem-ct-info {
+    flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 0.1rem;
+    background: none; border: 0; padding: 0; text-align: left; cursor: pointer; color: inherit; font: inherit;
+}
+.lem-ct-info strong { font-size: 0.88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lem-ct-info .item-meta { font-size: 0.75rem; }
+.lem-ct-item .status-tag { flex-shrink: 0; white-space: nowrap; }
+.lem-ct-confirmar { flex-shrink: 0; }
+@media (max-width: 640px) {
+    .lem-ct-item { flex-wrap: wrap; }
+    .lem-ct-info { flex-basis: 100%; }
+}
+
 .lem-card { margin-bottom: 0.5rem; border-left: 3px solid var(--border); }
 .lem-card.lem-futuro { border-left-color: var(--primary, #2563eb); }
 .lem-top { align-items: flex-start; gap: 0.5rem; }
@@ -1079,6 +1135,8 @@
 .ct2-tags { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.15rem; }
 .ct2-tag { font-size: 0.72rem; font-weight: 600; padding: 0.1rem 0.45rem; border-radius: 999px; background: var(--bg); color: var(--text-muted); }
 .ct2-tag.is-warn { background: var(--warning-bg, #fef3c7); color: #92400e; }
+/* Lembrete de confirmação ligado (mensal, bimestral, semestral, a cada N dias). */
+.ct2-tag.is-info { background: var(--info-bg); color: var(--info); }
 .ct2-acoes { display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; padding: 0.2rem 0.6rem 0.55rem; }
 .ct2-acao { min-height: 34px; padding: 0 0.65rem; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); font: inherit; font-size: 0.78rem; font-weight: 600; color: var(--text); cursor: pointer; }
 .ct2-acao:hover { border-color: var(--text-muted); }
@@ -1098,4 +1156,10 @@
 .ct2-resumo { margin-top: 0.4rem; padding: 0.65rem 0.75rem; border-radius: 10px; background: var(--bg); font-size: 0.8rem; }
 .ct2-resumo ul { margin: 0.35rem 0 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: 0.25rem; }
 .ct2-atalhos { display: flex; gap: 0.35rem; margin-top: 0.4rem; flex-wrap: wrap; }
+/* Lembrete de confirmação: Desativado / Mensal / Bimestral / Semestral /
+   Personalizado — os dias aparecem miúdos ao lado do nome. */
+.ct2-periodos { flex-wrap: wrap; margin: 0.3rem 0 0.5rem; }
+.ct2-periodos .radio-pill small { color: var(--text-muted); font-weight: 500; font-size: 0.72em; margin-left: 0.15rem; }
+.ct2-periodos .radio-pill:has(input:checked) small { color: inherit; opacity: 0.8; }
+#ct2-periodo-custom[hidden] { display: none; }
 .ct2-btn-perigo { background: var(--danger) !important; border-color: var(--danger) !important; }

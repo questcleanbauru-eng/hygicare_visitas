@@ -2,7 +2,8 @@ import { API_URL, loadStoredUser, getDashboardData, initOfflineQueueSync, callAP
 import { escapeHtml } from './utils/format.js';
 import {
     registerServiceWorker, initOfflineBanner, initSessionExpiry, initNavHoverPrefetch,
-    renderNavigation, updateHeaderUI, initSidebarToggle, initSidebarTooltip, initBottomNavAutoHide
+    renderNavigation, updateHeaderUI, initSidebarToggle, initSidebarTooltip, initBottomNavAutoHide,
+    COMODATOS_TELA_ATIVA
 } from './utils/ui.js';
 import { renderLoginPage, renderForgotPasswordPage } from './pages/auth.js';
 import { renderDashboard, fillDashboard, loadVisitasSinalizadasCard } from './pages/dashboard.js';
@@ -354,6 +355,14 @@ export async function navigateTo(page, options = {}, _fromPop = false) {
     // chegando aqui por link direto, atalho salvo ou busca global, não deixa
     // renderizar; volta pro Início. O menu já nem mostra o item, isso aqui é
     // só o cinto de segurança pra quem tentar contornar.
+    // Comodato de Equipamento desligado pra todos (ver COMODATOS_TELA_ATIVA
+    // em ui.js): o painel e também o link que o Kadu usava pra preencher a
+    // semana/conferência. Link salvo, atalho ou ?goto= caem aqui e vão pro
+    // Início.
+    if (['comodatos', 'comodato-preencher', 'comodato-conferencia'].includes(page) && !COMODATOS_TELA_ATIVA) {
+        showToast(page === 'comodatos' ? 'A tela de Comodatos está desativada.' : 'O registro de comodato está desativado.', true);
+        return navigateTo('dashboard');
+    }
     const navIdBloqueado = PAGE_TO_NAV_ID[page];
     if (navIdBloqueado && (state.currentUser?.telasBloqueadas || []).includes(navIdBloqueado)) {
         showToast('Você não tem acesso a esta tela.', true);

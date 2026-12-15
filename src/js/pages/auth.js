@@ -7,7 +7,7 @@ import { isPinSupported, getPinEmail, setPinEmail, clearPinEmail } from '../util
 // Login unificado em PIN — a tela só mostra e-mail/senha se o usuário pedir
 // explicitamente ("Ainda não tem PIN?"), pra quem ainda não tem um
 // cadastrado. Fica "grudado" entre re-renders (erro de PIN, etc).
-let _pinOptedOut = false;
+let _loginModeOverride = null;
 // No login por PIN, o identificador pode ser e-mail ou nome — só faz
 // sentido pro PIN (a senha continua exigindo e-mail, mais seguro).
 let _pinIdentifierMode = 'email';
@@ -94,9 +94,13 @@ export function renderLoginPage() {
     mainContent.style.cssText = 'max-width:none;margin:0;padding:0;overflow:hidden;';
 
     const pinAvailable = isPinSupported();
-    // PIN é o único jeito de entrar mostrado por padrão — e-mail/senha só
-    // aparece se o usuário pedir explicitamente (ainda não tem PIN).
-    const mode = (pinAvailable && !_pinOptedOut) ? 'pin' : 'password';
+    // PIN segue como padrão geral. Uma URL dedicada pode abrir e-mail/senha
+    // (ex.: rotina com cofre de senhas), sem mudar o padrão dos demais usuários.
+    const requestedMode = new URLSearchParams(window.location.search).get('login');
+    const defaultMode = ['email', 'password'].includes(requestedMode)
+        ? 'password'
+        : (pinAvailable ? 'pin' : 'password');
+    const mode = _loginModeOverride || defaultMode;
     // Veio de um link de campanha (mandado pra um vendedor preencher) — a
     // mensagem (WhatsApp/link) instrui "login: seu nome", então a tela já
     // abre pedindo o nome em vez do e-mail pra bater com a instrução.
@@ -131,11 +135,11 @@ export function renderLoginPage() {
     `;
 
     document.getElementById('login-use-password')?.addEventListener('click', () => {
-        _pinOptedOut = true;
+        _loginModeOverride = 'password';
         renderLoginPage();
     });
     document.getElementById('login-use-pin')?.addEventListener('click', () => {
-        _pinOptedOut = false;
+        _loginModeOverride = 'pin';
         renderLoginPage();
     });
 
@@ -144,6 +148,7 @@ export function renderLoginPage() {
 }
 
 function passwordLoginFormHtml() {
+    const prefillEmail = new URLSearchParams(window.location.search).get('email') || '';
     return `
         <h1 class="login-heading">Bem-vindo de volta</h1>
         <p class="login-subheading">Entre com sua conta</p>
@@ -152,7 +157,7 @@ function passwordLoginFormHtml() {
                 <span class="login-field-icon">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,12 2,6"/></svg>
                 </span>
-                <input type="email" id="login-email" autocomplete="email" required placeholder=" ">
+                <input type="email" id="login-email" autocomplete="email" required placeholder=" " value="${escapeHtml(prefillEmail)}">
                 <label for="login-email" class="login-field-label">E-mail</label>
             </div>
             <div class="login-field">
