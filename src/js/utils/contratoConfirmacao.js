@@ -91,8 +91,18 @@ export async function confirmarContratoAtivo(id, btn) {
 }
 
 // ── Seção da tela de Lembretes ─────────────────────────────────────────
+// Só aparece o que pede ação: aguardando/atrasado ou com pedido nos
+// próximos JANELA_DIAS dias (mesma janela do card "Próximos 7 dias").
+// Confirmou → o próximo pedido vai pra frente e o contrato sai da tela até
+// faltar 1 semana de novo; sem nada pendente, a seção inteira some. (Os
+// contratos em dia continuam na Agenda, na data do próximo pedido.)
 const LIMITE = 8;
+const JANELA_DIAS = 7;
 let _mostrarTodos = false;
+
+function precisaAcao(lem) {
+    return prazoConfirmacao(lem).atrasado || diasAte(lem.data) <= JANELA_DIAS;
+}
 
 function itemHtml({ c, lem }) {
     const p = prazoConfirmacao(lem);
@@ -114,25 +124,24 @@ export function renderConfirmacoesContratos(el) {
     if (!podeVerTela('contratos')) { el.innerHTML = ''; return; }
     const desenhar = () => {
         if (!el.isConnected) return;
-        const itens = contratosComConfirmacao(contratosEmCache());
-        if (!itens.length) { el.innerHTML = ''; return; }
-        const atrasados = itens.filter((x) => prazoConfirmacao(x.lem).atrasado).length;
-        const visiveis = _mostrarTodos ? itens : itens.slice(0, LIMITE);
+        const pendentes = contratosComConfirmacao(contratosEmCache()).filter((x) => precisaAcao(x.lem));
+        if (!pendentes.length) { el.innerHTML = ''; return; }
+        const atrasados = pendentes.filter((x) => prazoConfirmacao(x.lem).atrasado).length;
+        const visiveis = _mostrarTodos ? pendentes : pendentes.slice(0, LIMITE);
         el.innerHTML = `
             <section class="card lem-ct-sec">
                 <div class="lem-lista-head">
-                    <p class="section-label" style="margin:0">🔔 Confirmação de contratos <span class="lem-count">(${itens.length}${atrasados ? ` · ${atrasados} aguardando` : ''})</span></p>
-                    <span class="lem-ordem">Contratos com lembrete ligado — o vendedor e os admins recebem o aviso</span>
+                    <p class="section-label" style="margin:0">🔔 Confirmação de contratos <span class="lem-count">(${pendentes.length}${atrasados ? ` · ${atrasados} aguardando` : ''})</span></p>
+                    <span class="lem-ordem">Aparecem 1 semana antes do pedido — confirmou, sai da lista</span>
                 </div>
                 <div class="lem-ct-lista">${visiveis.map(itemHtml).join('')}</div>
-                ${itens.length > LIMITE ? `<button type="button" class="text-link" data-lem-ct-todos>${_mostrarTodos ? 'Mostrar menos' : `Mostrar todos (${itens.length})`}</button>` : ''}
+                ${pendentes.length > LIMITE ? `<button type="button" class="text-link" data-lem-ct-todos>${_mostrarTodos ? 'Mostrar menos' : `Mostrar todos (${pendentes.length})`}</button>` : ''}
             </section>`;
         el.querySelectorAll('[data-lem-ct-abrir]').forEach((b) => b.addEventListener('click', () => navigateTo('contrato-detail', { id: b.dataset.lemCtAbrir })));
         el.querySelectorAll('[data-lem-ct-confirmar]').forEach((b) => b.addEventListener('click', async () => {
             if (await confirmarContratoAtivo(b.dataset.lemCtConfirmar, b)) desenhar();
         }));
-        el.querySelector('[data-lem-ct-todos]')?.addEventListener('click', () => { _mostrarTodos = !_mostrarTodos; desenhar(); });
-    };
+        el.querySelector('[data-lem-ct-todos]')?.addEventListener('click', () => { _mostrarTodos = !_mostrarTodos; desenhar(); });    };
     desenhar();
     buscarContratos({ seMaisVelhoQue: 60000 }).then((lista) => { if (lista) desenhar(); });
 }
