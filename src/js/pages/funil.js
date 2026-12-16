@@ -1148,16 +1148,74 @@ export function fillFunilContent(mainContent, funil) {
         updateYearSelect();
     });
 
-    document.getElementById('funil-excel-btn')?.addEventListener('click', () => {
+    // Excel: todos os campos da oportunidade + o cadastro do cliente (aba
+    // Clientes, via formData), cruzado pelo nome do mesmo jeito que o resto
+    // do app (findClienteByNome: Nome Fantasia, depois Razão Social). CNPJ
+    // fica de fora de propósito — o backend nunca o devolve pra tela.
+    document.getElementById('funil-excel-btn')?.addEventListener('click', async () => {
         if (!lastFilteredFunil.length) { showToast('Nenhuma oportunidade para os filtros selecionados.', true); return; }
+        const lista = lastFilteredFunil.slice();
+        let clientes = [];
+        try {
+            const fd = await ensureFormData();
+            clientes = (fd && fd.data && fd.data.clientes) || [];
+        } catch (e) { /* sem cadastro, exporta só a oportunidade */ }
+        const dataBR = (v) => { const d = parseDisplayDate(v); return d ? d.toLocaleDateString('pt-BR') : (v || ''); };
+        const hoje = new Date(); hoje.setHours(12, 0, 0, 0);
+        const linhas = lista.map((f) => {
+            const c = findClienteByNome(clientes, f.cliente) || {};
+            const ultima = parseDisplayDate(f.atualizacao || f.data);
+            return {
+                ...f,
+                data: dataBR(f.data),
+                atualizacao: dataBR(f.atualizacao),
+                conclusao: dataBR(f.conclusao),
+                diasSemAtualizar: ultima ? Math.max(0, Math.round((hoje - ultima) / 86400000)) : '',
+                cadRazao: c.nome || '',
+                cadFantasia: c.nomeFantasia || '',
+                cadContato: c.contato || '',
+                cadTelefone: c.telefone || '',
+                cadEmail: c.email || '',
+                cadCidade: c.cidade || '',
+                cadArea: c.areaAtuacao || '',
+                cadPotencial: c.potencialCliente || '',
+                cadVendedores: c.vendedores || '',
+                cadGerencia: c.gerencia || '',
+                cadEncontrado: c.nome || c.nomeFantasia ? 'Sim' : 'Não'
+            };
+        });
         const stamp = new Date().toISOString().slice(0, 10);
-        downloadXLSX(lastFilteredFunil, `funil-${stamp}.xlsx`, [
+        downloadXLSX(linhas, `funil-${stamp}.xlsx`, [
             { key: 'data', label: 'Data', type: 'date' },
+            { key: 'atualizacao', label: 'Última Atualização', type: 'date' },
+            { key: 'diasSemAtualizar', label: 'Dias sem Atualizar', type: 'number' },
+            { key: 'status', label: 'Status' },
+            { key: 'ativo', label: 'Ativo' },
             { key: 'vendedor', label: 'Nome do Vendedor' },
+            { key: 'gerencia', label: 'Gerência' },
             { key: 'cliente', label: 'Nome do Cliente' },
+            { key: 'cidade', label: 'Cidade' },
             { key: 'foco', label: 'Foco' },
+            { key: 'atuacao', label: 'Área de Atuação' },
             { key: 'aplicacao', label: 'Aplicação' },
-            { key: 'comentarios', label: 'Observação' }
+            { key: 'equipamentos', label: 'Equipamentos' },
+            { key: 'vlMensal', label: 'Valor Mensal', type: 'currency' },
+            { key: 'conclusao', label: 'Conclusão Prevista', type: 'date' },
+            { key: 'funilDiversey', label: 'Funil Diversey' },
+            { key: 'motivoPerda', label: 'Motivo da Perda' },
+            { key: 'infImportantes', label: 'Informações Importantes' },
+            { key: 'comentarios', label: 'Observação' },
+            { key: 'cadEncontrado', label: 'Cliente no Cadastro?' },
+            { key: 'cadRazao', label: 'Razão Social (cadastro)' },
+            { key: 'cadFantasia', label: 'Nome Fantasia (cadastro)' },
+            { key: 'cadContato', label: 'Contato' },
+            { key: 'cadTelefone', label: 'Telefone' },
+            { key: 'cadEmail', label: 'E-mail' },
+            { key: 'cadCidade', label: 'Cidade (cadastro)' },
+            { key: 'cadArea', label: 'Área de Atuação (cadastro)' },
+            { key: 'cadPotencial', label: 'Potencial do Cliente' },
+            { key: 'cadVendedores', label: 'Vendedores (cadastro)' },
+            { key: 'cadGerencia', label: 'Gerência (cadastro)' }
         ], 'Funil');
     });
 

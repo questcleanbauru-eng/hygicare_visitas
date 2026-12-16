@@ -126,6 +126,10 @@ function buildSheetXml(headers, rows) {
         if (value && typeof value === 'object' && typeof value.num === 'number') {
             return `<c r="${colLetter(col)}${r}" s="2"><v>${value.num}</v></c>`;
         }
+        // Número simples (type:'number'), sem formato — ordena/soma como número.
+        if (value && typeof value === 'object' && typeof value.int === 'number') {
+            return `<c r="${colLetter(col)}${r}"><v>${value.int}</v></c>`;
+        }
         return `<c r="${colLetter(col)}${r}" t="inlineStr"><is><t xml:space="preserve">${xmlEscape(value)}</t></is></c>`;
     };
     const headerRow = `<row r="1">${headers.map((h, i) => cell(i, 1, h)).join('')}</row>`;
@@ -171,6 +175,9 @@ export function downloadXLSXMulti(abas, filename) {
                 const n = typeof raw === 'number' ? raw
                     : (String(raw).trim() !== '' ? Number(String(raw).replace(/[R$\s]/g, '').replace(/\./g, '').replace(',', '.')) : NaN);
                 if (!isNaN(n)) { return { num: n }; }
+            }
+            if (c.type === 'number' && typeof raw === 'number' && isFinite(raw)) {
+                return { int: raw };
             }
             return raw;
         }));
