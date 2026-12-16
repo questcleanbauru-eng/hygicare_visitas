@@ -1,4 +1,4 @@
-import { state, navigateTo } from '../app.js';
+import { state, navigateTo, navegacaoAtiva } from '../app.js';
 import { callAPI, saveCache, loadCache, ensureFormData, attemptOrQueue } from '../api.js';
 import { escapeHtml, isAdminOrGerenteUser, normalizeContrato, PERIODOS_CONFIRMACAO, periodoConfirmacaoLabel, formatInputDateFromDisplay, filterLabelHtml, multiCheckFilterFieldHtml, clienteSearchItem, findClienteByNome, fieldIconSvg } from '../utils/format.js';
 import {
@@ -1180,6 +1180,7 @@ export function fillContratosContent(mainContent, contratos) {
 
 
 export async function renderContratosPage() {
+    const _navOk = navegacaoAtiva();
     ensureStyles('proposals');
     ensureStyles('visits'); // filtro compacto (vf2-*), menu ⋯ e modais
     // Edição rápida sempre começa desligada — o usuário liga clicando.
@@ -1208,6 +1209,7 @@ export async function renderContratosPage() {
     }
     mainContent.innerHTML = loadingState('📑', 'Carregando contratos...');
     const result = await getContratos();
+    if (!_navOk()) return;
     if (result.status !== 'success') {
         mainContent.innerHTML = `<p class="error-message">${escapeHtml(result.message || 'Erro ao carregar contratos.')}</p>`;
         return;
@@ -1227,6 +1229,7 @@ export async function renderContratosPage() {
 
 
 export async function renderContratoDetailPage(id) {
+    const _navOk = navegacaoAtiva();
     ensureStyles('proposals');
     ensureStyles('visits'); // menu ⋯ e modais
     const mainContent = document.getElementById('main-content');
@@ -1238,6 +1241,7 @@ export async function renderContratoDetailPage(id) {
     }
 
     const result = await getContratoById(id);
+    if (!_navOk()) return;
     if (result.status !== 'success') {
         mainContent.innerHTML = `<p class="error-message">${escapeHtml(result.message || 'Contrato não encontrado.')}</p>`;
         return;
@@ -1401,6 +1405,7 @@ export async function renderContratoDetailPage(id) {
 
 
 export async function renderContratoFormPage(contrato) {
+    const _navOk = navegacaoAtiva();
     ensureStyles('proposals');
     const isEdit = !!contrato;
     const normalized = normalizeContrato(contrato || {});
@@ -1423,6 +1428,7 @@ export async function renderContratoFormPage(contrato) {
     document.getElementById('back-contrato-form').addEventListener('click', () => navigateTo(isEdit ? 'contrato-detail' : 'contratos', { id: normalized.id }));
 
     const fdResult = await ensureFormData();
+    if (!_navOk()) return;
     const cidades = (fdResult.data && fdResult.data.cidades) || [];
     const clientes = (fdResult.data && fdResult.data.clientes) || [];
     const vendedoresLista = ((fdResult.data && fdResult.data.vendedores) || []).map((v) => v.nome).filter(Boolean);

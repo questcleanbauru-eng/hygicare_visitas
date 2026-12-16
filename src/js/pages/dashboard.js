@@ -1,4 +1,4 @@
-import { state, navigateTo } from '../app.js';
+import { state, navigateTo, navegacaoAtiva } from '../app.js';
 import { callAPI, loadCache, saveCache, getDashboardData, buildLocalDashboardData, warmListCaches } from '../api.js';
 import { escapeHtml, normalizeVisit, normalizeProposal, calculateDaysFromDisplayDate, visitTypeClass, parseDisplayDate, fieldIconSvg, titleCase } from '../utils/format.js';
 import { refreshLembretesBadge } from '../utils/lembretesStatus.js';
@@ -939,6 +939,7 @@ export async function loadVisitasSinalizadasCard() {
 }
 
 export async function renderDashboard() {
+    const _navOk = navegacaoAtiva();
     const mainContent = document.getElementById('main-content');
     const cached = loadCache('dashboard');
     if (cached) {
@@ -951,8 +952,12 @@ export async function renderDashboard() {
         }
     }
     const result = await getDashboardData();
-    if (result.status === 'success' && document.getElementById('main-content') === mainContent) {
-        if (result.data.loadDias) { state.loadDias = result.data.loadDias; }
+    if (result.status === 'success' && result.data.loadDias) { state.loadDias = result.data.loadDias; }
+    // _navOk(): a pessoa pode ter trocado de tela enquanto o Início ainda
+    // carregava (comum na abertura do app, sem cache) — aí NÃO redesenha o
+    // Início por cima da tela que ela abriu. #main-content é sempre o mesmo
+    // elemento, então comparar o elemento (como era antes) nunca barrava.
+    if (result.status === 'success' && _navOk()) {
         fillDashboard(mainContent, result.data, state.currentUser);
         // Só depois do fillDashboard "de verdade" (dado fresco) — ele
         // reescreve mainContent.innerHTML do zero, o que apagaria o card se
@@ -962,7 +967,7 @@ export async function renderDashboard() {
         // Sem cache e a busca falhou — mostrar erro real, não um dashboard
         // "zerado" a partir de state.visits/proposals vazios, que passaria
         // a impressão enganosa de que não há nenhuma atividade registrada.
-        if (document.getElementById('main-content') === mainContent) {
+        if (_navOk()) {
             mainContent.innerHTML = `<div class="page-header"><div><h2>Dashboard</h2></div></div>
                 <div class="empty-state">
                     <span class="empty-state-icon">⚠️</span>

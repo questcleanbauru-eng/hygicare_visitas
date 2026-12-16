@@ -1,4 +1,4 @@
-import { state, navigateTo } from '../app.js';
+import { state, navigateTo, recarregarTelaAtual, guardarTelaParaRecarga, navegacaoAtiva, _FORM_PAGES } from '../app.js';
 import { escapeHtml, normalizeVisit, normalizeProposal, normalizeContrato, normalizeManutencao } from './format.js';
 import { debounce, showToast } from './dom.js';
 import { ensureFormData, logout, saveCache, callAPI, clearFormDataCache } from '../api.js';
@@ -51,8 +51,11 @@ function refreshCurrentPage() {
     const serverRefresh = isAdmin
         ? callAPI('forceRefreshData', { user: state.currentUser }).catch(() => {})
         : Promise.resolve();
+    // Se a pessoa trocou de tela enquanto o servidor limpava o cache, não
+    // puxa ela de volta pra tela antiga (antes: navigateTo(page) às cegas).
+    const ok = navegacaoAtiva();
     serverRefresh
-        .then(() => { clearFormDataCache(); return navigateTo(page); })
+        .then(() => { clearFormDataCache(); if (ok()) return recarregarTelaAtual(); })
         .catch(() => {})
         .finally(() => btn?.classList.remove('spinning'));
 }
@@ -814,40 +817,58 @@ export function openGlobalSearch() {
 
 // ── Inline status editor (proposals) ────────────────────────────
 
+// Sem botão pra clicar: a versão nova é aplicada sozinha, mas só quando
+// for seguro (senão o reload apaga o que a pessoa ainda não salvou —
+// aconteceu de um vendedor perder um comentário assim). "Seguro" = nenhum
+// formulário aberto/campo com foco, E num momento em que o reload não
+// atrapalha: a aba foi pra segundo plano, ou a pessoa acabou de trocar de
+// tela (navigateTo chama aqui). Antes também aplicava em qualquer
+// "focusout" (tocar num botão já dispara) e assim que a versão chegava —
+// o app recarregava no meio do uso e reabria sempre no Início, o que pra
+// quem usava parecia "abri a tela e ela voltou sozinha".
+let pendingWorker = null;
+export function aplicarAtualizacaoPendente() {
+    if (!pendingWorker) return;
+    if (_FORM_PAGES.has(state.currentPage) || state.inPlaceEditActive || state.formDirty) return;
+    const active = document.activeElement;
+    const isEditing = active && ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName) && document.visibilityState === 'visible';
+    if (isEditing) return;
+    const worker = pendingWorker;
+    pendingWorker = null;
+    worker.postMessage({ type: 'SKIP_WAITING' });
+}
+
 export function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) { return; }
 
+    // Primeira instalação (aba ainda sem service worker): o "controllerchange"
+    // dela não é versão nova nenhuma — a página já veio da rede. Recarregar
+    // aí só fazia o app piscar e voltar pro começo logo no primeiro acesso.
+    const tinhaController = !!navigator.serviceWorker.controller;
     let refreshing = false;
     // When the new SW takes over, reload so stale cached JS/CSS don't linger.
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (refreshing) { return; }
+        if (refreshing || !tinhaController) { return; }
         refreshing = true;
+        // Reabre a tela em que a pessoa está AGORA (lida só neste instante:
+        // se ela tocou em outra tela no meio do caminho, é essa que vale).
+        // (A Agenda guarda o dia/filtro aberto no próprio history.state.)
+        const hs = window.history.state;
+        const opcoes = (hs && hs.page === state.currentPage && hs.options) || state.opcoesAtuais;
+        guardarTelaParaRecarga(state.currentUser ? state.currentPage : null, opcoes);
         window.location.reload();
     });
 
-    // Sem botão pra clicar: a versão nova é aplicada sozinha, mas só quando
-    // for seguro (senão o reload apaga o que a pessoa ainda não salvou —
-    // aconteceu de um vendedor perder um comentário assim). "Seguro" =
-    // nenhum campo com foco no momento, ou a aba foi pra segundo plano
-    // (nesse caso ninguém está olhando o reload acontecer mesmo).
-    let pendingWorker = null;
-    function applyPendingUpdate() {
-        if (!pendingWorker) return;
-        const active = document.activeElement;
-        const isEditing = active && ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName) && document.visibilityState === 'visible';
-        if (isEditing) return;
-        const worker = pendingWorker;
-        pendingWorker = null;
-        worker.postMessage({ type: 'SKIP_WAITING' });
-    }
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') applyPendingUpdate(); });
-    document.addEventListener('focusout', () => setTimeout(applyPendingUpdate, 100));
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') aplicarAtualizacaoPendente(); });
+    // Aba em segundo plano quando a versão nova chega: aplica já (ninguém
+    // está olhando). Visível: fica esperando a próxima troca de tela.
+    const aplicarSeOculto = () => { if (document.visibilityState === 'hidden') aplicarAtualizacaoPendente(); };
 
     navigator.serviceWorker.register('./sw.js').then((registration) => {
         const notifyIfWaiting = () => {
             if (registration.waiting && navigator.serviceWorker.controller) {
                 pendingWorker = registration.waiting;
-                applyPendingUpdate();
+                aplicarSeOculto();
             }
         };
         notifyIfWaiting();
@@ -858,7 +879,7 @@ export function registerServiceWorker() {
             installing.addEventListener('statechange', () => {
                 if (installing.state === 'installed' && navigator.serviceWorker.controller) {
                     pendingWorker = installing;
-                    applyPendingUpdate();
+                    aplicarSeOculto();
                 }
             });
         });

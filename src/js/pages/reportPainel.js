@@ -7,7 +7,7 @@
 // Busca só a janela do período (parâmetro `dias` que o backend já aceita —
 // do início do período até hoje), nunca o histórico inteiro de uma vez;
 // trocar vendedor/modelo só refiltra o que já veio.
-import { state, navigateTo, addDocumentClickListener } from '../app.js';
+import { state, navigateTo, addDocumentClickListener, navegacaoAtiva } from '../app.js';
 import { callAPI, loadCache, ensureFormData, getDashboardData } from '../api.js';
 import { escapeHtml, titleCase, parseDisplayDate, normalizeVisit, normalizeProposal, parseCurrencyBR, proposalStatusClass, formatDateForInput, formatDateForDisplay } from '../utils/format.js';
 import { loadingState, showToast, shareWhatsApp } from '../utils/dom.js';
@@ -388,6 +388,7 @@ function funilEtapas(funil) {
 
 // ── Render ────────────────────────────────────────────────────────────
 export async function renderReportPainelPage() {
+    const _navOk = navegacaoAtiva();
     ensureStyles('report');
     ensureStyles('funil');
     const mainContent = document.getElementById('main-content');
@@ -413,6 +414,7 @@ export async function renderReportPainelPage() {
     wireExportMenu(mainContent);
 
     const [fd, metas] = [await ensureFormData().catch(() => null), await carregarMetas().catch(() => ({}))];
+    if (!_navOk()) return;
     const ctx = { fd: fd && fd.data ? fd.data : {}, metas, dados: null, recorte: null };
     _ctxAtual = ctx;
     renderControles(ctx);

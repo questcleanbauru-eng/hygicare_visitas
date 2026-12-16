@@ -32,6 +32,12 @@ export function normalizeVisit(visit) {
         funilVinculado: visit['FunilVinculado'] || visit.funilVinculado || '',
         propostaVinculada: visit['PropostaVinculada'] || visit.propostaVinculada || '',
         sinalizadaVinculo: visit['SinalizadaVinculo'] || visit.sinalizadaVinculo || '',
+        // Ids do Drive ("id1,id2" na planilha). Filtra data URL de propósito:
+        // um payload com foto nova (ainda não enviada) nunca pode cair aqui e
+        // ir parar no cache da lista.
+        fotos: (Array.isArray(visit.fotos) ? visit.fotos : String(visit['Fotos'] || '').split(','))
+            .map((s) => String(s || '').trim()).filter((s) => /^[a-zA-Z0-9_-]{10,}$/.test(s)),
+        fotosPendentes: Number(visit.fotosPendentes) || 0,
         _pending: !!visit._pending
     };
 }

@@ -3,7 +3,7 @@ import { escapeHtml } from './utils/format.js';
 import {
     registerServiceWorker, initOfflineBanner, initSessionExpiry, initNavHoverPrefetch,
     renderNavigation, updateHeaderUI, initSidebarToggle, initSidebarTooltip, initBottomNavAutoHide,
-    COMODATOS_TELA_ATIVA
+    COMODATOS_TELA_ATIVA, aplicarAtualizacaoPendente
 } from './utils/ui.js';
 import { renderLoginPage, renderForgotPasswordPage } from './pages/auth.js';
 import { renderDashboard, fillDashboard, loadVisitasSinalizadasCard } from './pages/dashboard.js';
@@ -58,6 +58,7 @@ export const state = {
     canCreateProposalFunil: false,
     canLancarDespesas: false,
     canRelatorioEspecial: false,
+    canFotosVisita: false,
     canAccessRadar: false
 };
 
@@ -183,7 +184,18 @@ document.addEventListener('DOMContentLoaded', async () => {
         const dl = consumeDeepLink();
         if (dl) { await navigateTo(dl.page, dl.options); return; }
         // Kick off dashboard fetch now; renderDashboard reuses the same inflight promise
+        // (e, com cache, já aplica as permissões do usuário em state).
         getDashboardData().catch(() => {});
+        // O app acabou de recarregar sozinho (versão nova / tela que não
+        // carregou)? Volta pra tela em que a pessoa estava ou que ela tinha
+        // acabado de tocar — antes caía sempre no Início, e pra quem estava
+        // usando parecia que "a tela voltou sozinha".
+        const tela = consumirTelaPosRecarga();
+        if (tela) {
+            try { window.history.replaceState({ page: tela.page, options: tela.options, idx: _histIdx }, ''); } catch (e) {}
+            await navigateTo(tela.page, tela.options, true);
+            return;
+        }
         await navigateTo('dashboard');
         return;
     }
@@ -205,20 +217,72 @@ export function renderMaintenanceScreen(mensagem) {
 
 
 export function initBackButton() {
-    window.history.replaceState({ page: state.currentPage }, '');
+    // Recarregou no meio do uso (F5, versão nova)? As entradas antigas do
+    // histórico continuam lá, cada uma com o seu idx — mantém a posição.
+    const anterior = window.history.state;
+    _histIdx = (anterior && typeof anterior.idx === 'number') ? anterior.idx : 0;
+    window.history.replaceState({ page: state.currentPage, idx: _histIdx }, '');
     window.addEventListener('popstate', function(e) {
         const pg = e.state && e.state.page;
         if (!pg || pg === 'login') { return; }
-        _navDepth = Math.max(0, _navDepth - 1);
+        // Voltar E avançar caem aqui — o idx gravado na própria entrada diz
+        // onde estamos (antes era um contador que só diminuía, e o botão
+        // "avançar" do navegador deixava a conta errada).
+        _histIdx = typeof e.state.idx === 'number' ? e.state.idx : 0;
         navigateTo(pg, e.state.options || {}, true);
     });
 }
 
-// Quantas navegações "reais" (não vindas de popstate) aconteceram desde que
-// a página carregou — dá pra saber se history.back() tem pra onde ir dentro
-// do próprio app, sem arriscar sair pro site/aba anterior. Incrementado em
-// navigateTo, decrementado no popstate acima.
-let _navDepth = 0;
+// Posição da entrada atual no histórico do app (0 = primeira tela aberta
+// nesta aba). > 0 quer dizer que history.back() volta pra uma tela do
+// próprio app, sem arriscar sair pro site/aba anterior. Cada pushState de
+// navigateTo grava idx + 1 na entrada nova; o popstate acima lê de volta.
+let _histIdx = 0;
+
+// ── Token de navegação ───────────────────────────────────────────────
+// Cada navegação ganha um número novo. As telas carregam dados de forma
+// assíncrona e desenham sempre no MESMO #main-content — sem isso, uma tela
+// que a pessoa já deixou pra trás (ex.: o Início ainda buscando o resumo
+// quando ela tocou em Visitas) terminava de carregar DEPOIS e desenhava
+// por cima da tela nova: "abriu a tela e voltou sozinho pra anterior".
+// Uso nas telas: const _navOk = navegacaoAtiva(); ... await ...;
+// if (!_navOk()) return;  — false = a pessoa já navegou pra outro lugar.
+let _navSeq = 0;
+export function navegacaoAtiva() {
+    const seq = _navSeq;
+    return () => seq === _navSeq;
+}
+// Invalida tudo que ainda está carregando (ex.: logout).
+export function invalidarNavegacao() { _navSeq++; }
+
+// Tela pra reabrir depois de um reload automático (versão nova do app ou
+// tela que falhou ao carregar). Vale só pro reload que vem logo em seguida
+// (é lida e apagada no boot), não pra próxima vez que o app abrir.
+const TELA_POS_RECARGA_KEY = 'apv_tela_pos_recarga';
+const _NAO_RESTAURAR = new Set(['login', 'forgot-password', 'campanha-preencher']);
+export function guardarTelaParaRecarga(page, options) {
+    try {
+        // Edição não volta sozinha (depende do registro em memória); tela de
+        // "novo" volta em branco, como a pessoa tinha pedido.
+        if (!page || _NAO_RESTAURAR.has(page) || /-edit$/.test(page)) {
+            sessionStorage.removeItem(TELA_POS_RECARGA_KEY);
+            return;
+        }
+        sessionStorage.setItem(TELA_POS_RECARGA_KEY, JSON.stringify({ page, options: options || {}, ts: Date.now() }));
+    } catch (e) { /* options não serializável / sem storage: abre o Início */ }
+}
+function consumirTelaPosRecarga() {
+    try {
+        const raw = sessionStorage.getItem(TELA_POS_RECARGA_KEY);
+        sessionStorage.removeItem(TELA_POS_RECARGA_KEY);
+        if (!raw) return null;
+        const t = JSON.parse(raw);
+        // Folga de alguns minutos: no celular o reload de uma aba em segundo
+        // plano pode só acontecer quando a pessoa volta pro app.
+        if (!t || !t.page || Date.now() - (t.ts || 0) > 5 * 60 * 1000) return null;
+        return { page: t.page, options: t.options || {} };
+    } catch (e) { return null; }
+}
 
 // "Voltar" que aproveita o histórico real do navegador (já mantido por
 // navigateTo/pushState) em vez de sempre pular pra lista genérica — ex.: do
@@ -228,7 +292,7 @@ let _navDepth = 0;
 // Sem histórico próprio pra voltar (ex.: chegou por link direto/notificação)
 // cai pro destino fixo de sempre.
 export function goBackOrTo(fallbackPage) {
-    if (_navDepth > 0) { window.history.back(); }
+    if (_histIdx > 0) { window.history.back(); }
     else { navigateTo(fallbackPage); }
 }
 
@@ -246,11 +310,11 @@ export async function voltarParaDetalhe(page, options = {}) {
         if (!ok) return;
         state.formDirty = false;
     }
-    const veioDoDetalhe = _navDepth > 0 && state.paginaAnterior === page
+    const veioDoDetalhe = _histIdx > 0 && state.paginaAnterior === page
         && String((state.opcoesAnteriores || {}).id ?? '') === String(options.id ?? '');
     if (veioDoDetalhe) { state.formDirty = false; window.history.back(); return; }
     state.formDirty = false;
-    window.history.replaceState({ page, options }, '');
+    window.history.replaceState({ page, options, idx: _histIdx }, '');
     navigateTo(page, options, true);
 }
 
@@ -262,9 +326,12 @@ export function initTabVisibilitySync() {
         const elapsed = Date.now() - _lastActive;
         _lastActive = Date.now();
         if (elapsed < 5 * 60 * 1000) return;
+        // Só redesenha se, quando a resposta chegar, a pessoa ainda estiver
+        // na mesma tela (ela pode ter tocado em outra nesse meio-tempo).
+        const ok = navegacaoAtiva();
         if (state.currentPage === 'dashboard') {
             getDashboardData().then(function(r) {
-                if (r.status === 'success') {
+                if (r.status === 'success' && ok()) {
                     fillDashboard(document.getElementById('main-content'), r.data, state.currentUser);
                     loadVisitasSinalizadasCard();
                 }
@@ -272,19 +339,19 @@ export function initTabVisibilitySync() {
         } else if (state.currentPage === 'visits') {
             import('./pages/visits.js').then(function(m) {
                 m.getVisits().then(function(r) {
-                    if (r.status === 'success') { state.visits = r.visits || []; const el = document.getElementById('visits-content'); if (el) m.fillVisitsContent(el, state.visits); }
+                    if (r.status === 'success') { state.visits = r.visits || []; const el = document.getElementById('visits-content'); if (el && ok()) m.fillVisitsContent(el, state.visits); }
                 });
             }).catch(function() {});
         } else if (state.currentPage === 'proposals') {
             import('./pages/proposals.js').then(function(m) {
                 m.getProposals().then(function(r) {
-                    if (r.status === 'success') { state.proposals = r.proposals || []; m.fillProposalsContent(document.getElementById('main-content'), state.proposals); }
+                    if (r.status === 'success') { state.proposals = r.proposals || []; if (ok()) m.fillProposalsContent(document.getElementById('main-content'), state.proposals); }
                 });
             }).catch(function() {});
         } else if (state.currentPage === 'funil') {
             import('./pages/funil.js').then(function(m) {
                 m.getFunil().then(function(r) {
-                    if (r.status === 'success') { state.funil = r.funil || []; m.fillFunilContent(document.getElementById('main-content'), state.funil); }
+                    if (r.status === 'success') { state.funil = r.funil || []; if (ok()) m.fillFunilContent(document.getElementById('main-content'), state.funil); }
                 });
             }).catch(function() {});
         }
@@ -295,10 +362,44 @@ export function initTabVisibilitySync() {
 }
 
 
+const NAV_SUPERADA = { navegacaoSuperada: true };
+
 export const _FORM_PAGES = new Set(['visit-new','visit-edit','proposal-new','proposal-edit','funil-new','funil-edit','contrato-new','contrato-edit','manutencao-new','manutencao-edit','relatorio-tecnico-new','relatorio-tecnico-edit']);
 
 
-export async function navigateTo(page, options = {}, _fromPop = false) {
+// Tela que deu erro ao abrir: mostra o aviso no lugar dela (com tentar de
+// novo / ir pro Início) em vez de redirecionar sozinho pro Início.
+function mostrarErroDeTela(page, mensagem) {
+    const mc = document.getElementById('main-content');
+    if (!mc) return;
+    mc.innerHTML = `<div class="empty-state">
+            <span class="empty-state-icon">⚠️</span>
+            <p>${escapeHtml(mensagem)}</p>
+            <div style="display:flex;gap:.5rem;justify-content:center;flex-wrap:wrap">
+                <button type="button" class="secondary-button" id="tela-erro-retry">Tentar novamente</button>
+                ${page !== 'dashboard' ? '<button type="button" class="secondary-button" id="tela-erro-inicio">Ir para o Início</button>' : ''}
+            </div>
+        </div>`;
+    document.getElementById('tela-erro-retry')?.addEventListener('click', () => recarregarTelaAtual());
+    document.getElementById('tela-erro-inicio')?.addEventListener('click', () => navigateTo('dashboard'));
+}
+
+// Página bloqueada pra essa pessoa: troca a entrada do histórico pelo
+// Início (no lugar), em vez de empilhar — senão "Voltar" caía de novo na
+// tela bloqueada, que redirecionava de novo, e a pessoa ficava presa.
+function irProInicioNoLugar() {
+    try { window.history.replaceState({ page: 'dashboard', options: {}, idx: _histIdx }, ''); } catch (e) {}
+    return navigateTo('dashboard', {}, true);
+}
+
+// Redesenha a tela atual com os mesmos parâmetros (botão atualizar do topo,
+// fila offline que acabou de sincronizar) — sem empilhar histórico e sem
+// perder o registro aberto (antes ia sem options: detalhe abria sem id).
+export function recarregarTelaAtual() {
+    return navigateTo(state.currentPage, state.opcoesAtuais || {}, true, true);
+}
+
+export async function navigateTo(page, options = {}, _fromPop = false, _recarga = false) {
     // inPlaceEditActive cobre telas de detalhe que viram formulário "no
     // lugar" (sem trocar state.currentPage) — ex.: editar Visita direto no
     // detalhe. Sem isso, sair pelo menu inferior durante a edição não
@@ -317,11 +418,17 @@ export async function navigateTo(page, options = {}, _fromPop = false) {
         }
     }
     state.confirmDiscard = null;
+    // A partir daqui esta é a navegação vigente: qualquer tela anterior que
+    // ainda esteja carregando para de desenhar (ver navegacaoAtiva).
+    const seq = ++_navSeq;
     const _prevPage = state.currentPage;
     // Lembrados pra voltarParaDetalhe() saber se o formulário foi aberto a
-    // partir do próprio detalhe (aí "voltar" = history.back()).
-    state.paginaAnterior = _prevPage;
-    state.opcoesAnteriores = state.opcoesAtuais || {};
+    // partir do próprio detalhe (aí "voltar" = history.back()). Recarregar
+    // a mesma tela não conta como "vir de outra".
+    if (!_recarga) {
+        state.paginaAnterior = _prevPage;
+        state.opcoesAnteriores = state.opcoesAtuais || {};
+    }
     state.opcoesAtuais = options || {};
     // Quem rola de verdade é #main-content (um <main> interno com
     // overflow próprio), não window/body — window.scrollY fica sempre 0
@@ -332,12 +439,18 @@ export async function navigateTo(page, options = {}, _fromPop = false) {
         if (mainEl) state.scrollPositions[_prevPage] = mainEl.scrollTop;
     }
     state.formDirty = false;
+    // A tela antiga (e uma edição "no lugar" que estivesse aberta nela) some
+    // agora; sem zerar, a flag ficava presa e segurava a atualização do app.
+    state.inPlaceEditActive = false;
     clearDocumentClickListeners();
     state.currentPage = page;
     if (!_fromPop && page !== 'login' && page !== 'forgot-password') {
-        window.history.pushState({ page, options }, '');
-        _navDepth++;
+        _histIdx++;
+        window.history.pushState({ page, options, idx: _histIdx }, '');
     }
+    // Versão nova do app esperando? Este é um bom momento pra aplicar (a
+    // pessoa acabou de trocar de tela): o reload reabre ESTA tela.
+    aplicarAtualizacaoPendente();
     // Reset any login-page style overrides on main content + trigger slide transition
     const _mc = document.getElementById('main-content');
     if (_mc) {
@@ -361,12 +474,12 @@ export async function navigateTo(page, options = {}, _fromPop = false) {
     // Início.
     if (['comodatos', 'comodato-preencher', 'comodato-conferencia'].includes(page) && !COMODATOS_TELA_ATIVA) {
         showToast(page === 'comodatos' ? 'A tela de Comodatos está desativada.' : 'O registro de comodato está desativado.', true);
-        return navigateTo('dashboard');
+        return irProInicioNoLugar();
     }
     const navIdBloqueado = PAGE_TO_NAV_ID[page];
     if (navIdBloqueado && (state.currentUser?.telasBloqueadas || []).includes(navIdBloqueado)) {
         showToast('Você não tem acesso a esta tela.', true);
-        return navigateTo('dashboard');
+        return irProInicioNoLugar();
     }
 
     const header = document.querySelector('header');
@@ -390,6 +503,10 @@ export async function navigateTo(page, options = {}, _fromPop = false) {
         initSidebarTooltip();
     }
 
+    // O arquivo de cada tela é baixado sob demanda; se a pessoa tocar em
+    // outra tela enquanto ele baixa, esta navegação para aqui em vez de
+    // desenhar a tela antiga por cima da nova.
+    const carregar = (p) => p.then((m) => { if (seq !== _navSeq) throw NAV_SUPERADA; return m; });
     try {
     switch (page) {
         case 'login':
@@ -402,130 +519,133 @@ export async function navigateTo(page, options = {}, _fromPop = false) {
             await renderDashboard();
             break;
         case 'visits':
-            await (await import('./pages/visits.js')).renderVisitsPage();
+            await (await carregar(import('./pages/visits.js'))).renderVisitsPage();
             break;
         case 'calendar':
-            await (await import('./pages/visits.js')).renderCalendarPage(options);
+            await (await carregar(import('./pages/visits.js'))).renderCalendarPage(options);
             break;
         case 'visit-new':
-            await (await import('./pages/visits.js')).renderVisitFormPage(options.prefill || null, options.radarClienteId || null, options.routeContext || null, { prospeccaoInicial: options.prospeccaoInicial || '' });
+            await (await carregar(import('./pages/visits.js'))).renderVisitFormPage(options.prefill || null, options.radarClienteId || null, options.routeContext || null, { prospeccaoInicial: options.prospeccaoInicial || '' });
             break;
         case 'visit-detail':
-            await (await import('./pages/visits.js')).renderVisitDetailPage(options.id);
+            await (await carregar(import('./pages/visits.js'))).renderVisitDetailPage(options.id);
             break;
         case 'visit-edit':
-            await (await import('./pages/visits.js')).renderVisitFormPage(options.visit || state.currentVisit);
+            await (await carregar(import('./pages/visits.js'))).renderVisitFormPage(options.visit || state.currentVisit);
             break;
         case 'proposals':
-            await (await import('./pages/proposals.js')).renderProposalsPage();
+            await (await carregar(import('./pages/proposals.js'))).renderProposalsPage();
             break;
         case 'proposal-detail':
-            await (await import('./pages/proposals.js')).renderProposalDetailPage(options.id);
+            await (await carregar(import('./pages/proposals.js'))).renderProposalDetailPage(options.id);
             break;
         case 'proposal-new':
-            await (await import('./pages/proposals.js')).renderProposalCreatePage();
+            await (await carregar(import('./pages/proposals.js'))).renderProposalCreatePage();
             break;
         case 'proposal-edit':
-            await (await import('./pages/proposals.js')).renderProposalFormPage(options.proposal || state.currentProposal);
+            await (await carregar(import('./pages/proposals.js'))).renderProposalFormPage(options.proposal || state.currentProposal);
             break;
         case 'funil':
-            await (await import('./pages/funil.js')).renderFunilPage();
+            await (await carregar(import('./pages/funil.js'))).renderFunilPage();
             break;
         case 'funil-detail':
-            await (await import('./pages/funil.js')).renderFunilDetailPage(options.id);
+            await (await carregar(import('./pages/funil.js'))).renderFunilDetailPage(options.id);
             break;
         case 'funil-new':
-            await (await import('./pages/funil.js')).renderFunilCreatePage();
+            await (await carregar(import('./pages/funil.js'))).renderFunilCreatePage();
             break;
         case 'funil-edit':
-            await (await import('./pages/funil.js')).renderFunilFormPage(options.funil || state.currentFunil);
+            await (await carregar(import('./pages/funil.js'))).renderFunilFormPage(options.funil || state.currentFunil);
             break;
         case 'contratos':
-            await (await import('./pages/contratos.js')).renderContratosPage();
+            await (await carregar(import('./pages/contratos.js'))).renderContratosPage();
             break;
         case 'contrato-detail':
-            await (await import('./pages/contratos.js')).renderContratoDetailPage(options.id);
+            await (await carregar(import('./pages/contratos.js'))).renderContratoDetailPage(options.id);
             break;
         case 'contrato-new':
-            await (await import('./pages/contratos.js')).renderContratoCreatePage();
+            await (await carregar(import('./pages/contratos.js'))).renderContratoCreatePage();
             break;
         case 'contrato-edit':
-            await (await import('./pages/contratos.js')).renderContratoFormPage(options.contrato || state.currentContrato);
+            await (await carregar(import('./pages/contratos.js'))).renderContratoFormPage(options.contrato || state.currentContrato);
             break;
         case 'lembretes':
-            await (await import('./pages/lembretes.js')).renderLembretesPage();
+            await (await carregar(import('./pages/lembretes.js'))).renderLembretesPage();
             break;
         case 'manutencao':
-            await (await import('./pages/manutencao.js')).renderManutencaoPage();
+            await (await carregar(import('./pages/manutencao.js'))).renderManutencaoPage();
             break;
         case 'manutencao-detail':
-            await (await import('./pages/manutencao.js')).renderManutencaoDetailPage(options.id);
+            await (await carregar(import('./pages/manutencao.js'))).renderManutencaoDetailPage(options.id);
             break;
         case 'manutencao-new':
-            await (await import('./pages/manutencao.js')).renderManutencaoCreatePage(options);
+            await (await carregar(import('./pages/manutencao.js'))).renderManutencaoCreatePage(options);
             break;
         case 'manutencao-edit':
-            await (await import('./pages/manutencao.js')).renderManutencaoFormPage(options.manutencao || state.currentManutencao);
+            await (await carregar(import('./pages/manutencao.js'))).renderManutencaoFormPage(options.manutencao || state.currentManutencao);
             break;
         case 'relatorio-tecnico':
-            await (await import('./pages/relatorioTecnico.js')).renderRelatorioTecnicoPage();
+            await (await carregar(import('./pages/relatorioTecnico.js'))).renderRelatorioTecnicoPage();
             break;
         case 'relatorio-tecnico-detail':
-            await (await import('./pages/relatorioTecnico.js')).renderRelatorioTecnicoDetailPage(options.id);
+            await (await carregar(import('./pages/relatorioTecnico.js'))).renderRelatorioTecnicoDetailPage(options.id);
             break;
         case 'relatorio-tecnico-new':
-            await (await import('./pages/relatorioTecnico.js')).renderRelatorioTecnicoCreatePage(options);
+            await (await carregar(import('./pages/relatorioTecnico.js'))).renderRelatorioTecnicoCreatePage(options);
             break;
         case 'relatorio-tecnico-edit':
-            await (await import('./pages/relatorioTecnico.js')).renderRelatorioTecnicoFormPage(options.relatorio || state.currentRelatorioTecnico);
+            await (await carregar(import('./pages/relatorioTecnico.js'))).renderRelatorioTecnicoFormPage(options.relatorio || state.currentRelatorioTecnico);
             break;
         case 'radar':
-            await (await import('./pages/radar.js')).renderRadarPage(options);
+            await (await carregar(import('./pages/radar.js'))).renderRadarPage(options);
             break;
         case 'cliente-360':
-            await (await import('./pages/cliente360.js')).renderCliente360Page(options);
+            await (await carregar(import('./pages/cliente360.js'))).renderCliente360Page(options);
             break;
         case 'admin':
-            await (await import('./pages/admin.js')).renderAdminPage(options);
+            await (await carregar(import('./pages/admin.js'))).renderAdminPage(options);
             break;
         case 'report':
-            await (await import('./pages/report.js')).renderReportPage();
+            await (await carregar(import('./pages/report.js'))).renderReportPage();
             break;
         case 'report-visitas':
-            await (await import('./pages/report.js')).renderReportVisitasPage();
+            await (await carregar(import('./pages/report.js'))).renderReportVisitasPage();
             break;
         case 'report-propostas':
-            await (await import('./pages/report.js')).renderReportPropostasPage();
+            await (await carregar(import('./pages/report.js'))).renderReportPropostasPage();
             break;
         case 'report-funil':
-            await (await import('./pages/report.js')).renderReportFunilPage();
+            await (await carregar(import('./pages/report.js'))).renderReportFunilPage();
             break;
         case 'report-vendedor':
-            await (await import('./pages/report.js')).renderReportVendedorPage();
+            await (await carregar(import('./pages/report.js'))).renderReportVendedorPage();
             break;
         case 'campanhas':
-            await (await import('./pages/campanhas.js')).renderCampanhasPage();
+            await (await carregar(import('./pages/campanhas.js'))).renderCampanhasPage();
             break;
         case 'campanha-preencher':
-            await (await import('./pages/campanhas.js')).renderCampanhaPreencherPage(options.id);
+            await (await carregar(import('./pages/campanhas.js'))).renderCampanhaPreencherPage(options.id);
             break;
         case 'comodatos':
-            await (await import('./pages/comodatos.js')).renderComodatosAdminPage();
+            await (await carregar(import('./pages/comodatos.js'))).renderComodatosAdminPage();
             break;
         case 'comodato-preencher':
-            await (await import('./pages/comodatos.js')).renderComodatoPreencherPage();
+            await (await carregar(import('./pages/comodatos.js'))).renderComodatoPreencherPage();
             break;
         case 'comodato-conferencia':
-            await (await import('./pages/comodatos.js')).renderComodatoConferenciaPage();
+            await (await carregar(import('./pages/comodatos.js'))).renderComodatoConferenciaPage();
             break;
         case 'notificacoes':
-            await (await import('./pages/notificacoes.js')).renderNotificacoesPage(options);
+            await (await carregar(import('./pages/notificacoes.js'))).renderNotificacoesPage(options);
             break;
         default:
             await renderDashboard();
     }
     try { sessionStorage.removeItem('apv_chunk_reload_tentado'); } catch (e) {}
     } catch (err) {
+        // Erro de uma navegação que já foi substituída por outra: ignora —
+        // antes isso mandava a pessoa pro Início no meio da tela nova.
+        if (err === NAV_SUPERADA || seq !== _navSeq) return;
         // Cada página é um pedaço de JS carregado sob demanda (import()
         // dinâmico, pra não baixar o app inteiro de uma vez) — se a aba
         // ficou aberta desde ANTES do último deploy, o arquivo daquela tela
@@ -541,20 +661,26 @@ export async function navigateTo(page, options = {}, _fromPop = false) {
             if (!jaTentou) {
                 try { sessionStorage.setItem('apv_chunk_reload_tentado', '1'); } catch (e) {}
                 showToast('Nova versão do app disponível — atualizando...');
+                // Depois do reload abre direto esta tela, não o Início.
+                guardarTelaParaRecarga(page, options);
                 setTimeout(() => window.location.reload(), 600);
                 return;
             }
             // Já recarregou uma vez nesta aba e continua falhando — não é
             // versão desatualizada, é falta de internet mesmo.
-            showToast('Não consegui carregar essa tela. Confira sua internet e tente de novo.', true);
+            mostrarErroDeTela(page, 'Não consegui carregar essa tela. Confira sua internet e tente de novo.');
         } else {
             console.error('Falha ao abrir a tela', page, err);
-            showToast('Não foi possível abrir essa tela. Tente de novo.', true);
+            mostrarErroDeTela(page, 'Não foi possível abrir essa tela.');
         }
-        if (page !== 'dashboard') return navigateTo('dashboard', {}, true);
+        // Antes: navigateTo('dashboard') aqui — a pessoa era jogada pro
+        // Início sem ter pedido, e o histórico continuava marcando a tela
+        // que falhou (Voltar/Avançar ficavam desencontrados). Agora o erro
+        // aparece na própria tela, com "Tentar novamente".
         return;
     }
 
+    if (seq !== _navSeq) return;
     // Restore scroll position when returning from detail/edit back to parent list
     const _scrollParentMap = {
         'visits':    ['visit-detail', 'visit-edit'],

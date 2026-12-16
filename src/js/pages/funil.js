@@ -1,5 +1,5 @@
-import { state, navigateTo, goBackOrTo, voltarParaDetalhe } from '../app.js';
-import { callAPI, saveCache, loadCache, ensureFormData, getSyncTimestamp, setSyncTimestamp, mergeById, attemptOrQueue } from '../api.js';
+import { state, navigateTo, goBackOrTo, voltarParaDetalhe, navegacaoAtiva } from '../app.js';
+import { callAPI, saveCache, loadCache, ensureFormData, getSyncTimestamp, setSyncTimestamp, mergeById, attemptOrQueue, listaEmMemoria } from '../api.js';
 import {
     escapeHtml, isAdminOrGerenteUser, getDateRangeForPeriod, parseDisplayDate, formatMonthKey,
     calculateDaysFromDisplayDate, formatDateForDisplay, formatDateForInput, formatDateFromDisplay, formatInputDateFromDisplay,
@@ -854,7 +854,7 @@ export function fillFunilContent(mainContent, funil) {
                 comentarios: f.comentarios, funilDiversey: f.funilDiversey, user: state.currentUser
             }).catch((e) => ({ status: 'error', message: e.message }));
             if (r?.status === 'success' && r.funil) {
-                state.funil = [r.funil, ...(state.funil || [])]; saveCache('funil', state.funil);
+                state.funil = [r.funil, ...listaEmMemoria('funil', 'funil')]; saveCache('funil', state.funil);
                 showToast('Oportunidade duplicada.'); navigateTo('funil-edit', { funil: r.funil });
             } else { showToast(r?.message || 'Não foi possível duplicar.', true); setSaving(false, btn); }
         });
@@ -1607,6 +1607,7 @@ function openFunilInlineStatusEditor(pill, funilId, currentStatus) {
 const FUNIL_PAGE_SIZE = 50;
 
 export async function renderFunilPage() {
+    const _navOk = navegacaoAtiva();
     ensureStyles('funil');
     ensureStyles('visits'); // cartão de filtros compacto (vf2-*)
     // Edição rápida sempre começa desligada — o usuário liga clicando.
@@ -1646,6 +1647,7 @@ export async function renderFunilPage() {
     mainContent.innerHTML = loadingState('📊', 'Carregando o funil de vendas...');
 
     const result = await getFunil(loadAll ? 0 : undefined);
+    if (!_navOk()) return;
     state.funilScope = result.scope || 'all';
     if (result.status !== 'success') {
         mainContent.innerHTML = `
@@ -1680,6 +1682,7 @@ export async function renderFunilPage() {
 
 
 export async function renderFunilCreatePage() {
+    const _navOk = navegacaoAtiva();
     ensureStyles('funil');
     const mainContent = document.getElementById('main-content');
     if (!state.formData) {
@@ -1700,6 +1703,7 @@ export async function renderFunilCreatePage() {
     }
 
     const fdResult = await ensureFormData();
+    if (!_navOk()) return;
     const cidades = (fdResult.data && fdResult.data.cidades) || [];
     const potenciais = (fdResult.data && fdResult.data.potenciaisCliente) || [];
     const areas = (fdResult.data && fdResult.data.areasAtuacao) || [];
@@ -1930,7 +1934,7 @@ export async function renderFunilCreatePage() {
             vendedor: state.currentUser.name, gerencia: state.currentUser.gerencia,
             ...funilPayload
         };
-        state.funil = [optimisticFunil, ...(state.funil || [])];
+        state.funil = [optimisticFunil, ...listaEmMemoria('funil', 'funil')];
         saveCache('funil', state.funil);
 
         showToast('Funil criado com sucesso.');
@@ -1973,6 +1977,7 @@ export async function renderFunilCreatePage() {
 
 
 export async function renderFunilDetailPage(id, _revalidated) {
+    const _navOk = navegacaoAtiva();
     ensureStyles('funil');
     ensureStyles('visits'); // menu ⋯ (ag-more-wrap) dos detalhes
     if (state.agendaReturnTo) {
@@ -1993,6 +1998,7 @@ export async function renderFunilDetailPage(id, _revalidated) {
     const result = existing
         ? { status: 'success', funil: existing }
         : await getFunilById(id);
+    if (!_navOk()) return;
 
     if (result.status !== 'success') {
         mainContent.innerHTML = `<p class="error-message">${escapeHtml(result.message || 'Registro não encontrado.')}</p>`;
@@ -2006,7 +2012,9 @@ export async function renderFunilDetailPage(id, _revalidated) {
     // guarda o vínculo é a própria Proposta/Visita (funilVinculado); aqui só
     // filtra quem aponta pra cá.
     await ensurePropostasForDedup();
+    if (!_navOk()) return;
     await ensureVisitsForDedup();
+    if (!_navOk()) return;
     const propostasLinkadas = (state.proposals || [])
         .filter((p) => String(p.funilVinculado || p.FunilVinculado || '') === String(f.id))
         .map((p) => normalizeProposal(p));
@@ -2021,7 +2029,9 @@ export async function renderFunilDetailPage(id, _revalidated) {
     if (existing && !_revalidated) {
         callAPI('getFunilById', { id, user: state.currentUser }).then((fresh) => {
             if (!fresh || fresh.status !== 'success' || !fresh.funil) return;
-            if (state.currentPage !== 'funil-detail') return;
+            // _navOk: a pessoa pode ter ido pra OUTRA oportunidade (Anterior/
+            // Próxima) antes da resposta chegar — não redesenha a antiga.
+            if (state.currentPage !== 'funil-detail' || !_navOk()) return;
             if (JSON.stringify(fresh.funil) === JSON.stringify(f)) return;
             const i = (state.funil || []).findIndex((x) => String(x.id) === String(id));
             if (i >= 0) { state.funil[i] = fresh.funil; saveCache('funil', state.funil); }
@@ -2237,7 +2247,7 @@ export async function renderFunilDetailPage(id, _revalidated) {
             user: state.currentUser
         }).catch((e) => ({ status: 'error', message: e.message }));
         if (r && r.status === 'success' && r.funil) {
-            state.funil = [r.funil, ...(state.funil || [])];
+            state.funil = [r.funil, ...listaEmMemoria('funil', 'funil')];
             saveCache('funil', state.funil);
             showToast('Oportunidade duplicada — agora é só ajustar o que muda (ex.: Aplicação).');
             navigateTo('funil-edit', { funil: r.funil });
@@ -2435,6 +2445,7 @@ function showAgendarRetornoFunilModal(f) {
 
 
 export async function renderFunilFormPage(funil) {
+    const _navOk = navegacaoAtiva();
     ensureStyles('funil');
     const f = funil || state.currentFunil;
     const mainContent = document.getElementById('main-content');
@@ -2448,6 +2459,7 @@ export async function renderFunilFormPage(funil) {
     let vendedoresList = [];
     if (isAdminUser) {
         const fdResult = await ensureFormData();
+        if (!_navOk()) return;
         cidades = (fdResult.data && fdResult.data.cidades) || [];
         potenciais = (fdResult.data && fdResult.data.potenciaisCliente) || [];
         areas = (fdResult.data && fdResult.data.areasAtuacao) || [];

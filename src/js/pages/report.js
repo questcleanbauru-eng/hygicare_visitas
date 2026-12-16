@@ -1,4 +1,4 @@
-import { state, navigateTo } from '../app.js';
+import { state, navigateTo, navegacaoAtiva } from '../app.js';
 import { escapeHtml, isAdminOrGerenteUser, getDateRangeForPeriod, parseDisplayDate, normalizeVisit, normalizeProposal, normalizeManutencao, titleCase, parseCurrencyBR, calculateDaysFromDisplayDate } from '../utils/format.js';
 import { loadingState, showToast, initializeSearchableInput } from '../utils/dom.js';
 import { ensureStyles, renderBreadcrumb } from '../utils/ui.js';
@@ -281,7 +281,9 @@ function reportBar(label, value, total) {
 // Vendedor (ver reportPainel.js). As telas detalhadas abaixo continuam
 // existindo e são abertas pelo bloco "Relatório detalhado" no fim do painel.
 export async function renderReportPage() {
+    const _navOk = navegacaoAtiva();
     const { renderReportPainelPage } = await import('./reportPainel.js');
+    if (!_navOk()) return;
     return renderReportPainelPage();
 }
 
@@ -415,6 +417,7 @@ function initMultiSelectFilter(id, items, selectedArr, onChange) {
 
 // ── Visitas ───────────────────────────────────────────────────────────
 export async function renderReportVisitasPage() {
+    const _navOk = navegacaoAtiva();
     ensureStyles('report');
     const mainContent = document.getElementById('main-content');
     mainContent.innerHTML = `
@@ -433,7 +436,9 @@ export async function renderReportVisitasPage() {
     const isAdmGer = isAdminOrGerenteUser();
 
     const visitsMod = await import('./visits.js');
+    if (!_navOk()) return;
     const res = await fetchWithRetry(() => visitsMod.getVisits(0));
+    if (!_navOk()) return;
     const body = document.getElementById('report-body');
     if (res.status !== 'success') { reportErrorState(body, 'Visitas', res.message, 'report-visitas'); return; }
     const allVisits = res.visits.map(normalizeVisit);
@@ -584,6 +589,7 @@ function renderReportVisitasBody(mainContent, allVisits, isAdmGer) {
 
 // ── Propostas ─────────────────────────────────────────────────────────
 export async function renderReportPropostasPage() {
+    const _navOk = navegacaoAtiva();
     ensureStyles('report');
     const mainContent = document.getElementById('main-content');
     mainContent.innerHTML = `
@@ -602,7 +608,9 @@ export async function renderReportPropostasPage() {
     const isAdmGer = isAdminOrGerenteUser();
 
     const proposalsMod = await import('./proposals.js');
+    if (!_navOk()) return;
     const res = await fetchWithRetry(() => proposalsMod.getProposals(0));
+    if (!_navOk()) return;
     const body = document.getElementById('report-body');
     if (res.status !== 'success') { reportErrorState(body, 'Propostas', res.message, 'report-propostas'); return; }
     const allProposals = res.proposals.map(normalizeProposal);
@@ -804,6 +812,7 @@ function renderReportPropostasBody(mainContent, allProposals, isAdmGer) {
 
 // ── Funil ─────────────────────────────────────────────────────────────
 export async function renderReportFunilPage() {
+    const _navOk = navegacaoAtiva();
     ensureStyles('report');
     const mainContent = document.getElementById('main-content');
     mainContent.innerHTML = `
@@ -822,7 +831,9 @@ export async function renderReportFunilPage() {
     const isAdmGer = isAdminOrGerenteUser();
 
     const funilMod = await import('./funil.js');
+    if (!_navOk()) return;
     const res = await fetchWithRetry(() => funilMod.getFunil(0));
+    if (!_navOk()) return;
     const body = document.getElementById('report-body');
     if (res.status !== 'success') { reportErrorState(body, 'Funil', res.message, 'report-funil'); return; }
     const allFunil = res.funil || [];
@@ -1042,6 +1053,7 @@ function renderReportFunilBody(mainContent, allFunil, isAdmGer) {
 // mostra um aviso pra escolher) — diferente das outras 3 telas, onde
 // "Todos" é uma opção válida.
 export async function renderReportVendedorPage() {
+    const _navOk = navegacaoAtiva();
     ensureStyles('report');
     const mainContent = document.getElementById('main-content');
     mainContent.innerHTML = `
@@ -1060,16 +1072,24 @@ export async function renderReportVendedorPage() {
     // e do fetchAll do Cliente 360: 4 leituras pesadas disparadas juntas já
     // estouraram a cota de requisições do Sheets antes.
     const visitsMod = await import('./visits.js');
+    if (!_navOk()) return;
     const visitsRes = await fetchWithRetry(() => visitsMod.getVisits(0));
+    if (!_navOk()) return;
     const body = document.getElementById('report-body');
     if (visitsRes.status !== 'success') { reportErrorState(body, 'Histórico do Vendedor', visitsRes.message, 'report-vendedor'); return; }
 
     const proposalsMod = await import('./proposals.js');
+    if (!_navOk()) return;
     const proposalsRes = await fetchWithRetry(() => proposalsMod.getProposals(0));
+    if (!_navOk()) return;
     const funilMod = await import('./funil.js');
+    if (!_navOk()) return;
     const funilRes = await fetchWithRetry(() => funilMod.getFunil(0));
+    if (!_navOk()) return;
     const manutencaoMod = await import('./manutencao.js');
+    if (!_navOk()) return;
     const manutencoesRes = await fetchWithRetry(() => manutencaoMod.getManutencoes());
+    if (!_navOk()) return;
 
     const allVisits = visitsRes.visits.map(normalizeVisit);
     const allProposals = (proposalsRes.status === 'success' ? proposalsRes.proposals : []).map(normalizeProposal);

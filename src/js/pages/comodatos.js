@@ -1,4 +1,4 @@
-import { state, navigateTo } from '../app.js';
+import { state, navigateTo, navegacaoAtiva } from '../app.js';
 import { callAPI, attemptOrQueue, ensureFormData } from '../api.js';
 import { escapeHtml, clienteSearchItem, findClienteByNome, isAdminOrGerenteUser, fieldIconSvg } from '../utils/format.js';
 import { showToast, setSaving, loadingState, initializeSearchableInput, actionIcon } from '../utils/dom.js';
@@ -66,6 +66,7 @@ async function prepararArquivo(file) {
 
 // ── Tela do Kadu: registrar a semana ────────────────────────────────────
 export async function renderComodatoPreencherPage() {
+    const _navOk = navegacaoAtiva();
     ensureStyles('comodatos');
     const mainContent = document.getElementById('main-content');
     mainContent.innerHTML = loadingState('🔧', 'Carregando o formulário...');
@@ -74,6 +75,7 @@ export async function renderComodatoPreencherPage() {
         ensureFormData().catch(() => null),
         callAPI('getComodatoCatalogo', { user: state.currentUser }).catch(() => null)
     ]);
+    if (!_navOk()) return;
     if (!fdResult || fdResult.status !== 'success') {
         mainContent.innerHTML = '<p class="error-message">Não foi possível carregar os dados do formulário.</p>';
         return;
@@ -482,6 +484,7 @@ let comodatoAba = 'semana';
 let comodatoBusca = '';
 
 export async function renderComodatosAdminPage() {
+    const _navOk = navegacaoAtiva();
     ensureStyles('comodatos');
     const mainContent = document.getElementById('main-content');
     mainContent.innerHTML = loadingState('🔧', 'Carregando comodatos...');
@@ -491,6 +494,7 @@ export async function renderComodatosAdminPage() {
         callAPI('getLembretesAdmin', { user: state.currentUser }).catch(() => ({ status: 'error', lembretes: [] })),
         callAPI('getContratos', { user: state.currentUser }).catch(() => ({ status: 'error', contratos: [] }))
     ]);
+    if (!_navOk()) return;
     if (res.status !== 'success') {
         mainContent.innerHTML = `<p class="error-message">${escapeHtml(res.message || 'Erro ao carregar.')}</p>`;
         return;
@@ -1053,11 +1057,13 @@ function abrirModalContrato(g) {
 
 // ── Tela do Kadu: conferência periódica ─────────────────────────────────
 export async function renderComodatoConferenciaPage() {
+    const _navOk = navegacaoAtiva();
     ensureStyles('comodatos');
     const mainContent = document.getElementById('main-content');
     mainContent.innerHTML = loadingState('🔍', 'Carregando a conferência...');
 
     const res = await callAPI('getComodatos', { user: state.currentUser }).catch((e) => ({ status: 'error', message: e.message }));
+    if (!_navOk()) return;
     if (res.status !== 'success') {
         mainContent.innerHTML = `<p class="error-message">${escapeHtml(res.message || 'Erro ao carregar.')}</p>`;
         return;

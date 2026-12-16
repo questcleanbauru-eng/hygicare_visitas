@@ -1,4 +1,4 @@
-import { state, navigateTo } from '../app.js';
+import { state, navigateTo, navegacaoAtiva } from '../app.js';
 import { atalhosVisitasHtml, wireAtalhosVisitas } from '../utils/recentes.js';
 import { callAPI, saveCache, loadCache, ensureFormData, attemptOrQueue } from '../api.js';
 import { escapeHtml, isAdminOrGerenteUser, normalizeManutencao, titleCase, clienteSearchItem, findClienteByNome, multiCheckFilterFieldHtml, fieldIconSvg } from '../utils/format.js';
@@ -804,6 +804,7 @@ function pickModeloFromMatches(matches) {
 }
 
 export async function renderManutencaoPage() {
+    const _navOk = navegacaoAtiva();
     ensureManutencaoStyles();
     const mainContent = document.getElementById('main-content');
 
@@ -834,6 +835,7 @@ export async function renderManutencaoPage() {
 
     mainContent.innerHTML = skeletonList(5);
     const [result, tecnicos] = await Promise.all([getManutencoes(), getRelatoriosTecnicosLite()]);
+    if (!_navOk()) return;
     if (result.status !== 'success') {
         mainContent.innerHTML = `<p class="error-message">${escapeHtml(result.message || 'Erro ao carregar relatórios.')}</p>`;
         return;
@@ -1079,6 +1081,7 @@ function renderCartaDetailPage(mainContent, m) {
 }
 
 export async function renderManutencaoDetailPage(id) {
+    const _navOk = navegacaoAtiva();
     ensureManutencaoStyles();
     const mainContent = document.getElementById('main-content');
     if (!state.manutencoes.find((m) => String(m.Id || m.id) === String(id))) {
@@ -1089,6 +1092,7 @@ export async function renderManutencaoDetailPage(id) {
     document.getElementById('page-scroll-top')?.remove();
 
     const [result, fdResult] = await Promise.all([getManutencaoById(id), ensureFormData()]);
+    if (!_navOk()) return;
     if (result.status !== 'success') {
         mainContent.innerHTML = `<p class="error-message">${escapeHtml(result.message || 'Relatório não encontrado.')}</p>`;
         return;
@@ -1517,6 +1521,7 @@ function cartaProdutoRowHtml(linha) {
 // vez de espremer mais um branch no formulário genérico abaixo, que já tem
 // Aferição/Geral/BIOPET entrelaçados.
 async function renderCartaFormPage(record, options) {
+    const _navOk = navegacaoAtiva();
     ensureManutencaoStyles();
     const mainContent = document.getElementById('main-content');
     const isEdit = Boolean(record && (record.Id || record.id));
@@ -1540,6 +1545,7 @@ async function renderCartaFormPage(record, options) {
         ensureFormData(),
         callAPI('getManutencaoModelos', { user: state.currentUser }).catch(() => null)
     ]);
+    if (!_navOk()) return;
     const clientes = (fdResult.data && fdResult.data.clientes) || [];
     const salvos = ((modelosResult && modelosResult.status === 'success' ? modelosResult.modelos : []) || [])
         .filter((mo) => mo.tipoRelatorio === 'carta')
@@ -1846,6 +1852,7 @@ async function renderCartaFormPage(record, options) {
 }
 
 export async function renderManutencaoFormPage(record, options) {
+    const _navOk = navegacaoAtiva();
     ensureManutencaoStyles();
     const mainContent = document.getElementById('main-content');
     const isEdit = Boolean(record && (record.Id || record.id));
@@ -1905,6 +1912,7 @@ export async function renderManutencaoFormPage(record, options) {
         ensureFormData(),
         callAPI('getManutencaoModelos', { user: state.currentUser })
     ]);
+    if (!_navOk()) return;
     const cidades = (fdResult.data && fdResult.data.cidades) || [];
     const clientes = (fdResult.data && fdResult.data.clientes) || [];
     // Modelos de Carta de Visita moram na mesma planilha, mas não têm tabela

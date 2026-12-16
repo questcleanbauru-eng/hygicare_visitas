@@ -1,4 +1,4 @@
-import { state } from './app.js';
+import { state, invalidarNavegacao } from './app.js';
 import { renderLoginPage } from './pages/auth.js';
 import { resetNavCache, renderNavigation } from './utils/ui.js';
 import { showLoginNotification, showRefreshIndicator, hideRefreshIndicator, showToast, updatePendingSyncBanner } from './utils/dom.js';
@@ -41,6 +41,10 @@ export function clearUserCache() {
 // desatualizados que saíram da janela de "dias" e nunca são removidos por
 // um delta (o servidor só informa o que mudou, não o que saiu do filtro).
 const SYNC_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+// v2: marcas gravadas antes da correção de listaEmMemoria (abaixo) não
+// valem — força UMA busca completa, que conserta o cache de quem ficou só
+// com os registros do dia (ver listaEmMemoria).
+const SYNC_VERSAO = 2;
 
 export function getSyncTimestamp(key) {
     try {
@@ -48,13 +52,30 @@ export function getSyncTimestamp(key) {
         if (!raw) return 0;
         const parsed = JSON.parse(raw);
         if (!parsed || typeof parsed.ts !== 'number' || typeof parsed.at !== 'number') return 0;
+        if (parsed.v !== SYNC_VERSAO) return 0;
         if (Date.now() - parsed.at > SYNC_MAX_AGE_MS) return 0;
         return parsed.ts;
     } catch (e) { return 0; }
 }
 
 export function setSyncTimestamp(key, ts) {
-    try { localStorage.setItem(_ck('synct_' + key), JSON.stringify({ ts, at: Date.now() })); } catch (e) {}
+    try { localStorage.setItem(_ck('synct_' + key), JSON.stringify({ ts, at: Date.now(), v: SYNC_VERSAO })); } catch (e) {}
+}
+
+// Lista em memória (state.visits / proposals / funil) pronta pra receber um
+// registro novo SEM apagar o resto do cache. Essas listas só são preenchidas
+// quando a tela delas abre; criar uma visita a partir de outra tela (ex.:
+// Início → Nova visita) com a lista ainda vazia gravava no cache SÓ a visita
+// nova, por cima dos últimos 90 dias. A busca seguinte é incremental ("só o
+// que mudou desde a última vez"), então a lista passava a mostrar só os
+// registros do dia — e ficava assim até o cache expirar (24h).
+export function listaEmMemoria(stateKey, cacheKey) {
+    const atual = state[stateKey];
+    if (!Array.isArray(atual) || atual.length === 0) {
+        const c = loadCache(cacheKey);
+        if (Array.isArray(c) && c.length) state[stateKey] = c;
+    }
+    return state[stateKey] || [];
 }
 
 export function mergeById(existing, incoming, idKey) {
@@ -244,6 +265,7 @@ export async function flushOfflineQueue() {
             if (result && result.status === 'success') {
                 synced++;
                 reconcileQueuedItem(item, result);
+                if (result.avisoFotos) showToast(result.avisoFotos, true);
             } else {
                 showToast(`Não foi possível sincronizar um registro pendente: ${(result && result.message) || 'erro desconhecido'}`, true);
             }
@@ -264,15 +286,15 @@ function reconcileQueuedItem(item, result) {
 
     if (meta.entity === 'visits') {
         const real = normalizeVisit(result.visit || (result.visits && result.visits[0]) || item.payload);
-        state.visits = (state.visits || []).map((v) => v.id === meta.tempId ? real : v);
+        state.visits = listaEmMemoria('visits', 'visits').map((v) => v.id === meta.tempId ? real : v);
         saveCache('visits', state.visits);
     } else if (meta.entity === 'proposals') {
         const real = normalizeProposal(result.proposal || item.payload);
-        state.proposals = (state.proposals || []).map((p) => p.id === meta.tempId ? real : p);
+        state.proposals = listaEmMemoria('proposals', 'proposals').map((p) => p.id === meta.tempId ? real : p);
         saveCache('proposals', state.proposals);
     } else if (meta.entity === 'funil') {
         const real = result.funil || item.payload;
-        state.funil = (state.funil || []).map((f) => f.id === meta.tempId ? real : f);
+        state.funil = listaEmMemoria('funil', 'funil').map((f) => f.id === meta.tempId ? real : f);
         saveCache('funil', state.funil);
     }
 
@@ -281,10 +303,12 @@ function reconcileQueuedItem(item, result) {
 
 
 function navigateToCurrentPage() {
-    // true = _fromPop: re-renderiza a pagina atual sem empilhar historico nem
-    // disparar o aviso de "alteracoes nao salvas" (isso e so um refresh em
-    // segundo plano apos sincronizar a fila).
-    import('./app.js').then((m) => m.navigateTo(state.currentPage, {}, true)).catch(() => {});
+    // Re-renderiza a pagina atual (mesmos parametros) sem empilhar historico
+    // nem disparar o aviso de "alteracoes nao salvas" (isso e so um refresh
+    // em segundo plano apos sincronizar a fila). Confere a pagina de novo
+    // aqui: o import e assincrono e a pessoa pode ter trocado de tela.
+    const pagina = state.currentPage;
+    import('./app.js').then((m) => { if (state.currentPage === pagina) m.recarregarTelaAtual(); }).catch(() => {});
 }
 
 
@@ -395,6 +419,7 @@ export async function getDashboardData() {
                 state.canCreateProposalFunil = !!r.data.canCreateProposalFunil;
                 state.canLancarDespesas = !!r.data.canLancarDespesas;
                 state.canRelatorioEspecial = !!r.data.canRelatorioEspecial;
+                state.canFotosVisita = !!r.data.canFotosVisita;
                 setCanAccessRadar(!!r.data.canAccessRadar);
                 setTelasBloqueadas(r.data.telasBloqueadas);
             }
@@ -407,6 +432,7 @@ export async function getDashboardData() {
         state.canCreateProposalFunil = !!cached.canCreateProposalFunil;
         state.canLancarDespesas = !!cached.canLancarDespesas;
         state.canRelatorioEspecial = !!cached.canRelatorioEspecial;
+        state.canFotosVisita = !!cached.canFotosVisita;
         setCanAccessRadar(!!cached.canAccessRadar);
         setTelasBloqueadas(cached.telasBloqueadas);
         showRefreshIndicator();
@@ -493,6 +519,8 @@ export function clearFormDataCache() {
 }
 
 export function logout() {
+    // Telas que ainda estavam carregando não desenham por cima do login.
+    invalidarNavegacao();
     resetNavCache();
     clearUserCache();
     clearFormDataCache();

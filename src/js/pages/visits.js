@@ -1,5 +1,5 @@
-import { state, navigateTo, addDocumentClickListener, clearDocumentClickListeners } from '../app.js';
-import { callAPI, saveCache, loadCache, ensureFormData, getSyncTimestamp, setSyncTimestamp, mergeById, attemptOrQueue } from '../api.js';
+import { state, navigateTo, addDocumentClickListener, clearDocumentClickListeners, navegacaoAtiva } from '../app.js';
+import { callAPI, saveCache, loadCache, ensureFormData, getSyncTimestamp, setSyncTimestamp, mergeById, attemptOrQueue, listaEmMemoria } from '../api.js';
 import {
     escapeHtml, isAdminOrGerenteUser, getDateRangeForPeriod, parseDisplayDate, parseInputDate,
     groupVisitsByMonth, formatMonthKey, normalizeVisit, compareVisitsByDateDesc,
@@ -34,6 +34,36 @@ import { getFunil } from './funil.js';
 import { clientesRecentes, tiposMaisUsados, lerPreferencia, salvarPreferencia } from '../utils/recentes.js';
 import { TILE_CORES } from './dashboard.js';
 import { contratosEmCache, buscarContratos, contratosComConfirmacao, prazoConfirmacao, tituloContrato, metaConfirmacao, confirmarContratoAtivo } from '../utils/contratoConfirmacao.js';
+import { compressImageFile } from '../utils/image.js';
+
+// Fotos da visita (permissão "Fotos na visita" em Admin → Usuários). Mesmo
+// limite do servidor (MAX_FOTOS_VISITA em lib/handlers/visits.js).
+const MAX_FOTOS_VISITA = 2;
+const fotoVisitaUrl = (id, tamanho = 'w1600') => `https://drive.google.com/thumbnail?id=${encodeURIComponent(id)}&sz=${tamanho}`;
+
+// Foto em tela cheia DENTRO do app (uma <img>, sem navegar pro Drive) — o
+// app do Drive no celular às vezes intercepta link do drive.google.com e
+// diz "sem permissão" mesmo com o arquivo público (ver Contratos).
+function abrirFotoVisita(ids, inicio = 0) {
+    let atual = inicio;
+    const overlay = document.createElement('div');
+    overlay.className = 'vf-lightbox';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-label', 'Foto da visita');
+    const desenhar = () => {
+        overlay.innerHTML = `
+            <img src="${escapeHtml(fotoVisitaUrl(ids[atual]))}" alt="Foto ${atual + 1} de ${ids.length}">
+            <button type="button" class="vf-lightbox-fechar" aria-label="Fechar">✕</button>
+            ${ids.length > 1 ? `<button type="button" class="vf-lightbox-prox" aria-label="Próxima foto">${atual + 1}/${ids.length} ›</button>` : ''}`;
+        overlay.querySelector('.vf-lightbox-prox')?.addEventListener('click', (e) => { e.stopPropagation(); atual = (atual + 1) % ids.length; desenhar(); });
+    };
+    const fechar = () => { overlay.remove(); document.removeEventListener('keydown', onKey); };
+    const onKey = (e) => { if (e.key === 'Escape') fechar(); };
+    overlay.addEventListener('click', (e) => { if (!e.target.closest('.vf-lightbox-prox')) fechar(); });
+    document.addEventListener('keydown', onKey);
+    desenhar();
+    document.body.appendChild(overlay);
+}
 
 // Botão "🗒️" nos cartões de visita (lista de Visitas e painel do dia na
 // Agenda) — só aparece quando a visita tem observação escrita; o clique
@@ -1179,6 +1209,7 @@ export function fillVisitsContent(container, visits) {
 
 
 export async function renderVisitsPage() {
+    const _navOk = navegacaoAtiva();
     ensureStyles('visits');
     // Edição rápida sempre começa desligada — o usuário liga clicando.
     try { localStorage.removeItem('visits_quick_edit'); } catch (e) {}
@@ -1255,6 +1286,7 @@ export async function renderVisitsPage() {
     }
 
     const result = await getVisits();
+    if (!_navOk()) return;
     state.visitsScope = result.scope || 'all';
     const visitsContent = document.getElementById('visits-content');
     if (!visitsContent) { return; }
@@ -1279,6 +1311,7 @@ export async function renderVisitsPage() {
 
 
 export async function renderCalendarPage(options) {
+    const _navOk = navegacaoAtiva();
     ensureStyles('visits');
     const mainContent = document.getElementById('main-content');
     mainContent.innerHTML = skeletonList(5);
@@ -1288,21 +1321,26 @@ export async function renderCalendarPage(options) {
 
     if (!state.visits || state.visits.length === 0) {
         const r = await getVisits();
+        if (!_navOk()) return;
         if (r.status === 'success') { state.visits = r.visits || []; }
     }
     if (!state.proposals || state.proposals.length === 0) {
         const r = await getProposals();
+        if (!_navOk()) return;
         if (r.status === 'success') { state.proposals = r.proposals || []; }
     }
     if (!state.funil || state.funil.length === 0) {
         const r = await getFunil();
+        if (!_navOk()) return;
         if (r.status === 'success') { state.funil = r.funil || []; }
     }
     const agResult = await callAPI('getAgendamentos', { user: state.currentUser });
+    if (!_navOk()) return;
     state.agendamentos = agResult.status === 'success' ? (agResult.agendamentos || []) : [];
     // Pro botão "Notificar" nos cards de retorno já existente — mesma regra
     // de quem pode notificar quem usada na criação (Novo agendamento/Funil).
     const fdCalendar = await ensureFormData().then((r) => r.data).catch(() => null);
+    if (!_navOk()) return;
     const notifyOptionsAg = resolveNotifyOptions((fdCalendar && fdCalendar.vendedores) || [], state.currentUser);
 
     let visits         = state.visits.map(normalizeVisit);
@@ -2559,6 +2597,7 @@ function confirmDiscardVisitForm() {
     });
 }
 export async function renderVisitFormPage(visit = null, radarClienteId = null, routeContext = null, opcoes = {}) {
+    const _navOk = navegacaoAtiva();
     ensureStyles('visits');
     const mainContent = document.getElementById('main-content');
     const isEdit = Boolean(visit && (visit.ID || visit.id));
@@ -2581,6 +2620,7 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
     }
 
     const formDataResult = await ensureFormData();
+    if (!_navOk()) return;
     if (formDataResult.status !== 'success') {
         mainContent.innerHTML = `<p class="error-message">${escapeHtml(formDataResult.message || 'Nao foi possivel carregar o formulario.')}</p>`;
         return;
@@ -2767,6 +2807,18 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
                 <textarea id="observacao" rows="4" maxlength="1000" placeholder="Digite ou toque em 🎤 Ditar para falar os detalhes da visita">${escapeHtml(normalizedVisit ? normalizedVisit.observacao : '')}</textarea>
                 <div class="obs-char-counter" id="obs-char-counter">0/500</div>
             </div>
+            ${state.canFotosVisita ? `
+            <div class="form-group full-width" id="visit-fotos-field">
+                <label>Fotos <span class="field-helper-text" style="display:inline">(opcional, até ${MAX_FOTOS_VISITA})</span></label>
+                <div id="visit-fotos-grid" class="vf-fotos-grid"></div>
+                <div class="vf-foto-actions" id="visit-foto-actions">
+                    <label class="mini-button vf-foto-add" for="visit-foto-camera">📷 Câmera</label>
+                    <label class="mini-button vf-foto-add" for="visit-foto-galeria">🖼️ Galeria</label>
+                </div>
+                <input type="file" id="visit-foto-camera" accept="image/*" capture="environment" hidden>
+                <input type="file" id="visit-foto-galeria" accept="image/*" multiple hidden>
+                <p class="field-helper-text" id="visit-foto-hint">Sem sinal, a foto fica guardada no celular e sobe junto com a visita.</p>
+            </div>` : ''}
             ${!isEdit ? `
             <div class="form-group full-width">
                 <label for="visit-notificar-usuario">Notificar usuário(s) sobre esta visita <span class="field-helper-text" style="display:inline">(opcional)</span></label>
@@ -3091,6 +3143,63 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
         if (valorGroup) valorGroup.style.display = e.target.value === 'Sim' ? '' : 'none';
     }));
     wireCurrencyInput(document.getElementById('valor-despesas'));
+
+    // ── Fotos (até MAX_FOTOS_VISITA) ──────────────────────────────────
+    // fotosMantidas = ids do Drive que a visita já tinha (só na edição);
+    // fotosNovas = data URLs já comprimidas, ainda no aparelho. Vão no
+    // próprio payload da visita (ver handleCreateVisit/handleUpdateVisit),
+    // então sem sinal esperam na fila offline junto com ela.
+    const fotosMantidas = isEdit && normalizedVisit ? normalizedVisit.fotos.slice(0, MAX_FOTOS_VISITA) : [];
+    const fotosNovas = [];
+    let fotosMudaram = false;
+    const fotosGrid = document.getElementById('visit-fotos-grid');
+    const renderFotosForm = () => {
+        if (!fotosGrid) return;
+        const itens = [
+            ...fotosMantidas.map((id) => ({ src: fotoVisitaUrl(id, 'w400'), tipo: 'id', chave: id })),
+            ...fotosNovas.map((dataUrl, i) => ({ src: dataUrl, tipo: 'nova', chave: String(i) }))
+        ];
+        fotosGrid.innerHTML = itens.map((f) => `
+            <div class="vf-foto-thumb">
+                <img src="${escapeHtml(f.src)}" alt="Foto da visita" loading="lazy">
+                <button type="button" class="vf-foto-del" data-tipo="${f.tipo}" data-chave="${escapeHtml(f.chave)}" aria-label="Remover foto" title="Remover foto">✕</button>
+            </div>`).join('');
+        fotosGrid.querySelectorAll('.vf-foto-del').forEach((btn) => btn.addEventListener('click', () => {
+            if (btn.dataset.tipo === 'id') {
+                const i = fotosMantidas.indexOf(btn.dataset.chave);
+                if (i > -1) fotosMantidas.splice(i, 1);
+            } else {
+                fotosNovas.splice(Number(btn.dataset.chave), 1);
+            }
+            fotosMudaram = true;
+            state.formDirty = true;
+            renderFotosForm();
+        }));
+        const cheio = fotosMantidas.length + fotosNovas.length >= MAX_FOTOS_VISITA;
+        const acoes = document.getElementById('visit-foto-actions');
+        if (acoes) acoes.style.display = cheio ? 'none' : '';
+    };
+    renderFotosForm();
+    ['visit-foto-camera', 'visit-foto-galeria'].forEach((inputId) => {
+        const el = document.getElementById(inputId);
+        el?.addEventListener('change', async () => {
+            const files = Array.from(el.files || []);
+            el.value = '';
+            const vagas = MAX_FOTOS_VISITA - fotosMantidas.length - fotosNovas.length;
+            if (files.length > vagas) showToast(`Máximo de ${MAX_FOTOS_VISITA} fotos por visita.`, true);
+            for (const file of files.slice(0, Math.max(0, vagas))) {
+                try {
+                    fotosNovas.push(await compressImageFile(file, { maxDim: 1280, quality: 0.7 }));
+                    fotosMudaram = true;
+                    state.formDirty = true;
+                } catch (e) {
+                    showToast(e.message || 'Não foi possível usar essa foto.', true);
+                }
+            }
+            renderFotosForm();
+        });
+    });
+
     clienteSelect.addEventListener('change', () => fillClientData(clienteSelect.value));
     clienteSelect.addEventListener('input', () => fillClientData(clienteSelect.value));
     clienteInput.addEventListener('blur', () => {
@@ -3345,6 +3454,11 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
             teveDespesas: state.canLancarDespesas ? (document.querySelector('input[name="teveDespesas"]:checked')?.value || 'Nao') : undefined,
             valorDespesas: state.canLancarDespesas ? document.getElementById('valor-despesas')?.value.trim() : undefined,
             notificarUsuarios: isEdit ? undefined : selectedNotifyUsuarios,
+            // undefined = "não mexe nas fotos" (o servidor mantém as que já
+            // tinham); lista = ids que ficam + data URLs novas.
+            fotos: !state.canFotosVisita ? undefined
+                : isEdit ? (fotosMudaram ? [...fotosMantidas, ...fotosNovas] : undefined)
+                : (fotosNovas.length ? fotosNovas.slice() : undefined),
             user: state.currentUser
         };
 
@@ -3388,7 +3502,9 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
                 'Qual o Veículo?': payload.veiculo,
                 'Observação': payload.observacao,
                 'TeveDespesas': payload.teveDespesas ?? (idx >= 0 ? state.visits[idx].teveDespesas : ''),
-                'ValorDespesas': payload.valorDespesas ?? (idx >= 0 ? state.visits[idx].valorDespesas : '')
+                'ValorDespesas': payload.valorDespesas ?? (idx >= 0 ? state.visits[idx].valorDespesas : ''),
+                fotos: payload.fotos !== undefined ? fotosMantidas.slice() : (normalizedVisit ? normalizedVisit.fotos : []),
+                fotosPendentes: payload.fotos !== undefined ? fotosNovas.length : 0
             });
             if (idx >= 0) { state.visits[idx] = updatedVisit; saveCache('visits', state.visits); }
             state.currentVisit = updatedVisit;
@@ -3410,6 +3526,13 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
                         const real = normalizeVisit(res.visit || payload);
                         state.visits = state.visits.map(v => String(v.ID || v.id) === String(payload.id) ? real : v);
                         saveCache('visits', state.visits);
+                        if (res.avisoFotos) showToast(res.avisoFotos, true);
+                        // Foto nova acabou de subir: troca o "enviando" do
+                        // detalhe (aberto otimisticamente acima) pelas miniaturas.
+                        if (fotosNovas.length && state.currentPage === 'visit-detail'
+                            && String(state.currentVisit && state.currentVisit.id) === String(payload.id)) {
+                            renderVisitDetailPage(payload.id);
+                        }
                     } else if (res && res.status === 'queued') {
                         const pendingVisit = { ...updatedVisit, _pending: true };
                         state.visits = state.visits.map(v => String(v.ID || v.id) === String(payload.id) ? pendingVisit : v);
@@ -3485,6 +3608,8 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
             if (_dk) { try { localStorage.removeItem(_dk); } catch(e) {} }
             if (result.status === 'queued') {
                 showToast('Sem conexão — a visita foi salva no aparelho e será enviada quando a conexão voltar.');
+            } else if (result.avisoFotos) {
+                showToast(result.avisoFotos, true);
             } else if (wantsAddAnother) {
                 showToast('Visita criada. Pronto para a próxima.');
             } else {
@@ -3530,6 +3655,7 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
 
 
 export async function renderVisitDetailPage(id) {
+    const _navOk = navegacaoAtiva();
     ensureStyles('visits');
     // Contexto novo da Agenda (clicou um card de lá agora) sempre vence e
     // fica guardado por Id; sem contexto novo, só mantém o que já tinha se
@@ -3552,6 +3678,7 @@ export async function renderVisitDetailPage(id) {
     }
 
     const result = await getVisitById(id);
+    if (!_navOk()) return;
     if (result.status !== 'success') {
         mainContent.innerHTML = `<p class="error-message">${escapeHtml(result.message || 'Visita não encontrada.')}</p>`;
         return;
@@ -3637,6 +3764,20 @@ export async function renderVisitDetailPage(id) {
                 <span class="detail-label"><span class="detail-label-icon" aria-hidden="true">${actionIcon('pin', 13)}</span>Check-in</span>
                 <button type="button" class="mini-button" id="visit-map-link">Ver no mapa</button>
             </div>` : ''}
+            ${visit.fotos.length ? `
+            <div class="detail-row detail-row-block">
+                <span class="detail-label"><span class="detail-label-icon" aria-hidden="true">📷</span>Fotos</span>
+                <div class="vf-fotos-grid vf-fotos-view">${visit.fotos.map((fotoId, i) => `
+                    <button type="button" class="vf-foto-thumb" data-vf-foto="${i}" aria-label="Ver foto ${i + 1}">
+                        <img src="${escapeHtml(fotoVisitaUrl(fotoId, 'w400'))}" alt="Foto ${i + 1} da visita" loading="lazy">
+                    </button>`).join('')}
+                </div>
+            </div>` : ''}
+            ${visit.fotosPendentes ? `
+            <div class="detail-row">
+                <span class="detail-label"><span class="detail-label-icon" aria-hidden="true">📷</span>Fotos</span>
+                <strong class="detail-value">${visit.fotosPendentes} foto(s) ${visit._pending ? 'aguardando conexão' : 'sendo enviada(s)…'}</strong>
+            </div>` : ''}
             ${maisDetalhesHtml({ id: visit.id, campos: camposVisita })}
         </div>
         <div id="dl-vinculos">${secaoHtml('Vínculos do cliente', '<div class="dl-loading"><span class="dots-spinner"></span> Carregando vínculos...</div>')}</div>
@@ -3662,7 +3803,7 @@ export async function renderVisitDetailPage(id) {
     function agendarRetorno() {
         abrirAgendarRetorno({ cliente: visit.cliente, cidade: visit.cidade, vendedor: visit.vendedorGerente, visitaOrigemId: visit.id }, () => redesenharRetorno(state.agendamentos));
     }
-    carregarAgendamentos((ags) => { if (state.currentPage === 'visit-detail') redesenharRetorno(ags); });
+    carregarAgendamentos((ags) => { if (state.currentPage === 'visit-detail' && String(state.currentVisit?.id) === String(visit.id)) redesenharRetorno(ags); });
     ligarMenus(mainContent);
     ligarComuns(mainContent, { navigateTo, agendar: agendarRetorno });
     document.getElementById('visit-agendar')?.addEventListener('click', agendarRetorno);
@@ -3675,6 +3816,7 @@ export async function renderVisitDetailPage(id) {
         }); }
         else { navigateTo('visits'); }
     });
+    mainContent.querySelectorAll('[data-vf-foto]').forEach((b) => b.addEventListener('click', () => abrirFotoVisita(visit.fotos, Number(b.dataset.vfFoto))));
     document.getElementById('visit-nav-prev')?.addEventListener('click', () => { if (navPrevId) navigateTo('visit-detail', { id: navPrevId }); });
     document.getElementById('visit-nav-next')?.addEventListener('click', () => { if (navNextId) navigateTo('visit-detail', { id: navNextId }); });
     document.getElementById('edit-visit').addEventListener('click', () => {
@@ -3930,10 +4072,13 @@ export async function createVisit(payload) {
                 'Qual o Veículo?': payload.veiculo,
                 'Observação': payload.observacao,
                 'TeveDespesas': payload.teveDespesas || '',
-                'ValorDespesas': payload.valorDespesas || ''
+                'ValorDespesas': payload.valorDespesas || '',
+                // Só a contagem — a foto em si (data URL) nunca vai pro cache
+                // da lista, só pra fila offline junto do payload.
+                fotosPendentes: Array.isArray(payload.fotos) ? payload.fotos.length : 0
             })
         };
-        state.visits = [optimisticVisit, ...(state.visits || [])];
+        state.visits = [optimisticVisit, ...listaEmMemoria('visits', 'visits')];
         saveCache('visits', state.visits);
 
         const result = await attemptOrQueue('createVisit', payload, { entity: 'visits', tempId });
