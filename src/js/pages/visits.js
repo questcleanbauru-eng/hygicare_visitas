@@ -9,7 +9,7 @@ import {
     calculateDaysFromDisplayDate,
     datedNoteHeader, withDatedNoteHeader, stripEmptyDatedLine, selectNoteHint,
     clienteSearchItem, findClienteByNome, clienteNomeParaGravar, multiCheckFilterFieldHtml,
-    formatCurrency, parseCurrencyBR, wireCurrencyInput, resolveNotifyOptions, scopeYearFilterFieldsHtml,
+    formatCurrency, formatCurrencyNumber, parseCurrencyBR, wireCurrencyInput, resolveNotifyOptions, scopeYearFilterFieldsHtml,
     fieldIconSvg, visitTypeClass
 } from '../utils/format.js';
 import {
@@ -170,6 +170,220 @@ function applyVisitQuickPatch(v, patch, onDone) {
             showToast('Erro ao salvar. Tente novamente.', true);
             if (onDone) onDone();
         });
+}
+
+// ── Open/Close ─────────────────────────────────────────────────────────
+// "Open X" = chamado aberto (ex.: manutenção passada pro técnico), "Close
+// X" = resolvido. Em vez de uma 2ª visita Close do mesmo cliente, a Open é
+// fechada no lugar: vira Close com a data do fechamento e a observação
+// guarda quando foi aberta. Mesma regra do servidor (ladoOpenClose em
+// lib/handlers/visits.js): o par é achado pela "família", o nome do tipo
+// sem a palavra open/close ("Open Manutenção" ↔ "CLOSE-MANUTENÇÃO").
+const chaveTextoOC = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const RE_OPEN_CLOSE = /(^| )(open|close)( |$)/;
+function ladoOpenClose(tipo) {
+    const k = chaveTextoOC(tipo);
+    const m = k.match(RE_OPEN_CLOSE);
+    return m ? { lado: m[2], familia: k.replace(RE_OPEN_CLOSE, ' ').trim() } : null;
+}
+const diaDaVisita = (v) => {
+    const d = parseDisplayDate(v.dataVisita);
+    if (!d) return null;
+    d.setHours(0, 0, 0, 0);
+    return d.getTime();
+};
+
+// Open ainda em aberto: nenhuma Close do mesmo cliente e família no mesmo
+// dia ou depois. As Opens de antes dessa mudança foram fechadas com uma
+// visita Close separada; essas não ganham o "Fechar". `visitas` normalizadas.
+function openEmAberto(v, visitas) {
+    const l = ladoOpenClose(v.tipoVisita);
+    if (!l || l.lado !== 'open' || v._pending || String(v.id).startsWith('temp_')) return false;
+    const t = diaDaVisita(v);
+    const kc = chaveTextoOC(v.cliente);
+    return !(visitas || []).some((x) => {
+        if (String(x.id) === String(v.id) || chaveTextoOC(x.cliente) !== kc) return false;
+        const lx = ladoOpenClose(x.tipoVisita);
+        if (!lx || lx.lado !== 'close' || lx.familia !== l.familia) return false;
+        const tx = diaDaVisita(x);
+        return t === null || (tx !== null && tx >= t);
+    });
+}
+
+// Open em aberto (últimos 90 dias, a mais recente) que uma Close nova deste
+// cliente fecharia — mesmo critério do Relatório de Manutenção no servidor.
+function openPendenteDoCliente(cliente, tipoClose, visitas) {
+    const alvo = ladoOpenClose(tipoClose);
+    const kc = chaveTextoOC(cliente);
+    if (!alvo || alvo.lado !== 'close' || !kc) return null;
+    const limite = Date.now() - 90 * 86400000;
+    return (visitas || [])
+        .filter((v) => {
+            if (chaveTextoOC(v.cliente) !== kc) return false;
+            const l = ladoOpenClose(v.tipoVisita);
+            if (!l || l.lado !== 'open' || l.familia !== alvo.familia) return false;
+            const t = diaDaVisita(v);
+            return t !== null && t >= limite && openEmAberto(v, visitas);
+        })
+        .sort((a, b) => diaDaVisita(b) - diaDaVisita(a))[0] || null;
+}
+
+// Nome do Close que fecha esta Open (o servidor decide o definitivo; este
+// é o que a tela mostra antes e o que fica no aparelho se estiver offline).
+function tipoCloseDe(tipoOpen) {
+    const alvo = ladoOpenClose(tipoOpen);
+    const lista = ((state.formData && state.formData.tiposVisita) || []).map((t) => t.tipo);
+    const oficial = lista.find((t) => {
+        const l = ladoOpenClose(t);
+        return l && alvo && l.lado === 'close' && l.familia === alvo.familia;
+    });
+    return oficial || String(tipoOpen || '').replace(/open/i, (w) => (w === 'OPEN' ? 'CLOSE' : w === 'open' ? 'close' : 'Close'));
+}
+
+const hojeEAgora = () => {
+    const d = new Date();
+    const p2 = (n) => String(n).padStart(2, '0');
+    return { data: `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()}`, horario: `${p2(d.getHours())}:${p2(d.getMinutes())}` };
+};
+
+// Grava na lista em memória e nos dois caches (90 dias e histórico) os
+// campos que mudaram numa visita, nas duas formas que convivem lá (linha
+// crua do servidor e objeto normalizado) — sem trocar o item inteiro, pra
+// não perder colunas que a resposta não traz (vínculos, sinalização).
+const CAMPOS_VISITA_PLANILHA = {
+    prospeccao: 'Prospecção', vendedorGerente: 'Vendedor/Gerente', dataVisita: 'Data da Visita', horario: 'Horário',
+    cliente: 'Cliente', contato: 'Contato', cidade: 'Cidade', areaAtuacao: 'Área de Atuação',
+    potencialCliente: 'Potencial do Cliente', tipoVisita: 'Tipo da Visita', gerencia: 'Gerência',
+    veiculo: 'Qual o Veículo?', observacao: 'Observação', teveDespesas: 'TeveDespesas', valorDespesas: 'ValorDespesas'
+};
+function patchVisitaLocal(id, campos, pendente = false) {
+    const patch = { id: String(id), _pending: pendente };
+    Object.entries(campos).forEach(([k, val]) => {
+        if (val === undefined || !(k in CAMPOS_VISITA_PLANILHA)) return;
+        patch[k] = val;
+        patch[CAMPOS_VISITA_PLANILHA[k]] = val;
+    });
+    if (campos.dataVisita) patch.dataVisitaInput = formatInputDateFromDisplay(campos.dataVisita) || campos.dataVisita;
+    if (Array.isArray(campos.fotos)) { patch.fotos = campos.fotos; patch.Fotos = campos.fotos.join(','); }
+    const eh = (x) => String(x.ID || x.id) === String(id);
+    state.visits = (state.visits || []).map((x) => (eh(x) ? { ...x, ...patch } : x));
+    patchCaches(['visits', 'visits_all'], eh, patch);
+}
+
+// Botão "🔒 Fechar" (lista e detalhe). Devolve true quando a visita mudou
+// (no servidor ou na fila offline), pra quem chamou redesenhar.
+async function fecharOpenComBotao(v) {
+    const tipoClose = tipoCloseDe(v.tipoVisita);
+    const resposta = await confirmar({
+        titulo: 'Fechar esta Open?',
+        texto: `A visita "${v.tipoVisita}" de ${v.cliente || 'cliente'}${v.dataVisita ? `, aberta em ${v.dataVisita},` : ''} vira "${tipoClose}" com a data de hoje. Continua sendo uma visita só, e a observação guarda quando ela foi aberta.`,
+        botao: '🔒 Fechar',
+        perigo: false,
+        campo: { rotulo: 'Comentário (opcional)', placeholder: 'Ex.: técnico trocou a peça' }
+    });
+    if (!resposta) return false;
+    const { data, horario } = hojeEAgora();
+    const nota = resposta.valor || '';
+    const res = await attemptOrQueue('fecharVisitaOpen', { id: v.id, dataFechamento: data, horario, nota, user: state.currentUser }, { entity: 'visits', tempId: v.id })
+        .catch((e) => ({ status: 'error', message: e.message }));
+    if (res && res.status === 'success') {
+        const n = normalizeVisit(res.visit || {});
+        patchVisitaLocal(v.id, { tipoVisita: n.tipoVisita, dataVisita: n.dataVisita, horario: n.horario, observacao: n.observacao });
+        showToast(res.jaFechada ? 'Essa visita já estava fechada.' : `Open fechada: agora é "${n.tipoVisita}" de ${n.dataVisita}.`);
+        return true;
+    }
+    if (res && res.status === 'queued') {
+        const linha = `${data} - 🔒 Fechada (Close)${v.dataVisita ? ` (aberta em ${v.dataVisita})` : ''}.`;
+        const observacao = [linha, nota ? `${data} - ${nota}` : '', String(v.observacao || '').trim()].filter(Boolean).join('\n');
+        patchVisitaLocal(v.id, { tipoVisita: tipoClose, dataVisita: data, horario, observacao }, true);
+        showToast('Sem conexão — a Open será fechada quando a conexão voltar.');
+        return true;
+    }
+    showToast((res && res.message) || 'Não foi possível fechar a visita.', true);
+    return false;
+}
+
+// Nova Visita "Close" pra um cliente com Open em aberto: pergunta se fecha
+// a Open em vez de criar outra. Resolve 'fechar', 'nova' ou null (cancelou).
+function escolherFecharOpen(open, tipoClose) {
+    return new Promise((resolve) => {
+        const overlay = document.createElement('div');
+        overlay.className = 'modal-overlay';
+        overlay.innerHTML = `
+            <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="fo-titulo" style="text-align:left">
+                <h3 id="fo-titulo" style="margin-top:0">Fechar a Open deste cliente?</h3>
+                <p class="helper-text" style="text-align:left;margin:0 0 0.75rem">${escapeHtml(open.cliente || 'Este cliente')} tem uma visita "${escapeHtml(open.tipoVisita)}" aberta em ${escapeHtml(open.dataVisita || '-')}. Em vez de criar outra visita, ela pode virar "${escapeHtml(tipoClose)}" com os dados que você preencheu agora, e fica uma visita só.</p>
+                <div style="display:flex;gap:0.5rem;justify-content:flex-end;flex-wrap:wrap">
+                    <button type="button" class="secondary-button" id="fo-cancelar">Cancelar</button>
+                    <button type="button" class="secondary-button" id="fo-nova">Criar visita nova</button>
+                    <button type="button" class="primary-button" id="fo-fechar">🔒 Fechar a Open</button>
+                </div>
+            </div>`;
+        document.body.appendChild(overlay);
+        const onKey = (e) => { if (e.key === 'Escape') fim(null); };
+        const fim = (v) => { document.removeEventListener('keydown', onKey); overlay.remove(); resolve(v); };
+        document.addEventListener('keydown', onKey);
+        overlay.addEventListener('click', (e) => { if (e.target === overlay) fim(null); });
+        overlay.querySelector('#fo-cancelar').addEventListener('click', () => fim(null));
+        overlay.querySelector('#fo-nova').addEventListener('click', () => fim('nova'));
+        overlay.querySelector('#fo-fechar').addEventListener('click', () => fim('fechar'));
+        setTimeout(() => overlay.querySelector('#fo-fechar')?.focus(), 30);
+    });
+}
+
+// "Fechar a Open" escolhido na Nova Visita: a linha da Open recebe os dados
+// do formulário (updateVisit) e vira a Close. Dono continua o da Open (o
+// admin não "toma" a visita de outro vendedor por fechar). Despesas: cada
+// ida tem a sua, então numa visita só elas somam. Devolve a visita
+// normalizada, ou null se não deu.
+async function fecharOpenComFormulario(open, payload) {
+    const tipoClose = payload.tiposVisita[0];
+    const linha = `${payload.dataVisita} - 🔒 Fechada (Close)${open.dataVisita ? ` (aberta em ${open.dataVisita})` : ''}.`;
+    const notaForm = String(payload.observacao || '').trim();
+    const nota = notaForm && !/^\d{2}\/\d{2}\/\d{4}\s*-/.test(notaForm) ? `${payload.dataVisita} - ${notaForm}` : notaForm;
+    const observacao = [linha, nota, String(open.observacao || '').trim()].filter(Boolean).join('\n');
+    let { teveDespesas, valorDespesas } = payload;
+    if (teveDespesas !== undefined && open.teveDespesas === 'Sim') {
+        const soma = parseCurrencyBR(open.valorDespesas) + (teveDespesas === 'Sim' ? parseCurrencyBR(valorDespesas) : 0);
+        teveDespesas = 'Sim';
+        valorDespesas = formatCurrencyNumber(soma) || open.valorDespesas;
+    }
+    const up = {
+        ...payload,
+        id: open.id,
+        vendedorGerente: open.vendedorGerente,
+        gerencia: open.gerencia,
+        tipoVisita: tipoClose,
+        tiposVisita: [tipoClose],
+        observacao,
+        teveDespesas,
+        valorDespesas,
+        // Fotos novas somam às da Open (o servidor guarda no máximo 2).
+        fotos: payload.fotos !== undefined ? [...(open.fotos || []), ...payload.fotos] : undefined,
+        // Edição não mexe no check-in nem notifica ninguém.
+        latitude: undefined,
+        longitude: undefined,
+        notificarUsuarios: undefined
+    };
+    const res = await attemptOrQueue('updateVisit', up, { entity: 'visits', tempId: open.id })
+        .catch((e) => ({ status: 'error', message: e.message }));
+    const campos = {
+        prospeccao: up.prospeccao, dataVisita: up.dataVisita, horario: up.horario, contato: up.contato, cidade: up.cidade,
+        areaAtuacao: up.areaAtuacao, potencialCliente: up.potencialCliente, tipoVisita: tipoClose, veiculo: up.veiculo,
+        observacao, teveDespesas, valorDespesas
+    };
+    if (res && res.status === 'success') {
+        const n = normalizeVisit(res.visit || {});
+        patchVisitaLocal(open.id, { ...campos, fotos: n.fotos });
+        if (res.avisoFotos) showToast(res.avisoFotos, true);
+        return normalizeVisit({ ...open, ...campos, fotos: n.fotos });
+    }
+    if (res && res.status === 'queued') {
+        patchVisitaLocal(open.id, campos, true);
+        return normalizeVisit({ ...open, ...campos, _pending: true });
+    }
+    showToast((res && res.message) || 'Não foi possível fechar a Open. Tente de novo.', true);
+    return null;
 }
 
 // Quebra o texto acumulado de Observação (uma linha "DD/MM/AAAA - texto"
@@ -613,6 +827,7 @@ export function fillVisitsContent(container, visits) {
                                 <div class="visit-agenda-menu-wrap">
                                     <button class="visit-agenda-toggle visit-more-btn" type="button" data-agenda-toggle="${escapeHtml(visit.id)}" title="Mais ações" aria-label="Mais ações da visita" aria-haspopup="true">⋯</button>
                                     <div class="visit-agenda-menu" role="menu">
+                                        ${openEmAberto(visit, normalizedVisits) ? `<button type="button" role="menuitem" data-fechar-open="${escapeHtml(visit.id)}">🔒 Fechar (virar Close)</button>` : ''}
                                         ${state.canCreateProposalFunil ? `<button type="button" role="menuitem" class="visit-sinalizar-btn${visit.sinalizadaVinculo ? ' is-flagged' : ''}" data-sinalizar-id="${escapeHtml(visit.id)}">${visit.sinalizadaVinculo ? '🚩 Remover sinalização' : '🚩 Sinalizar cliente'}</button>` : ''}
                                         ${visit.observacao ? `<button type="button" role="menuitem" data-obs-id="${escapeHtml(visit.id)}">🗒️ Ver observação</button>` : ''}
                                         <button type="button" role="menuitem" data-share-id="${escapeHtml(visit.id)}">🔗 Compartilhar</button>
@@ -746,6 +961,17 @@ export function fillVisitsContent(container, visits) {
                 btn.closest('.visit-agenda-menu')?.classList.remove('is-open');
                 const v = normalizedVisits.find((x) => String(x.id) === String(btn.dataset.agendaRetorno));
                 if (v) await showScheduleReturnModal(v);
+            });
+        });
+        visitsListContainer.querySelectorAll('[data-fechar-open]').forEach((btn) => {
+            btn.addEventListener('click', async (e) => {
+                e.stopPropagation();
+                const v = normalizedVisits.find((x) => String(x.id) === String(btn.dataset.fecharOpen));
+                if (!v || !(await fecharOpenComBotao(v))) return;
+                // A pessoa pode ter saído da lista enquanto o fechamento rodava.
+                if (!document.body.contains(visitsListContainer)) return;
+                normalizedVisits = (state.visits || []).map(normalizeVisit).sort((a, b) => compareVisitsByDateDesc(a, b));
+                renderFilteredVisits();
             });
         });
         visitsListContainer.querySelectorAll('[data-agenda-lembrete]').forEach((btn) => {
@@ -3552,8 +3778,37 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
             return;
         }
 
-        // Detecção de duplicata: mesmo cliente na mesma semana
-        if (payload.cliente) {
+        // Close pra um cliente com Open em aberto: oferece fechar a Open
+        // (vira esta visita) em vez de criar uma 2ª visita do mesmo chamado.
+        let escolheuVisitaNova = false;
+        if (payload.tiposVisita.length === 1 && payload.cliente) {
+            const open = openPendenteDoCliente(payload.cliente, payload.tiposVisita[0], listaEmMemoria('visits', 'visits').map(normalizeVisit));
+            if (open) {
+                const escolha = await escolherFecharOpen(open, payload.tiposVisita[0]);
+                if (!escolha) { resetSaveButtons(); return; }
+                escolheuVisitaNova = escolha === 'nova';
+                if (escolha === 'fechar') {
+                    const fechada = await fecharOpenComFormulario(open, payload);
+                    if (!fechada) { resetSaveButtons(); return; }
+                    salvarPreferencia('veiculo', payload.veiculo);
+                    state.formDirty = false;
+                    const _dkOpen = document.getElementById('visit-form')?._draftKey;
+                    if (_dkOpen) { try { localStorage.removeItem(_dkOpen); } catch (e) {} }
+                    const waConfigOpen = getWhatsappConfigForVisit(fechada.tipoVisita);
+                    if (waConfigOpen && waConfigOpen.obrigatorio) await showMandatoryWhatsappModal(waConfigOpen, fechada);
+                    showToast(fechada._pending
+                        ? 'Sem conexão — a Open será fechada quando a conexão voltar.'
+                        : `Open de ${open.dataVisita} fechada: ficou uma visita só.`);
+                    resetSaveButtons();
+                    await navigateTo('visit-detail', { id: open.id });
+                    return;
+                }
+            }
+        }
+
+        // Detecção de duplicata: mesmo cliente na mesma semana (quem acabou
+        // de escolher "Criar visita nova" acima já viu que tem outra).
+        if (payload.cliente && !escolheuVisitaNova) {
             const _vDate = parseDisplayDate(payload.dataVisita);
             if (_vDate) {
                 const _wkStart = new Date(_vDate.getTime());
@@ -3698,6 +3953,7 @@ export async function renderVisitDetailPage(id) {
     const showNav = navIdx >= 0 && navOrder.length > 1;
 
     const podeSinalizar = !!state.canCreateProposalFunil;
+    const openAberta = openEmAberto(visit, listaEmMemoria('visits', 'visits').map(normalizeVisit));
     const temMapa = !!(visit.latitude && visit.longitude);
     const despesasTxt = visit.teveDespesas === 'Sim' ? (formatCurrency(visit.valorDespesas) || 'Sim') : '';
     // Tudo que a visita tem — o que estiver vazio vai só pro "Mais detalhes".
@@ -3746,6 +4002,7 @@ export async function renderVisitDetailPage(id) {
             ].filter(Boolean),
             proximoHtml: proximoDaVisita(agsIniciais),
             acoesHtml: acoesHtml([
+                openAberta ? { id: 'fechar-open', label: 'Fechar Open', icone: '🔒', title: 'Vira Close com a data de hoje, sem criar outra visita' } : null,
                 { id: 'edit-visit', label: 'Editar', icone: actionIcon('edit', 15) },
                 { id: 'visit-agendar', label: 'Agendar retorno', icone: fieldIconSvg('calendar') },
                 { html: vinculoMenu },
@@ -3819,6 +4076,14 @@ export async function renderVisitDetailPage(id) {
     mainContent.querySelectorAll('[data-vf-foto]').forEach((b) => b.addEventListener('click', () => abrirFotoVisita(visit.fotos, Number(b.dataset.vfFoto))));
     document.getElementById('visit-nav-prev')?.addEventListener('click', () => { if (navPrevId) navigateTo('visit-detail', { id: navPrevId }); });
     document.getElementById('visit-nav-next')?.addEventListener('click', () => { if (navNextId) navigateTo('visit-detail', { id: navNextId }); });
+    document.getElementById('fechar-open')?.addEventListener('click', async (event) => {
+        const btn = event.currentTarget;
+        btn.disabled = true;
+        const mudou = await fecharOpenComBotao(visit);
+        if (!_navOk()) return;
+        if (mudou) renderVisitDetailPage(visit.id);
+        else btn.disabled = false;
+    });
     document.getElementById('edit-visit').addEventListener('click', () => {
         // Edita no lugar, sem navegar pra outra "tela" — sem isso o usuário
         // sente que saiu do detalhe da visita pra um formulário separado.

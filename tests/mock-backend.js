@@ -17,7 +17,7 @@ const DEFAULT_RESPONSES = {
     getFunil: () => ({ status: 'success', funil: [], scope: '10d' }),
     getFormData: () => ({
         status: 'success',
-        data: { cidades: [], areasAtuacao: [], potenciaisCliente: [], aplicacoes: [], equipamentos: [], tiposVisita: [], clientes: [], veiculos: [] }
+        data: { cidades: [], areasAtuacao: [], potenciaisCliente: [], aplicacoes: [], equipamentos: [], tiposVisita: [], clientes: [], vendedores: [], tecnicos: [], veiculos: [] }
     }),
     getConfigVersion: () => ({ status: 'success', version: '1' }),
     getAdminData: () => ({
@@ -25,7 +25,7 @@ const DEFAULT_RESPONSES = {
         data: {
             users: [{ nomeVendedor: 'Teste Usuario', emailLogin: 'test@example.com', perfil: 'Admin', gerencia: 'Bauru', ultimoLogin: '' }],
             notifications: [],
-            lookups: { cidades: [], areasAtuacao: [], potenciaisCliente: [], aplicacoes: [], equipamentos: [] }
+            lookups: { cidades: [], areasAtuacao: [], potenciaisCliente: [], aplicacoes: [], equipamentos: [], tecnicos: [] }
         }
     }),
     getEmailConfig: () => ({ status: 'success', data: {} })

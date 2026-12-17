@@ -1,7 +1,7 @@
 import { checkRateLimit } from '../lib/common.js';
 import { readSession } from '../lib/security.js';
 import { handleLogin, handleForgotPassword, handleLoginWithPin, handleSetupPin, handleRemovePin, handleAdminSetPin } from '../lib/handlers/auth.js';
-import { handleGetVisits, handleGetVisitById, handleCreateVisit, handleUpdateVisit, handleDeleteVisit, handleLinkVisitaFunil, handleLinkVisitaProposta, handleToggleSinalizarVisita, handleGetVisitasSinalizadas } from '../lib/handlers/visits.js';
+import { handleGetVisits, handleGetVisitById, handleCreateVisit, handleUpdateVisit, handleDeleteVisit, handleLinkVisitaFunil, handleLinkVisitaProposta, handleToggleSinalizarVisita, handleGetVisitasSinalizadas, handleFecharVisitaOpen } from '../lib/handlers/visits.js';
 import { handleGetProposals, handleGetProposalById, handleCreateProposal, handleUpdateProposal, handleDeleteProposal, handleDeleteProposalBatch, handleMarkPropostaNaoDuplicado } from '../lib/handlers/proposals.js';
 import {
     handleGetFunil, handleGetFunilById, handleCreateFunil, handleUpdateFunil, handleDeleteFunil, handleDeleteFunilBatch, handleDebugFunilHeaders, handleMarkFunilNaoDuplicado
@@ -94,6 +94,7 @@ const HANDLERS = {
     linkVisitaFunil: handleLinkVisitaFunil,
     linkVisitaProposta: handleLinkVisitaProposta,
     toggleSinalizarVisita: handleToggleSinalizarVisita,
+    fecharVisitaOpen: handleFecharVisitaOpen,
     getVisitasSinalizadas: handleGetVisitasSinalizadas,
     getProposals: handleGetProposals,
     getProposalById: handleGetProposalById,

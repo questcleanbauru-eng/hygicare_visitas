@@ -344,6 +344,10 @@ export async function ensureFormData() {
         if (raw) localData = JSON.parse(raw);
         localVersion = localStorage.getItem(versionKey);
     } catch(e) {}
+    // Cópia salva antes da lista de Técnicos existir: a versão do servidor
+    // só muda quando o admin salva alguma lista, então sem isso o aparelho
+    // ficaria com o formData velho (sem técnicos) até lá. Busca de novo uma vez.
+    if (localData && !Array.isArray(localData.tecnicos)) localData = null;
 
     // 3. Tem dados locais → usar IMEDIATAMENTE, verificar versão em background
     if (localData) {
@@ -500,6 +504,7 @@ export function normalizeFormData(data) {
         tiposVisita,
         clientes,
         vendedores: Array.isArray(data.vendedores) ? data.vendedores : [],
+        tecnicos: Array.isArray(data.tecnicos) ? data.tecnicos : [],
         multiTipoVisita: !!data.multiTipoVisita,
         veiculos: data.veiculos || ['Particular', 'Empresa'],
         logoEmpresa: data.logoEmpresa || ''

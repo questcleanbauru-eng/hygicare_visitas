@@ -318,6 +318,7 @@ function fillAdminContent(mainContent, data, emailConfig, options = {}) {
                 ${renderLookupEditor('Aplicações', 'aplicacoes', data.lookups.aplicacoes || [])}
                 ${renderLookupEditor('Equipamentos', 'equipamentos', data.lookups.equipamentos || [])}
                 ${renderLookupEditor('Tipos de Visita', 'tiposVisita', data.lookups.tiposVisita || [])}
+                ${renderLookupEditor('Técnicos (Manutenção)', 'tecnicos', data.lookups.tecnicos || [])}
             </div>
 
             <div class="admin-section adm-extra" style="margin-top:1.25rem">
