@@ -508,19 +508,35 @@ export function hideRefreshIndicator() {
 }
 
 
+// Aviso de envios guardados no aparelho esperando internet. Amarelo com
+// a contagem enquanto houver pendência; quando a fila zera depois de ter
+// tido algo, vira verde "✓ Tudo enviado" por alguns segundos e some.
+let _pendentesAntes = 0;
+let _pendentesTimer = null;
 export function updatePendingSyncBanner(count) {
     let el = document.getElementById('pending-sync-banner');
-    if (!count || count <= 0) {
-        el?.classList.remove('visible');
-        return;
-    }
+    const n = count > 0 ? count : 0;
+    if (!el && n === 0) { _pendentesAntes = 0; return; }
     if (!el) {
         el = document.createElement('div');
         el.id = 'pending-sync-banner';
+        el.setAttribute('role', 'status');
+        el.setAttribute('aria-live', 'polite');
         document.body.appendChild(el);
     }
-    el.innerHTML = `<span class="pending-sync-spinner"></span> ${count} registro${count !== 1 ? 's' : ''} aguardando conexão para sincronizar`;
-    el.classList.add('visible');
+    clearTimeout(_pendentesTimer);
+    if (n > 0) {
+        el.innerHTML = `<span class="pending-sync-spinner"></span> ${n} envio${n !== 1 ? 's' : ''} aguardando internet`;
+        el.classList.remove('is-ok');
+        el.classList.add('visible');
+    } else if (_pendentesAntes > 0) {
+        el.innerHTML = '✓ Tudo enviado';
+        el.classList.add('visible', 'is-ok');
+        _pendentesTimer = setTimeout(() => el.classList.remove('visible', 'is-ok'), 2600);
+    } else {
+        el.classList.remove('visible', 'is-ok');
+    }
+    _pendentesAntes = n;
 }
 
 

@@ -68,11 +68,15 @@ export default async function handler(req, res) {
                 if (!dest.email) continue;
                 const lista = dest.agendamentos;
                 const nomes = lista.slice(0, 3).map((a) => a.cliente || 'Cliente').join(', ');
+                // "Bom dia, Nome!" + a lista do dia (texto do aviso; o resto —
+                // horário, quem recebe, liga/desliga no Admin — igual).
+                const primeiro = String(dest.vendedor || '').trim().split(/\s+/)[0] || '';
+                const nomeBonito = primeiro ? primeiro.charAt(0).toUpperCase() + primeiro.slice(1).toLowerCase() : '';
                 const n = await sendPushOnly(dest.email, {
-                    title: lista.length > 1 ? `📍 ${lista.length} retornos hoje` : '📍 Retorno hoje',
+                    title: `☀️ Bom dia${nomeBonito ? ', ' + nomeBonito : ''}!`,
                     body: lista.length > 1
-                        ? `${nomes}${lista.length > 3 ? ` e mais ${lista.length - 3}` : ''}.`
-                        : `${lista[0].cliente || 'Cliente'}${lista[0].cidade ? ' — ' + lista[0].cidade : ''}${lista[0].observacao ? ': ' + lista[0].observacao : ''}`,
+                        ? `Você tem ${lista.length} retornos hoje: ${nomes}${lista.length > 3 ? ` e mais ${lista.length - 3}` : ''}.`
+                        : `Retorno hoje: ${lista[0].cliente || 'Cliente'}${lista[0].cidade ? ' — ' + lista[0].cidade : ''}${lista[0].observacao ? ': ' + lista[0].observacao : ''}`,
                     page: 'notificacoes', params: { tab: 'hoje' }, tag: 'retorno-hoje-' + hojeLabel
                 });
                 if (n) enviadosHoje++;

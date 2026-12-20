@@ -1,3 +1,4 @@
+import { listaCarregada } from '../utils/inicioExtras.js';
 import { titleCase } from '../utils/format.js';
 import { efeitoVisitaRegistrada, destacarQuandoAparecer, efeitoDiaCompleto } from '../utils/efeitos.js';
 import { datePickerHtml, ligarDatePicker } from '../utils/datePicker.js';
@@ -1281,6 +1282,40 @@ export async function renderVisitsPage() {
 }
 
 
+// Rota do dia (Agenda, só no dia de hoje): os retornos pendentes de hoje
+// — os da própria pessoa; se ela não tiver nenhum (admin olhando a equipe),
+// os que estão na tela — abertos no Google Maps em sequência, saindo de
+// onde a pessoa está. Onde o cliente já teve visita com check-in, usa a
+// localização dela; senão vai pelo nome + cidade.
+function rotaDoDiaHtml(ags) {
+    const pend = (ags || []).filter((a) => /pendente/i.test(String(a.status || 'pendente')));
+    const eu = String(state.currentUser?.name || '').trim().toLowerCase();
+    const meus = pend.filter((a) => String(a.vendedor || '').trim().toLowerCase() === eu);
+    const paradas = (meus.length ? meus : pend).slice(0, 10);
+    if (!paradas.length) return '';
+    const semAcento = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+    const coords = new Map();
+    listaCarregada('visits').forEach((v) => {
+        const lat = v.latitude || v.Latitude; const lng = v.longitude || v.Longitude;
+        const cli = semAcento(v.cliente || v.Cliente);
+        if (lat && lng && cli && !coords.has(cli)) coords.set(cli, `${lat},${lng}`);
+    });
+    const destino = (a) => coords.get(semAcento(a.cliente)) || [a.cliente, a.cidade].filter(Boolean).join(', ');
+    const lista = paradas.map(destino);
+    const ultimo = lista[lista.length - 1];
+    const meio = lista.slice(0, -1);
+    const url = 'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=' + encodeURIComponent(ultimo)
+        + (meio.length ? '&waypoints=' + encodeURIComponent(meio.join('|')) : '');
+    const cidades = [];
+    paradas.forEach((a) => { const c = titleCase(a.cidade || ''); if (c && cidades[cidades.length - 1] !== c) cidades.push(c); });
+    return `<a class="rota-dia" href="${escapeHtml(url)}" target="_blank" rel="noopener">
+        <span class="rota-dia-ico" aria-hidden="true">🗺️</span>
+        <span class="rota-dia-tx"><b>Rota do dia</b><small>${paradas.length} parada${paradas.length > 1 ? 's' : ''}${cidades.length ? ' · ' + escapeHtml(cidades.join(' → ')) : ''}</small>
+            <small class="rota-dia-nomes">${paradas.map((a, i) => `${i + 1}. ${escapeHtml(titleCase(a.cliente || 'Cliente'))}`).join(' · ')}</small></span>
+        <span class="rota-dia-btn">Abrir no Maps</span>
+    </a>`;
+}
+
 export async function renderCalendarPage(options) {
     ensureStyles('visits');
     const mainContent = document.getElementById('main-content');
@@ -2335,6 +2370,7 @@ export async function renderCalendarPage(options) {
                         <h3>${escapeHtml(dateLabelCap)}</h3>
                         <span>${total} registro(s)</span>
                     </div>
+                    ${!diaPassou && new Date(viewYear, viewMonth, day).getTime() === hojeZero.getTime() ? rotaDoDiaHtml(dayAgendamentos) : ''}
                     ${grupo(diaPassou ? 'Retornos vencidos' : 'Retornos', diaPassou ? VENCIDO_COLOR : AGENDAMENTO_COLOR, dayAgendamentos.length, dayAgendamentos.map((a) => agendamentoCardHtml(a, { showDate: diaPassou })).join(''))}
                     ${grupo('Confirmar contrato ativo', CONTRATO_COLOR, dayContratos.length, dayContratos.map(({ c, lem }) => {
                         const pz = prazoConfirmacao(lem);

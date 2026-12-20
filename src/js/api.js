@@ -82,6 +82,17 @@ export async function warmListCaches() {
         await (await import('./pages/funil.js')).getFunil();
     } catch (e) { /* warm-up best-effort — falha aqui não é erro visível */ }
 
+    // Listas chegaram: atualiza os cartões do Início que dependem delas
+    // (sequência de dias, propostas paradas, clientes sem visita, mapa).
+    if (state.currentPage === 'dashboard') {
+        try {
+            const mc = document.getElementById('main-content');
+            const [{ mostrarSequencia }, { desenharCartoesAtencao, listaCarregada }] = await Promise.all([import('./utils/efeitos.js'), import('./utils/inicioExtras.js')]);
+            mostrarSequencia(mc, listaCarregada('visits').map(normalizeVisit), state.currentUser);
+            desenharCartoesAtencao(mc);
+        } catch (e) { /* só visual */ }
+    }
+
     if (prevLoginAt && state.currentPage === 'dashboard') { showLoginNotification(prevLoginAt); }
 }
 

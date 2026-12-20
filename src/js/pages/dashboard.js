@@ -1,3 +1,4 @@
+import { desenharCartoesAtencao, listaCarregada } from '../utils/inicioExtras.js';
 import { contarNumeros, mostrarSequencia } from '../utils/efeitos.js';
 import { state, navigateTo } from '../app.js';
 import { callAPI, loadCache, saveCache, getDashboardData, buildLocalDashboardData, warmListCaches } from '../api.js';
@@ -646,7 +647,8 @@ export function fillDashboard(mainContent, data, user) {
 
     // Números do "Seu dia" contando + cartão da sequência de dias.
     contarNumeros(mainContent);
-    mostrarSequencia(mainContent, [...(state.visits || []).map(normalizeVisit), ...recentVisits], user);
+    mostrarSequencia(mainContent, [...listaCarregada('visits').map(normalizeVisit), ...recentVisits], user);
+    desenharCartoesAtencao(mainContent);
 
     document.getElementById('go-agenda')?.addEventListener('click',    () => navigateTo('calendar'));
     document.getElementById('go-agenda-retornos')?.addEventListener('click', () => navigateTo('calendar', { filter: 'retornos' }));

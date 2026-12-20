@@ -1974,21 +1974,28 @@ input:disabled {
 
 #pending-sync-banner {
     position: fixed;
-    left: 0.75rem;
-    right: 0.75rem;
-    bottom: calc(var(--nav-height) + 0.6rem);
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: calc(var(--nav-height) + 0.6rem + var(--safe-bottom, 0px));
     z-index: var(--z-banner-low);
-    background: #1e293b;
-    color: #fff;
+    width: max-content;
+    max-width: calc(100vw - 1.5rem);
+    background: #fffbeb;
+    color: #92400e;
+    border: 1px solid #fde68a;
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.15);
     border-radius: 999px;
-    padding: 0.5rem 1rem;
-    font-size: 0.76rem;
-    font-weight: 500;
+    padding: 0.45rem 0.95rem;
+    font-size: 0.8rem;
+    font-weight: 600;
     display: none;
     align-items: center;
     justify-content: center;
     gap: 0.5rem;
+    animation: ef-sobe 0.25s ease-out;
 }
+#pending-sync-banner.is-ok { background: #f0fdf4; color: #166534; border-color: #bbf7d0; }
+#pending-sync-banner .pending-sync-spinner { border-color: rgba(245, 158, 11, 0.35); border-top-color: #f59e0b; }
 
 #pending-sync-banner.visible { display: flex; }
 
@@ -2015,7 +2022,7 @@ input:disabled {
 }
 
 @media (min-width: 1024px) {
-    #pending-sync-banner { left: calc(var(--sidebar-w) + 0.75rem); bottom: 1rem; max-width: 360px; margin: 0 auto; }
+    #pending-sync-banner { left: calc(50% + var(--sidebar-w) / 2); bottom: 1rem; }
 }
 
 @media (display-mode: standalone) {
@@ -3962,3 +3969,29 @@ html[data-tema="escuro"] .ef-sequencia p { color: #fb923c; }
 .rpt-hbar-row:nth-child(n+6) .rpt-hbar-fill, .rpt-vbar-col:nth-child(n+6) .rpt-vbar-bar { animation-delay: 0.25s; }
 @keyframes ef-cresce-x { from { transform: scaleX(0); } }
 @keyframes ef-cresce-y { from { transform: scaleY(0); } }
+
+/* Rota do dia (Agenda, hoje) */
+.rota-dia { display: flex; align-items: center; gap: 0.7rem; margin: 0.4rem 0 0.8rem; padding: 0.75rem 0.9rem; border-radius: 14px; text-decoration: none; color: inherit; background: linear-gradient(120deg, #eff6ff, #dbeafe); border: 1px solid #bfdbfe; }
+.rota-dia-ico { font-size: 1.6rem; }
+.rota-dia-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.rota-dia-tx b { font-size: 0.92rem; color: #1e3a8a; }
+.rota-dia-tx small { font-size: 0.75rem; color: #1d4ed8; }
+.rota-dia-tx .rota-dia-nomes { color: #475569; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 0.1rem; }
+.rota-dia-btn { background: #2563eb; color: #fff; border-radius: 10px; padding: 0.55rem 0.75rem; font-weight: 700; font-size: 0.8rem; white-space: nowrap; }
+
+/* Cartões extras do Início (utils/inicioExtras.js) */
+.ie-card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 0.8rem 0.9rem 0.6rem; margin: 0 0 0.75rem; }
+.ie-card h4 { margin: 0 0 0.35rem; font-size: 0.92rem; }
+.ie-row { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; width: 100%; padding: 0.5rem 0.1rem; border: 0; border-top: 1px solid var(--border); background: none; font: inherit; text-align: left; color: inherit; cursor: pointer; }
+.ie-row > span:first-child { min-width: 0; display: flex; flex-direction: column; }
+.ie-row b { font-size: 0.86rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ie-row small { font-size: 0.74rem; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ie-tag { flex-shrink: 0; font-size: 0.72rem; font-weight: 700; padding: 0.15rem 0.5rem; border-radius: 999px; }
+.ie-tag.is-atencao { background: var(--warning-bg); color: #92400e; }
+.ie-tag.is-ruim { background: var(--danger-bg); color: var(--danger); }
+.ie-mais { border: 0; background: none; color: var(--primary); font: inherit; font-weight: 600; font-size: 0.82rem; padding: 0.45rem 0 0.2rem; cursor: pointer; }
+.ie-mapa { height: 260px; border-radius: 12px; overflow: hidden; border: 1px solid var(--border); margin-top: 0.3rem; position: relative; z-index: 0; }
+.ie-legenda { display: flex; flex-wrap: wrap; gap: 0.35rem 0.8rem; font-size: 0.78rem; margin: 0.5rem 0 0.2rem; color: var(--text-muted-strong); }
+.ie-legenda span { display: inline-flex; align-items: center; gap: 0.3rem; }
+.ie-legenda i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.ie-bloco { margin-top: 0.75rem; }
