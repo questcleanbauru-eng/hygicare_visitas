@@ -157,9 +157,11 @@ let _aberturaMostrada = false;
 function mostrarAberturaLogin(root) {
     if (_aberturaMostrada) return;
     _aberturaMostrada = true;
-    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    // "Reduzir movimento" ligado no aparelho: mesma abertura, só que sem a
+    // gota cair, ondas e bolhas — o logo e o nome só aparecem suavemente.
+    const calmo = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     const intro = document.createElement('div');
-    intro.className = 'login-intro';
+    intro.className = 'login-intro' + (calmo ? ' li-calmo' : '');
     intro.setAttribute('aria-hidden', 'true');
     // Gota com uma faixa de brilho recortada no formato dela (passa depois
     // que ela pousa) + faíscas e bolhas de sabão subindo pelo fundo.

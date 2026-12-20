@@ -95,11 +95,34 @@ export async function callAPI(action, payload = {}) {
     if (_READ_ACTIONS.has(action)) {
         const key = action + '|' + (payload.dias ?? '') + '|' + ((payload.user && payload.user.email) || '');
         if (_inflight.has(key)) return _inflight.get(key);
-        const p = _callAPIRaw(action, payload).finally(() => _inflight.delete(key));
+        const p = _comPaciencia(action, payload).finally(() => _inflight.delete(key));
         _inflight.set(key, p);
         return p;
     }
+    if (_ACOES_ENTRAR.has(action)) return _comPaciencia(action, payload);
     return _callAPIRaw(action, payload);
+}
+
+// Cota do Google Sheets: a planilha aceita só um tanto de leituras por
+// minuto pro app inteiro (todos os usuários juntos). Quando estoura, o
+// servidor responde {status:'error', transient:true} — não é erro de
+// verdade, é "espera uns segundos". Pra leituras e pra entrar no app,
+// tenta de novo sozinho (2s, 4s, 8s) antes de mostrar qualquer erro; só
+// se continuar ocupado depois disso a mensagem aparece. Escritas não
+// passam por aqui (já vão pra fila de reenvio em attemptOrQueue).
+const _ACOES_ENTRAR = new Set(['login', 'loginWithPin']);
+const _ESPERAS_COTA_MS = [2000, 4000, 8000];
+async function _comPaciencia(action, payload) {
+    for (let tentativa = 0; ; tentativa++) {
+        const r = await _callAPIRaw(action, payload);
+        if (!(r && r.status === 'error' && r.transient) || tentativa >= _ESPERAS_COTA_MS.length) {
+            if (r && r.status === 'error' && r.transient) {
+                r.message = 'O sistema está com muitos acessos agora. Aguarde um minuto e tente de novo.';
+            }
+            return r;
+        }
+        await new Promise((ok) => setTimeout(ok, _ESPERAS_COTA_MS[tentativa]));
+    }
 }
 
 

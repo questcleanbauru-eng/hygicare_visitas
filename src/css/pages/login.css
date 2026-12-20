@@ -859,3 +859,6 @@
 .li-bolha { position: absolute; bottom: -24px; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, 0.55); background: rgba(255, 255, 255, 0.08); opacity: 0; animation: li-bolha 1.8s ease-in forwards; }
 @keyframes li-bolha { 0% { transform: translateY(0); opacity: 0; } 15% { opacity: 1; } 100% { transform: translateY(-110vh); opacity: 0.2; } }
 .login-intro.is-viajando .li-bolha, .login-intro.is-viajando .li-faisca { transition: opacity 0.25s; opacity: 0 !important; }
+.li-calmo .li-gota { animation: li-sobe 0.5s ease-out both; }
+.li-calmo .li-onda, .li-calmo .li-bolha, .li-calmo .li-faisca, .li-calmo .li-luz { display: none; animation: none; }
+.li-calmo.is-viajando .li-grupo { transition: none; }
