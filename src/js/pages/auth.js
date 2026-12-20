@@ -72,7 +72,10 @@ function loginBrandHtml() {
         </div>`;
 }
 
-export function renderLoginPage() {
+// opts.abertura: mostra a abertura de novo (ao sair da conta) — sem isso
+// ela só roda na primeira vez que o app abre.
+export function renderLoginPage(opts = {}) {
+    if (opts && opts.abertura) _aberturaMostrada = false;
     // Ensure header and nav are hidden — called both via navigateTo and directly on first load
     const _h = document.querySelector('header');
     const _n = document.getElementById('bottom-nav');

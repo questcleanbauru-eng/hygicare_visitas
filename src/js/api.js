@@ -1,6 +1,6 @@
 import { state } from './app.js';
 import { renderLoginPage } from './pages/auth.js';
-import { resetNavCache, renderNavigation } from './utils/ui.js';
+import { resetNavCache, renderNavigation, closeMobileExtraMenu } from './utils/ui.js';
 import { showLoginNotification, showRefreshIndicator, hideRefreshIndicator, showToast, updatePendingSyncBanner } from './utils/dom.js';
 import { normalizeVisit, normalizeProposal } from './utils/format.js';
 import { fillDashboard } from './pages/dashboard.js';
@@ -523,7 +523,11 @@ export function logout() {
     state.sharedVendorFilter = undefined;
     state.currentPage = 'login';
     localStorage.removeItem(STORAGE_KEY);
-    renderLoginPage();
+    // "Sair" fica dentro da gaveta lateral (☰) — fecha ela, senão continuava
+    // aberta por cima da tela de login.
+    try { closeMobileExtraMenu(); } catch (e) { /* sem gaveta nesta tela */ }
+    document.querySelectorAll('.sheet-backdrop.is-on').forEach((b) => b.classList.remove('is-on'));
+    renderLoginPage({ abertura: true });
 }
 
 
