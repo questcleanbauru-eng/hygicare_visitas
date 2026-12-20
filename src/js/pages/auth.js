@@ -157,13 +157,15 @@ export function renderLoginPage(opts = {}) {
 // de "água" em tons de azul varrem a tela em diagonal revelando a tela de
 // entrar — a gota já termina no lugar do logo. Só na primeira vez que o
 // app abre (não ao trocar PIN ↔ senha nem depois de sair) e some com um
-// toque. Com "Reduzir movimento" no aparelho, só um fade.
+// toque.
 let _aberturaMostrada = false;
 const GOTA_D = 'M16 3C16 3 6 15 6 22C6 27.5 10.6 31 16 31C21.4 31 26 27.5 26 22C26 15 16 3 16 3Z';
 function mostrarAberturaLogin(root) {
     if (_aberturaMostrada) return;
     _aberturaMostrada = true;
-    const calmo = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    // Decisão do Bruno (20/12): efeito completo pra todos, mesmo com
+    // "Reduzir movimento" ligado no aparelho.
+    const calmo = false;
     const intro = document.createElement('div');
     intro.className = 'login-abertura' + (calmo ? ' ab-calmo' : '');
     intro.setAttribute('aria-hidden', 'true');
@@ -665,7 +667,9 @@ export async function performLogin(email, password) {
 // carregamento da tela inicial acontece durante o efeito — não fica mais
 // lento do que já era.
 export async function animarEntrada(user, ir) {
-    const calmo = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    // Decisão do Bruno (20/12): efeito completo pra todos, mesmo com
+    // "Reduzir movimento" ligado no aparelho.
+    const calmo = false;
     const card = document.querySelector('.login-form-card');
     const nome = titleCase(String((user && (user.name || user.nomeVendedor)) || '').trim().split(' ')[0] || '');
     const inicial = nome ? nome[0].toUpperCase() : '✓';
@@ -675,6 +679,8 @@ export async function animarEntrada(user, ir) {
         if (badge) badge.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path class="entrada-alca" d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>';
     }
     const espera = (ms) => new Promise((ok) => setTimeout(ok, ms));
+    // Fecha o teclado (no iPhone a barrinha dele ficava por cima do efeito).
+    try { document.activeElement && document.activeElement.blur(); } catch (e) { /* nada */ }
     await espera(calmo ? 150 : 420);
 
     const cortina = document.createElement('div');
@@ -692,8 +698,13 @@ export async function animarEntrada(user, ir) {
     cortina.classList.add('is-cobrindo');
     const inicio = Date.now();
     await espera(calmo ? 250 : 560);   // faixas cobriram a tela
-    try { await ir(); } catch (e) { /* a navegação mostra o próprio erro */ }
+    // A tela inicial começa a abrir por baixo, mas o efeito NÃO espera ela
+    // terminar de buscar os dados (com a planilha lenta isso levava vários
+    // segundos e a pessoa ficava presa no "Bem-vindo"): sai no tempo dele e
+    // a tela inicial mostra o próprio "carregando".
+    const navegando = Promise.resolve().then(ir).catch(() => { /* a navegação mostra o próprio erro */ });
     const resto = (calmo ? 800 : 1500) - (Date.now() - inicio);
+    void navegando;
     if (resto > 0) await espera(resto);
     cortina.classList.add('is-saindo');
     setTimeout(() => cortina.remove(), calmo ? 400 : 750);

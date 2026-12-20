@@ -300,6 +300,8 @@ export const _FORM_PAGES = new Set(['visit-new','visit-edit','proposal-new','pro
 
 
 export async function navigateTo(page, options = {}, _fromPop = false) {
+    // Fundo azul posto no index.html só pra abrir sem tela branca no login.
+    if (page !== 'login' && page !== 'forgot-password') document.documentElement.style.background = '';
     // inPlaceEditActive cobre telas de detalhe que viram formulário "no
     // lugar" (sem trocar state.currentPage) — ex.: editar Visita direto no
     // detalhe. Sem isso, sair pelo menu inferior durante a edição não
