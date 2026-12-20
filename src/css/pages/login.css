@@ -786,3 +786,76 @@
     .admin-notif-table td:nth-child(2) { display: none; }
     .admin-notif-table td:nth-child(3) { flex-shrink: 0; }
 }
+
+/* ── Abertura (mostrarAberturaLogin em auth.js) ───────────────────────── */
+.login-intro {
+    position: fixed; inset: 0; z-index: var(--z-splash);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.35rem;
+    background: linear-gradient(165deg, #0F3A64 0%, #1D6FA8 62%, #3C96D6 100%);
+    color: #fff; cursor: pointer;
+    transition: opacity 0.55s ease, transform 0.55s ease;
+}
+.login-intro.is-saindo { opacity: 0; transform: scale(1.04); pointer-events: none; }
+.li-grupo { display: flex; flex-direction: column; align-items: center; gap: 0.35rem; transform-origin: 50% 0; }
+/* Com o logo de destino no alto (celular): a gota sobe até ele e só depois
+   o fundo da abertura some — sem o "zoom" do fim. */
+.login-intro.is-viajando { transition: opacity 0.4s ease 0.35s; }
+.login-intro.is-viajando.is-saindo { transform: none; }
+.login-intro.is-viajando .li-grupo { transition: transform 0.5s cubic-bezier(0.3, 0.7, 0.2, 1); }
+.login-intro.is-viajando .li-onda { opacity: 0 !important; }
+.li-palco { position: relative; width: 140px; height: 76px; display: flex; align-items: flex-end; justify-content: center; }
+.li-gota {
+    position: relative; z-index: 1; display: block; line-height: 0;
+    transform-origin: 50% 100%;
+    filter: drop-shadow(0 8px 18px rgba(8, 30, 60, 0.35));
+    animation: li-cai 0.62s cubic-bezier(0.55, 0, 0.75, 0.4) both, li-pousa 0.5s 0.62s ease-out forwards;
+}
+.li-onda {
+    position: absolute; left: 50%; bottom: 2px; width: 46px; height: 12px; margin-left: -23px;
+    border: 2px solid rgba(255, 255, 255, 0.75); border-radius: 50%;
+    opacity: 0; animation: li-onda 1s 0.6s ease-out forwards;
+}
+.li-onda-2 { animation-delay: 0.78s; }
+.li-onda-3 { animation-delay: 0.96s; }
+.li-nome { font-size: 1.9rem; font-weight: 700; letter-spacing: -0.03em; margin-top: 0.6rem; animation: li-sobe 0.5s 0.8s ease-out both; }
+.li-tag { font-size: 0.9rem; color: rgba(255, 255, 255, 0.7); animation: li-sobe 0.5s 0.95s ease-out both; }
+
+@keyframes li-cai {
+    0%   { transform: translateY(-60vh) scale(0.7, 1.15); opacity: 0; }
+    15%  { opacity: 1; }
+    100% { transform: translateY(0) scale(0.9, 1.1); opacity: 1; }
+}
+@keyframes li-pousa {
+    0%   { transform: scale(1.25, 0.72); }
+    45%  { transform: scale(0.92, 1.08); }
+    75%  { transform: scale(1.04, 0.97); }
+    100% { transform: scale(1, 1); }
+}
+@keyframes li-onda {
+    0%   { transform: scale(0.4); opacity: 0.9; }
+    100% { transform: scale(4.2); opacity: 0; }
+}
+@keyframes li-sobe {
+    from { transform: translateY(12px); opacity: 0; }
+    to   { transform: none; opacity: 1; }
+}
+
+/* A tela de entrar, por baixo, aparece junto com a saída da abertura:
+   o cartão sobe e o logo/coluna da marca surgem. */
+.login-entrando .login-form-card { opacity: 0; transform: translateY(40px); }
+.login-entrando .login-mobile-logo, .login-entrando .login-brand { opacity: 0; }
+.login-entrando.login-entrou .login-form-card { opacity: 1; transform: none; transition: opacity 0.5s ease 0.1s, transform 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) 0.1s; }
+.login-entrando.login-entrou .login-mobile-logo, .login-entrando.login-entrou .login-brand { opacity: 1; transition: opacity 0.5s ease; }
+
+/* Brilho, faíscas e bolhas da abertura (depois que a gota pousa). */
+.login-intro { overflow: hidden; }
+.li-luz { animation: li-luz 0.6s 1.05s ease-in-out forwards; }
+@keyframes li-luz { from { transform: skewX(-20deg) translateX(0); } to { transform: skewX(-20deg) translateX(52px); } }
+.li-faisca { position: absolute; z-index: 2; color: #fff; font-size: 16px; line-height: 1; opacity: 0; animation: li-faisca 0.7s ease-out forwards; }
+.li-faisca-a { left: 24px; top: 0; animation-delay: 1.15s; }
+.li-faisca-b { right: 26px; top: 14px; font-size: 12px; animation-delay: 1.27s; }
+.li-faisca-c { right: 34px; bottom: 26px; font-size: 10px; animation-delay: 1.4s; }
+@keyframes li-faisca { 0% { opacity: 0; transform: scale(0.2) rotate(0); } 50% { opacity: 1; transform: scale(1.2) rotate(45deg); } 100% { opacity: 0; transform: scale(0.6) rotate(90deg); } }
+.li-bolha { position: absolute; bottom: -24px; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, 0.55); background: rgba(255, 255, 255, 0.08); opacity: 0; animation: li-bolha 1.8s ease-in forwards; }
+@keyframes li-bolha { 0% { transform: translateY(0); opacity: 0; } 15% { opacity: 1; } 100% { transform: translateY(-110vh); opacity: 0.2; } }
+.login-intro.is-viajando .li-bolha, .login-intro.is-viajando .li-faisca { transition: opacity 0.25s; opacity: 0 !important; }

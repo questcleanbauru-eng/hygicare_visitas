@@ -145,6 +145,77 @@ export function renderLoginPage() {
 
     if (mode === 'pin') { wirePinLoginForm(); }
     else { wirePasswordLoginForm(); }
+
+    mostrarAberturaLogin(mainContent);
+}
+
+// Abertura da tela de login: a gota da Hygicare cai, faz ondas na "água",
+// o nome aparece e a tela de entrar sobe por baixo. Só na primeira vez
+// que o app abre (não ao trocar PIN ↔ senha nem depois de sair), some com
+// um toque e não roda pra quem pediu menos movimento no aparelho.
+let _aberturaMostrada = false;
+function mostrarAberturaLogin(root) {
+    if (_aberturaMostrada) return;
+    _aberturaMostrada = true;
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const intro = document.createElement('div');
+    intro.className = 'login-intro';
+    intro.setAttribute('aria-hidden', 'true');
+    // Gota com uma faixa de brilho recortada no formato dela (passa depois
+    // que ela pousa) + faíscas e bolhas de sabão subindo pelo fundo.
+    const gotaComBrilho = `<svg width="64" height="64" viewBox="0 0 32 32" fill="none">
+        <defs>
+            <clipPath id="li-recorte"><path d="M16 3C16 3 6 15 6 22C6 27.5 10.6 31 16 31C21.4 31 26 27.5 26 22C26 15 16 3 16 3Z"/></clipPath>
+            <linearGradient id="li-luz" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0" stop-color="#8FD0F2" stop-opacity="0"/><stop offset=".5" stop-color="#8FD0F2" stop-opacity=".9"/><stop offset="1" stop-color="#8FD0F2" stop-opacity="0"/>
+            </linearGradient>
+        </defs>
+        <path d="M16 3C16 3 6 15 6 22C6 27.5 10.6 31 16 31C21.4 31 26 27.5 26 22C26 15 16 3 16 3Z" fill="white"/>
+        <ellipse cx="12.3" cy="17.5" rx="2.6" ry="4.2" fill="#8FD0F2" opacity=".85" transform="rotate(-25 12.3 17.5)"/>
+        <g clip-path="url(#li-recorte)"><rect class="li-luz" x="-14" y="0" width="12" height="34" fill="url(#li-luz)" transform="skewX(-20)"/></g>
+    </svg>`;
+    const bolhas = Array.from({ length: 9 }, (_, i) => {
+        const t = 10 + (i * 7) % 22;
+        return `<span class="li-bolha" style="left:${8 + i * 10.5}%;width:${t}px;height:${t}px;animation-delay:${(0.6 + (i * 0.13) % 0.9).toFixed(2)}s"></span>`;
+    }).join('');
+    intro.innerHTML = `
+        ${bolhas}
+        <div class="li-grupo">
+            <div class="li-palco">
+                <span class="li-onda"></span><span class="li-onda li-onda-2"></span><span class="li-onda li-onda-3"></span>
+                <span class="li-faisca li-faisca-a">✦</span><span class="li-faisca li-faisca-b">✦</span><span class="li-faisca li-faisca-c">✦</span>
+                <span class="li-gota">${gotaComBrilho}</span>
+            </div>
+            <span class="li-nome">Hygicare</span>
+            <span class="li-tag">App de Visitas</span>
+        </div>`;
+    document.body.appendChild(intro);
+    root.classList.add('login-entrando');
+    let fim = false;
+    const terminar = () => {
+        if (fim) return; fim = true;
+        // No celular o logo da tela de entrar fica no alto: a gota "viaja"
+        // até lá antes de a abertura sumir, pra emendar sem salto.
+        const alvo = root.querySelector('.login-mobile-logo svg');
+        const gota = intro.querySelector('.li-gota svg');
+        const ra = alvo && alvo.getBoundingClientRect();
+        const rg = gota && gota.getBoundingClientRect();
+        if (ra && rg && ra.width > 0) {
+            const k = ra.width / rg.width;
+            const dy = (ra.top + ra.height / 2) - (rg.top + rg.height / 2);
+            const dx = (ra.left + ra.width / 2) - (rg.left + rg.width / 2);
+            const grupo = intro.querySelector('.li-grupo');
+            const rgr = grupo.getBoundingClientRect();
+            grupo.style.transformOrigin = `${rg.left + rg.width / 2 - rgr.left}px ${rg.top + rg.height / 2 - rgr.top}px`;
+            grupo.style.transform = `translate(${dx}px, ${dy}px) scale(${k})`;
+            intro.classList.add('is-viajando');
+        }
+        intro.classList.add('is-saindo');
+        root.classList.add('login-entrou');
+        setTimeout(() => { intro.remove(); root.classList.remove('login-entrando', 'login-entrou'); }, 650);
+    };
+    intro.addEventListener('click', terminar);
+    setTimeout(terminar, 2000);
 }
 
 function passwordLoginFormHtml() {
