@@ -36,7 +36,10 @@ const perfil = () => String(state.currentUser?.profile || '').toLowerCase();
 
 function propostasParadas() {
     return listaCarregada('proposals').map(normalizeProposal)
-        .filter((p) => p.id && !/^(ganh|perd)/i.test(semAcento(p.status)))
+        // Só propostas em aberto: Aguardando, Enviada, Em negociação.
+        // Ganhamos / Perdido / Concluído (e outros status antigos de
+        // fechamento) não contam como "paradas".
+        .filter((p) => p.id && /^(aguardando|enviad|em negocia|negocia)/.test(semAcento(p.status)))
         .map((p) => ({ p, dias: diasDesde(p.atualizacao || p.data) }))
         .filter((x) => x.dias !== null && x.dias > 15)
         .sort((a, b) => b.dias - a.dias);
@@ -62,6 +65,12 @@ function clientesEsquecidos() {
         .sort((a, b) => b.dias - a.dias);
 }
 
+// Setinha pra recolher/abrir cada cartão — lembrada neste aparelho.
+const recolhido = (tipo) => { try { return localStorage.getItem('ie_recolhido_' + tipo) === '1'; } catch (e) { return false; } };
+const cabecalho = (titulo, tipo) => `<button type="button" class="ie-cab" data-ie-toggle="${tipo}" aria-expanded="${!recolhido(tipo)}">
+        <h4>${escapeHtml(titulo)}</h4><span class="ie-seta" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></span>
+    </button>`;
+
 function tag(dias, limite) {
     return `<span class="ie-tag ${dias > limite * 1.5 ? 'is-ruim' : 'is-atencao'}">${dias} dias</span>`;
 }
@@ -77,8 +86,8 @@ export function desenharCartoesAtencao(root) {
 
     const paradas = propostasParadas();
     if (paradas.length) {
-        html += `<section class="ie-card" aria-label="Propostas paradas">
-            <h4>⏳ ${paradas.length} proposta${paradas.length > 1 ? 's' : ''} parada${paradas.length > 1 ? 's' : ''} há mais de 15 dias</h4>
+        html += `<section class="ie-card${recolhido('paradas') ? ' is-recolhido' : ''}" aria-label="Propostas paradas" data-ie-tipo="paradas">
+            ${cabecalho(`⏳ ${paradas.length} proposta${paradas.length > 1 ? 's' : ''} parada${paradas.length > 1 ? 's' : ''} há mais de 15 dias`, 'paradas')}
             ${paradas.slice(0, 3).map(({ p, dias }) => `
                 <button type="button" class="ie-row" data-ie-prop="${escapeHtml(String(p.id))}">
                     <span><b>${escapeHtml(titleCase(p.cliente || 'Cliente'))}</b><small>${escapeHtml([p.foco, p.status, p.atualizacao ? `atualizada em ${p.atualizacao}` : ''].filter(Boolean).join(' · '))}</small></span>
@@ -90,8 +99,8 @@ export function desenharCartoesAtencao(root) {
 
     const esquecidos = clientesEsquecidos();
     if (esquecidos.length) {
-        html += `<section class="ie-card" aria-label="Clientes sem visita">
-            <h4>💤 ${esquecidos.length} cliente${esquecidos.length > 1 ? 's' : ''} sem visita há mais de 60 dias</h4>
+        html += `<section class="ie-card${recolhido('esquecidos') ? ' is-recolhido' : ''}" aria-label="Clientes sem visita" data-ie-tipo="esquecidos">
+            ${cabecalho(`💤 ${esquecidos.length} cliente${esquecidos.length > 1 ? 's' : ''} sem visita há mais de 60 dias`, 'esquecidos')}
             ${esquecidos.slice(0, 3).map(({ v, dias }) => `
                 <button type="button" class="ie-row" data-ie-cli="${escapeHtml(v.cliente)}">
                     <span><b>${escapeHtml(titleCase(v.cliente))}</b><small>${escapeHtml([titleCase(v.cidade || ''), `última visita ${v.dataVisita}`].filter(Boolean).join(' · '))}</small></span>
@@ -107,6 +116,13 @@ export function desenharCartoesAtencao(root) {
     root.querySelector('.ie-bloco')?.remove();
     ancora.insertAdjacentHTML('afterend', html);
 
+    root.querySelectorAll('[data-ie-toggle]').forEach((b) => b.addEventListener('click', () => {
+        const card = b.closest('.ie-card');
+        const fechar = !card.classList.contains('is-recolhido');
+        card.classList.toggle('is-recolhido', fechar);
+        b.setAttribute('aria-expanded', String(!fechar));
+        try { localStorage.setItem('ie_recolhido_' + b.dataset.ieToggle, fechar ? '1' : '0'); } catch (e) { /* nada */ }
+    }));
     root.querySelectorAll('[data-ie-prop]').forEach((b) => b.addEventListener('click', () => navigateTo('proposal-detail', { id: b.dataset.ieProp })));
     root.querySelectorAll('[data-ie-cli]').forEach((b) => b.addEventListener('click', () => navigateTo('cliente-360', { cliente: b.dataset.ieCli })));
     root.querySelectorAll('[data-ie-ir]').forEach((b) => b.addEventListener('click', () => navigateTo(b.dataset.ieIr)));

@@ -3995,3 +3995,10 @@ html[data-tema="escuro"] .ef-sequencia p { color: #fb923c; }
 .ie-legenda span { display: inline-flex; align-items: center; gap: 0.3rem; }
 .ie-legenda i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 .ie-bloco { margin-top: 0.75rem; }
+.ie-cab { display: flex; align-items: center; gap: 0.5rem; width: 100%; padding: 0 0 0.35rem; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.ie-cab h4 { flex: 1; margin: 0; }
+.ie-seta { display: inline-flex; width: 28px; height: 28px; border-radius: 50%; align-items: center; justify-content: center; background: var(--bg); color: var(--text-muted-strong); flex-shrink: 0; transition: transform 0.2s ease; }
+.ie-card.is-recolhido .ie-seta { transform: rotate(-90deg); }
+.ie-card.is-recolhido > :not(.ie-cab) { display: none; }
+.ie-card.is-recolhido { padding-bottom: 0.45rem; }
+.ie-card.is-recolhido .ie-cab { padding-bottom: 0; }
