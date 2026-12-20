@@ -9,6 +9,7 @@ import { renderLoginPage, renderForgotPasswordPage } from './pages/auth.js';
 import { renderDashboard, fillDashboard, loadVisitasSinalizadasCard } from './pages/dashboard.js';
 import { showToast } from './utils/dom.js';
 import { initBottomSheets } from './utils/sheet.js';
+import { initEfeitos, direcaoDaTela } from './utils/efeitos.js';
 
 // Mapeia cada página pro id de nav controlável (Admin → editar usuário →
 // telas escondidas). Página sem entrada aqui (Início, detalhe de cliente,
@@ -345,8 +346,10 @@ export async function navigateTo(page, options = {}, _fromPop = false) {
     const _mc = document.getElementById('main-content');
     if (_mc) {
         _mc.style.cssText = '';
-        _mc.classList.remove('page-entering');
-        requestAnimationFrame(() => _mc.classList.add('page-entering'));
+        _mc.classList.remove('page-entering', 'tela-vai', 'tela-volta');
+        // Abrir detalhe/formulário entra pela direita; voltar, pela esquerda.
+        const _dir = direcaoDaTela(page, _prevPage, _fromPop);
+        requestAnimationFrame(() => { _mc.classList.add('page-entering'); if (_dir) _mc.classList.add(_dir === 'vai' ? 'tela-vai' : 'tela-volta'); });
     }
 
     if (!state.currentUser && page !== 'login' && page !== 'forgot-password') {
@@ -392,6 +395,7 @@ export async function navigateTo(page, options = {}, _fromPop = false) {
         initSidebarToggle();
         initSidebarTooltip();
         initBottomSheets();
+        initEfeitos();
     }
 
     try {

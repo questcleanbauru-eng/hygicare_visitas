@@ -548,8 +548,10 @@ export function setSaving(active, btn, loadingText = 'Salvando...') {
         btn.dataset.originalText = btn.textContent;
         btn.disabled = true;
         btn.innerHTML = `<span class="btn-spinner" aria-hidden="true"></span>${escapeHtml(loadingText)}`;
+        btn.classList.add('is-salvando');
     } else {
         btn.disabled = false;
+        btn.classList.remove('is-salvando');
         btn.textContent = btn.dataset.originalText || 'Salvar';
     }
 }

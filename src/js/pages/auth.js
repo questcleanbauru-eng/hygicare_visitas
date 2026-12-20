@@ -1,3 +1,4 @@
+import { tremer } from '../utils/efeitos.js';
 import { state, navigateTo, peekCampanhaId, peekCampanhaNome, goAfterLogin } from '../app.js';
 import { callAPI, persistUser } from '../api.js';
 import { escapeHtml, titleCase } from '../utils/format.js';
@@ -284,6 +285,7 @@ function wirePasswordLoginForm() {
                     if (manut?.ativa) {
                         errorText.textContent = manut.mensagem || 'Sistema em manutenção. Voltamos em breve.';
                         errorBox.style.display = 'flex';
+            tremer(document.getElementById('login-password')?.closest('.login-field') || errorBox);
                         btn.disabled = false;
                         label.style.display = '';
                         spinner.style.display = 'none';
@@ -305,9 +307,11 @@ function wirePasswordLoginForm() {
             }
             errorText.textContent = result.message || 'Credenciais inválidas.';
             errorBox.style.display = 'flex';
+            tremer(document.getElementById('login-password')?.closest('.login-field') || errorBox);
         } catch (error) {
             errorText.textContent = 'Não foi possível conectar ao servidor.';
             errorBox.style.display = 'flex';
+            tremer(document.getElementById('login-password')?.closest('.login-field') || errorBox);
         }
 
         btn.disabled = false;
@@ -425,7 +429,7 @@ function wirePinLoginForm() {
         label.style.display = busy ? 'none' : '';
         spinner.style.display = busy ? '' : 'none';
     };
-    const showErr = (msg) => { errText.textContent = msg; errBox.style.display = 'flex'; };
+    const showErr = (msg) => { errText.textContent = msg; errBox.style.display = 'flex'; tremer(document.getElementById('pin-boxes')); };
 
     document.getElementById('pin-identifier-toggle')?.addEventListener('click', () => {
         _pinIdentifierMode = _pinIdentifierMode === 'nome' ? 'email' : 'nome';

@@ -1,3 +1,5 @@
+import { titleCase } from '../utils/format.js';
+import { efeitoVisitaRegistrada, destacarQuandoAparecer, efeitoDiaCompleto } from '../utils/efeitos.js';
 import { datePickerHtml, ligarDatePicker } from '../utils/datePicker.js';
 import { state, navigateTo, addDocumentClickListener, clearDocumentClickListeners } from '../app.js';
 import { callAPI, saveCache, loadCache, ensureFormData, getSyncTimestamp, setSyncTimestamp, mergeById, attemptOrQueue } from '../api.js';
@@ -1669,6 +1671,10 @@ export async function renderCalendarPage(options) {
                     // ou retorno que não virou visita) ficava preso nesse
                     // fluxo. Agora é opcional: conclui na hora, e só abre Nova
                     // Visita se a pessoa confirmar que quer registrar.
+                    // Era o último retorno de hoje? Comemora o "dia completo".
+                    const _hoje = formatDateForDisplay(new Date());
+                    const _deHoje = (state.agendamentos || []).filter((x) => x.dataAgendada === _hoje && !/cancel/i.test(String(x.status || '')));
+                    if (agData?.dataAgendada === _hoje && _deHoje.length && _deHoje.every((x) => /conclu/i.test(String(x.status || '')))) efeitoDiaCompleto(_deHoje.length);
                     if (confirm('Retorno concluído! Deseja registrar a visita agora?')) {
                         navigateTo('visit-new', { prefill: { Cliente: agData?.cliente || '', Cidade: agData?.cidade || '' } });
                     } else {
@@ -3463,6 +3469,10 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
             salvarPreferencia('veiculo', payload.veiculo);
             salvarPreferencia('notificar', Array.isArray(payload.notificarUsuarios) ? payload.notificarUsuarios.slice(0, 10) : []);
             state.currentVisit = normalizeVisit(result.visit || createdVisits[0] || payload);
+            if (result.status === 'success') {
+                efeitoVisitaRegistrada(titleCase(payload.cliente || ''));
+                if (state.currentVisit.id) destacarQuandoAparecer(`[data-visit-id="${CSS.escape(String(state.currentVisit.id))}"]`);
+            }
             if (radarClienteId) {
                 // Best-effort, sem garantia transacional com a criação da Visita
                 // acima (mesmo padrão já aceito hoje pro fluxo de Agendamento

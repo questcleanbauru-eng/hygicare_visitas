@@ -1,3 +1,4 @@
+import { contarNumeros, mostrarSequencia } from '../utils/efeitos.js';
 import { state, navigateTo } from '../app.js';
 import { callAPI, loadCache, saveCache, getDashboardData, buildLocalDashboardData, warmListCaches } from '../api.js';
 import { escapeHtml, normalizeVisit, normalizeProposal, calculateDaysFromDisplayDate, visitTypeClass, parseDisplayDate, fieldIconSvg, titleCase } from '../utils/format.js';
@@ -642,6 +643,10 @@ export function fillDashboard(mainContent, data, user) {
 
         ${useClassicInicio() ? renderVisaoGeralSection(data, user, recentProposals, recentVisits, recentFunil) : ''}
     `;
+
+    // Números do "Seu dia" contando + cartão da sequência de dias.
+    contarNumeros(mainContent);
+    mostrarSequencia(mainContent, [...(state.visits || []).map(normalizeVisit), ...recentVisits], user);
 
     document.getElementById('go-agenda')?.addEventListener('click',    () => navigateTo('calendar'));
     document.getElementById('go-agenda-retornos')?.addEventListener('click', () => navigateTo('calendar', { filter: 'retornos' }));

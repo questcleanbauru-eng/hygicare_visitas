@@ -1,3 +1,4 @@
+import { comemorarGanhamos, destacarQuandoAparecer } from '../utils/efeitos.js';
 import { state, navigateTo, goBackOrTo, voltarParaDetalhe } from '../app.js';
 import { callAPI, saveCache, loadCache, ensureFormData, getSyncTimestamp, setSyncTimestamp, mergeById, attemptOrQueue } from '../api.js';
 import {
@@ -1549,6 +1550,7 @@ export async function renderProposalDetailPage(id) {
                 if (state.currentPage === 'proposal-detail' && String(state.currentProposal?.id) === String(proposal.id)) renderProposalDetailPage(proposal.id);
             });
         };
+        if (normStatus(novo) === 'ganhamos') comemorarGanhamos(titleCase(proposal.cliente || ''));
         trocar(novo, () => showToast(`Status alterado para ${novo}`, false, anterior ? () => trocar(anterior, () => showToast(`Status voltou para ${anterior}`, false, null, { sub: proposal.cliente || '' })) : null, { sub: proposal.cliente || '' }));
     });
 
@@ -2125,6 +2127,7 @@ export async function renderProposalCreatePage() {
                     const real = normalizeProposal(result.proposal || optimisticProposal);
                     state.proposals = state.proposals.map(p => String(p.id) === tempPId ? real : p);
                     saveCache('proposals', state.proposals);
+                    if (real.id) destacarQuandoAparecer(`[data-proposal-id="${CSS.escape(String(real.id))}"]`);
                 } else if (result && result.status === 'queued') {
                     state.proposals = state.proposals.map(p => String(p.id) === tempPId ? { ...optimisticProposal, _pending: true } : p);
                     saveCache('proposals', state.proposals);
@@ -2332,6 +2335,7 @@ export function openInlineStatusEditor(pill, proposalId, currentStatus) {
             close();
             if (newStatus === currentStatus) return;
             const idx = state.proposals.findIndex(p => String(p.Id || p.id) === String(proposalId));
+            if (/ganh/i.test(newStatus)) comemorarGanhamos(titleCase(String((idx >= 0 && (state.proposals[idx].cliente || state.proposals[idx].Cliente)) || '')));
             const original = idx >= 0 ? { ...state.proposals[idx] } : null;
             const currentObs = original ? (original.obs || original['Atualizar/OBS'] || original.Obs || '') : '';
             if (idx >= 0) {

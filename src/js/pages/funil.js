@@ -1,3 +1,5 @@
+import { titleCase } from '../utils/format.js';
+import { comemorarGanhamos } from '../utils/efeitos.js';
 import { datePickerHtml, ligarDatePicker } from '../utils/datePicker.js';
 import { state, navigateTo, goBackOrTo, voltarParaDetalhe } from '../app.js';
 import { callAPI, saveCache, loadCache, ensureFormData, getSyncTimestamp, setSyncTimestamp, mergeById, attemptOrQueue } from '../api.js';
@@ -1522,6 +1524,7 @@ function openFunilInlineStatusEditor(pill, funilId, currentStatus) {
             }
             const idx = state.funil.findIndex((item) => String(item.id) === String(funilId));
             const original = idx >= 0 ? { ...state.funil[idx] } : null;
+            if (newStatus === 'CONCLUIDO') comemorarGanhamos(titleCase(String((original && original.cliente) || '')), 'Oportunidade concluída!');
             const nowDisplay = formatDateForDisplay(new Date());
             if (idx >= 0) {
                 state.funil[idx] = { ...state.funil[idx], status: newStatus, atualizacao: nowDisplay, ...(motivoPerda ? { motivoPerda } : {}) };
@@ -2169,6 +2172,7 @@ export async function renderFunilDetailPage(id, _revalidated) {
         };
         const rotulo = (v) => sel.querySelector(`option[value="${CSS.escape(v)}"]`)?.textContent?.trim() || v;
         const rotNovo = rotulo(novo); const rotAnt = anterior ? rotulo(anterior) : '';
+        if (novo === 'CONCLUIDO') comemorarGanhamos(titleCase(f.cliente || ''), 'Oportunidade concluída!');
         trocar(novo, motivoPerda, () => showToast(`Status alterado para ${rotNovo}`, false, anterior ? () => trocar(anterior, motivoAnterior, () => showToast(`Status voltou para ${rotAnt}`, false, null, { sub: f.cliente || '' })) : null, { sub: f.cliente || '' }));
     });
 

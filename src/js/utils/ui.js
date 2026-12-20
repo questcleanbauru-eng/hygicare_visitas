@@ -1,3 +1,4 @@
+import { balancarSino } from './efeitos.js';
 import { state, navigateTo } from '../app.js';
 import { escapeHtml, normalizeVisit, normalizeProposal, normalizeContrato, normalizeManutencao, titleCase, parseDisplayDate, proposalStatusClass } from './format.js';
 import { debounce, showToast } from './dom.js';
@@ -1032,12 +1033,16 @@ export function updateNotificacoesBadge(count) {
     if (notifBtn) {
         let dot = notifBtn.querySelector('.header-notif-dot');
         if (count > 0) {
+            const antes = dot ? parseInt(dot.textContent, 10) || 0 : 0;
             if (!dot) {
                 dot = document.createElement('span');
                 dot.className = 'header-notif-dot';
                 notifBtn.appendChild(dot);
             }
             dot.textContent = count > 99 ? '99+' : String(count);
+            // Chegou notificação nova (o número subiu): o sino balança.
+            if (count > antes && window.__sinoJaContou) balancarSino();
+            window.__sinoJaContou = true;
         } else if (dot) {
             dot.remove();
         }
