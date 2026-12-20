@@ -10,6 +10,7 @@
 !/index.html
 !/sw.js
 !/build.js
+!/tools
 !/package.json
 !/package-lock.json
 !/vercel.json
