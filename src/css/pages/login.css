@@ -787,78 +787,95 @@
     .admin-notif-table td:nth-child(3) { flex-shrink: 0; }
 }
 
+/* ── Efeito ao entrar (animarEntrada em auth.js) ──────────────────────── */
+.entrada-ok .pin-box,
+.entrada-ok input[type="email"], .entrada-ok input[type="password"], .entrada-ok input[type="text"] {
+    border-color: #22c55e !important; background: #f0fdf4 !important; transition: border-color 0.2s, background 0.2s;
+}
+.entrada-ok .pin-lock-badge { background: #dcfce7 !important; color: #16a34a !important; transform: scale(1.08); transition: transform 0.25s cubic-bezier(0.2, 1.6, 0.4, 1), background 0.2s, color 0.2s; }
+.entrada-alca { animation: entrada-abre 0.3s ease-out both; transform-origin: 7px 11px; }
+@keyframes entrada-abre { from { transform: translateY(2px); } to { transform: translateY(-1.5px) rotate(-8deg); } }
+.entrada-ok .pin-box { animation: entrada-pulo 0.35s ease-out both; }
+.entrada-ok .pin-box:nth-child(2) { animation-delay: 0.04s; }
+.entrada-ok .pin-box:nth-child(3) { animation-delay: 0.08s; }
+.entrada-ok .pin-box:nth-child(4) { animation-delay: 0.12s; }
+@keyframes entrada-pulo { 40% { transform: translateY(-5px); } 100% { transform: none; } }
+
+.entrada-ondas { position: fixed; inset: 0; z-index: var(--z-splash); overflow: hidden; display: flex; align-items: center; justify-content: center; color: #fff; pointer-events: none; }
+.entrada-ondas .ab-faixa { transform: rotate(-28deg) translate(110vmax, 120vmax); }
+.entrada-ondas.is-cobrindo .ab-faixa { animation: ab-entra 0.45s cubic-bezier(0.55, 0, 0.35, 1) forwards; }
+.entrada-ondas.is-cobrindo .ab-faixa-2 { animation-delay: 0.06s; }
+.entrada-ondas.is-cobrindo .ab-faixa-3 { animation-delay: 0.12s; }
+.entrada-ondas.is-saindo .ab-faixa { animation: ab-sai 0.45s cubic-bezier(0.55, 0, 0.35, 1) forwards; transform: rotate(-28deg); }
+.entrada-ondas.is-saindo .ab-faixa-2 { animation-delay: 0.07s; }
+.entrada-ondas.is-saindo .ab-faixa-1 { animation-delay: 0.14s; }
+.entrada-ondas .entrada-conteudo { position: relative; z-index: 3; }
+.entrada-ondas.is-saindo .entrada-conteudo { opacity: 0; transform: translate(-30px, -30px); transition: opacity 0.25s ease, transform 0.4s ease; }
+.entrada-ondas.is-calmo .ab-faixa { display: none; }
+.entrada-ondas.is-calmo { background: #0F3A64; animation: entrada-fade 0.2s ease both; }
+.entrada-ondas.is-calmo.is-saindo { opacity: 0; transition: opacity 0.35s; }
+.entrada-conteudo { text-align: center; }
+.entrada-avatar {
+    width: 76px; height: 76px; border-radius: 50%; margin: 0 auto 1rem;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 2rem; font-weight: 700;
+    background: rgba(255, 255, 255, 0.16); border: 3px solid rgba(255, 255, 255, 0.35);
+    animation: entrada-sobe 0.45s 0.42s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+.entrada-ola { margin: 0; font-size: 1.6rem; font-weight: 700; letter-spacing: -0.02em; animation: entrada-sobe 0.45s 0.52s ease-out both; }
+.entrada-sub { margin: 0.35rem 0 0; font-size: 0.9rem; color: rgba(255, 255, 255, 0.72); animation: entrada-sobe 0.45s 0.62s ease-out both; }
+@keyframes entrada-sobe { from { opacity: 0; transform: translateY(14px) scale(0.96); } to { opacity: 1; transform: none; } }
+.entrada-ondas.is-calmo .entrada-avatar, .entrada-ondas.is-calmo .entrada-ola, .entrada-ondas.is-calmo .entrada-sub { animation: entrada-fade 0.3s ease both; }
+
 /* ── Abertura (mostrarAberturaLogin em auth.js) ───────────────────────── */
-.login-intro {
-    position: fixed; inset: 0; z-index: var(--z-splash);
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.35rem;
-    background: linear-gradient(165deg, #0F3A64 0%, #1D6FA8 62%, #3C96D6 100%);
-    color: #fff; cursor: pointer;
-    transition: opacity 0.55s ease, transform 0.55s ease;
+.login-abertura { position: fixed; inset: 0; z-index: var(--z-splash); overflow: hidden; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.ab-fundo { position: absolute; inset: 0; background: linear-gradient(165deg, #0F3A64 0%, #1D6FA8 62%, #3C96D6 100%); }
+.ab-grupo {
+    position: relative; display: flex; align-items: center; gap: 0.7rem; z-index: 3;
+    transition: transform 0.75s cubic-bezier(0.65, 0, 0.25, 1);
 }
-.login-intro.is-saindo { opacity: 0; transform: scale(1.04); pointer-events: none; }
-.li-grupo { display: flex; flex-direction: column; align-items: center; gap: 0.35rem; transform-origin: 50% 0; }
-/* Com o logo de destino no alto (celular): a gota sobe até ele e só depois
-   o fundo da abertura some — sem o "zoom" do fim. */
-.login-intro.is-viajando { transition: opacity 0.4s ease 0.35s; }
-.login-intro.is-viajando.is-saindo { transform: none; }
-.login-intro.is-viajando .li-grupo { transition: transform 0.5s cubic-bezier(0.3, 0.7, 0.2, 1); }
-.login-intro.is-viajando .li-onda { opacity: 0 !important; }
-.li-palco { position: relative; width: 140px; height: 76px; display: flex; align-items: flex-end; justify-content: center; }
-.li-gota {
-    position: relative; z-index: 1; display: block; line-height: 0;
-    transform-origin: 50% 100%;
-    filter: drop-shadow(0 8px 18px rgba(8, 30, 60, 0.35));
-    animation: li-cai 0.62s cubic-bezier(0.55, 0, 0.75, 0.4) both, li-pousa 0.5s 0.62s ease-out forwards;
-}
-.li-onda {
-    position: absolute; left: 50%; bottom: 2px; width: 46px; height: 12px; margin-left: -23px;
-    border: 2px solid rgba(255, 255, 255, 0.75); border-radius: 50%;
-    opacity: 0; animation: li-onda 1s 0.6s ease-out forwards;
-}
-.li-onda-2 { animation-delay: 0.78s; }
-.li-onda-3 { animation-delay: 0.96s; }
-.li-nome { font-size: 1.9rem; font-weight: 700; letter-spacing: -0.03em; margin-top: 0.6rem; animation: li-sobe 0.5s 0.8s ease-out both; }
-.li-tag { font-size: 0.9rem; color: rgba(255, 255, 255, 0.7); animation: li-sobe 0.5s 0.95s ease-out both; }
+.ab-gota { display: block; overflow: visible; filter: drop-shadow(0 8px 18px rgba(8, 30, 60, 0.35)); animation: ab-ajeita 1.4s 0.1s cubic-bezier(0.3, 0.7, 0.3, 1) both; }
+.ab-metade { transform-box: fill-box; }
+.ab-esq { transform-origin: 100% 50%; animation: ab-esq 0.7s 0.15s cubic-bezier(0.25, 0.9, 0.35, 1.15) both; }
+.ab-dir { transform-origin: 0% 50%; animation: ab-dir 0.7s 0.22s cubic-bezier(0.25, 0.9, 0.35, 1.15) both; }
+.ab-reflexo { opacity: 0; animation: ab-aparece 0.3s 0.8s ease-out forwards; }
+@keyframes ab-esq { from { transform: translate(-70px, 40px) rotate(-140deg) scale(0.4); opacity: 0; } 30% { opacity: 1; } to { transform: none; opacity: 1; } }
+@keyframes ab-dir { from { transform: translate(70px, -40px) rotate(140deg) scale(0.4); opacity: 0; } 30% { opacity: 1; } to { transform: none; opacity: 1; } }
+@keyframes ab-aparece { to { opacity: 0.85; } }
+/* A gota começa no centro da tela e anda um pouco pra esquerda quando o nome entra. */
+@keyframes ab-ajeita { 0%, 55% { transform: translateX(76px) rotate(-12deg); } 70% { transform: translateX(76px) rotate(4deg); } 100% { transform: none; } }
+.ab-nome { display: inline-flex; color: #fff; font-size: 2rem; font-weight: 700; letter-spacing: -0.03em; white-space: nowrap; }
+.ab-nome span { display: inline-block; opacity: 0; transform: translateX(-8px); animation: ab-letra 0.35s ease-out forwards; }
+@keyframes ab-letra { to { opacity: 1; transform: none; } }
 
-@keyframes li-cai {
-    0%   { transform: translateY(-60vh) scale(0.7, 1.15); opacity: 0; }
-    15%  { opacity: 1; }
-    100% { transform: translateY(0) scale(0.9, 1.1); opacity: 1; }
+/* Faixas de "água" que varrem a tela em diagonal (de baixo à direita pra
+   cima à esquerda), cada uma num tom da marca. */
+.ab-faixa {
+    position: absolute; z-index: 2; left: -60vmax; top: -60vmax; width: 220vmax; height: 220vmax;
+    border-radius: 42% 58% 46% 54%;
+    transform: rotate(-28deg) translate(110vmax, 120vmax);
+    pointer-events: none;
 }
-@keyframes li-pousa {
-    0%   { transform: scale(1.25, 0.72); }
-    45%  { transform: scale(0.92, 1.08); }
-    75%  { transform: scale(1.04, 0.97); }
-    100% { transform: scale(1, 1); }
-}
-@keyframes li-onda {
-    0%   { transform: scale(0.4); opacity: 0.9; }
-    100% { transform: scale(4.2); opacity: 0; }
-}
-@keyframes li-sobe {
-    from { transform: translateY(12px); opacity: 0; }
-    to   { transform: none; opacity: 1; }
-}
+.ab-faixa-1 { background: #8FD0F2; }
+.ab-faixa-2 { background: #3C96D6; }
+.ab-faixa-3 { background: #0F3A64; }
+/* Entram em sequência (claro → médio → escuro) até cobrir a tela; aí o
+   fundo da abertura sai por baixo e elas saem na ordem inversa, revelando
+   a tela de entrar. */
+.is-varrendo .ab-faixa { animation: ab-entra 0.42s cubic-bezier(0.55, 0, 0.35, 1) forwards; }
+.is-varrendo .ab-faixa-2 { animation-delay: 0.06s; }
+.is-varrendo .ab-faixa-3 { animation-delay: 0.12s; }
+.is-revelando .ab-faixa { animation: ab-sai 0.42s cubic-bezier(0.55, 0, 0.35, 1) forwards; transform: rotate(-28deg); }
+.is-revelando .ab-faixa-3 { animation-delay: 0s; }
+.is-revelando .ab-faixa-2 { animation-delay: 0.06s; }
+.is-revelando .ab-faixa-1 { animation-delay: 0.12s; }
+@keyframes ab-entra { from { transform: rotate(-28deg) translate(110vmax, 120vmax); } to { transform: rotate(-28deg) translate(0, 0); } }
+@keyframes ab-sai { from { transform: rotate(-28deg) translate(0, 0); } to { transform: rotate(-28deg) translate(-125vmax, -135vmax); } }
+.is-varrendo .ab-nome { opacity: 0; transition: opacity 0.25s; }
+.is-revelando .ab-fundo { opacity: 0; }
+.is-revelando .ab-grupo { opacity: 0; transition: transform 0.75s cubic-bezier(0.65, 0, 0.25, 1), opacity 0.3s ease 0.45s; }
 
-/* A tela de entrar, por baixo, aparece junto com a saída da abertura:
-   o cartão sobe e o logo/coluna da marca surgem. */
-.login-entrando .login-form-card { opacity: 0; transform: translateY(40px); }
-.login-entrando .login-mobile-logo, .login-entrando .login-brand { opacity: 0; }
-.login-entrando.login-entrou .login-form-card { opacity: 1; transform: none; transition: opacity 0.5s ease 0.1s, transform 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) 0.1s; }
-.login-entrando.login-entrou .login-mobile-logo, .login-entrando.login-entrou .login-brand { opacity: 1; transition: opacity 0.5s ease; }
-
-/* Brilho, faíscas e bolhas da abertura (depois que a gota pousa). */
-.login-intro { overflow: hidden; }
-.li-luz { animation: li-luz 0.6s 1.05s ease-in-out forwards; }
-@keyframes li-luz { from { transform: skewX(-20deg) translateX(0); } to { transform: skewX(-20deg) translateX(52px); } }
-.li-faisca { position: absolute; z-index: 2; color: #fff; font-size: 16px; line-height: 1; opacity: 0; animation: li-faisca 0.7s ease-out forwards; }
-.li-faisca-a { left: 24px; top: 0; animation-delay: 1.15s; }
-.li-faisca-b { right: 26px; top: 14px; font-size: 12px; animation-delay: 1.27s; }
-.li-faisca-c { right: 34px; bottom: 26px; font-size: 10px; animation-delay: 1.4s; }
-@keyframes li-faisca { 0% { opacity: 0; transform: scale(0.2) rotate(0); } 50% { opacity: 1; transform: scale(1.2) rotate(45deg); } 100% { opacity: 0; transform: scale(0.6) rotate(90deg); } }
-.li-bolha { position: absolute; bottom: -24px; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, 0.55); background: rgba(255, 255, 255, 0.08); opacity: 0; animation: li-bolha 1.8s ease-in forwards; }
-@keyframes li-bolha { 0% { transform: translateY(0); opacity: 0; } 15% { opacity: 1; } 100% { transform: translateY(-110vh); opacity: 0.2; } }
-.login-intro.is-viajando .li-bolha, .login-intro.is-viajando .li-faisca { transition: opacity 0.25s; opacity: 0 !important; }
-.li-calmo .li-gota { animation: li-sobe 0.5s ease-out both; }
-.li-calmo .li-onda, .li-calmo .li-bolha, .li-calmo .li-faisca, .li-calmo .li-luz { display: none; animation: none; }
-.li-calmo.is-viajando .li-grupo { transition: none; }
+.ab-calmo .ab-metade, .ab-calmo .ab-gota, .ab-calmo .ab-nome span, .ab-calmo .ab-reflexo { animation: ab-fade 0.4s ease-out both; }
+.ab-calmo .ab-faixa { display: none; }
+.ab-calmo.is-revelando { opacity: 0; transition: opacity 0.4s; }
+@keyframes ab-fade { from { opacity: 0; } to { opacity: 1; } }

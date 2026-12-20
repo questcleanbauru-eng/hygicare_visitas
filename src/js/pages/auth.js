@@ -149,75 +149,58 @@ export function renderLoginPage() {
     mostrarAberturaLogin(mainContent);
 }
 
-// Abertura da tela de login: a gota da Hygicare cai, faz ondas na "água",
-// o nome aparece e a tela de entrar sobe por baixo. Só na primeira vez
-// que o app abre (não ao trocar PIN ↔ senha nem depois de sair), some com
-// um toque e não roda pra quem pediu menos movimento no aparelho.
+// Abertura da tela de login: as duas metades da gota da Hygicare entram
+// girando e se juntam, o nome aparece letra por letra ao lado, e faixas
+// de "água" em tons de azul varrem a tela em diagonal revelando a tela de
+// entrar — a gota já termina no lugar do logo. Só na primeira vez que o
+// app abre (não ao trocar PIN ↔ senha nem depois de sair) e some com um
+// toque. Com "Reduzir movimento" no aparelho, só um fade.
 let _aberturaMostrada = false;
+const GOTA_D = 'M16 3C16 3 6 15 6 22C6 27.5 10.6 31 16 31C21.4 31 26 27.5 26 22C26 15 16 3 16 3Z';
 function mostrarAberturaLogin(root) {
     if (_aberturaMostrada) return;
     _aberturaMostrada = true;
-    // "Reduzir movimento" ligado no aparelho: mesma abertura, só que sem a
-    // gota cair, ondas e bolhas — o logo e o nome só aparecem suavemente.
     const calmo = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     const intro = document.createElement('div');
-    intro.className = 'login-intro' + (calmo ? ' li-calmo' : '');
+    intro.className = 'login-abertura' + (calmo ? ' ab-calmo' : '');
     intro.setAttribute('aria-hidden', 'true');
-    // Gota com uma faixa de brilho recortada no formato dela (passa depois
-    // que ela pousa) + faíscas e bolhas de sabão subindo pelo fundo.
-    const gotaComBrilho = `<svg width="64" height="64" viewBox="0 0 32 32" fill="none">
-        <defs>
-            <clipPath id="li-recorte"><path d="M16 3C16 3 6 15 6 22C6 27.5 10.6 31 16 31C21.4 31 26 27.5 26 22C26 15 16 3 16 3Z"/></clipPath>
-            <linearGradient id="li-luz" x1="0" y1="0" x2="1" y2="0">
-                <stop offset="0" stop-color="#8FD0F2" stop-opacity="0"/><stop offset=".5" stop-color="#8FD0F2" stop-opacity=".9"/><stop offset="1" stop-color="#8FD0F2" stop-opacity="0"/>
-            </linearGradient>
-        </defs>
-        <path d="M16 3C16 3 6 15 6 22C6 27.5 10.6 31 16 31C21.4 31 26 27.5 26 22C26 15 16 3 16 3Z" fill="white"/>
-        <ellipse cx="12.3" cy="17.5" rx="2.6" ry="4.2" fill="#8FD0F2" opacity=".85" transform="rotate(-25 12.3 17.5)"/>
-        <g clip-path="url(#li-recorte)"><rect class="li-luz" x="-14" y="0" width="12" height="34" fill="url(#li-luz)" transform="skewX(-20)"/></g>
-    </svg>`;
-    const bolhas = Array.from({ length: 9 }, (_, i) => {
-        const t = 10 + (i * 7) % 22;
-        return `<span class="li-bolha" style="left:${8 + i * 10.5}%;width:${t}px;height:${t}px;animation-delay:${(0.6 + (i * 0.13) % 0.9).toFixed(2)}s"></span>`;
-    }).join('');
     intro.innerHTML = `
-        ${bolhas}
-        <div class="li-grupo">
-            <div class="li-palco">
-                <span class="li-onda"></span><span class="li-onda li-onda-2"></span><span class="li-onda li-onda-3"></span>
-                <span class="li-faisca li-faisca-a">✦</span><span class="li-faisca li-faisca-b">✦</span><span class="li-faisca li-faisca-c">✦</span>
-                <span class="li-gota">${gotaComBrilho}</span>
-            </div>
-            <span class="li-nome">Hygicare</span>
-            <span class="li-tag">App de Visitas</span>
+        <div class="ab-fundo"></div>
+        <span class="ab-faixa ab-faixa-1"></span><span class="ab-faixa ab-faixa-2"></span><span class="ab-faixa ab-faixa-3"></span>
+        <div class="ab-grupo">
+            <svg class="ab-gota" width="56" height="56" viewBox="0 0 32 32" fill="none">
+                <path class="ab-metade ab-esq" d="M16 3C16 3 6 15 6 22C6 27.5 10.6 31 16 31L16 3Z" fill="white"/>
+                <path class="ab-metade ab-dir" d="M16 3C16 3 26 15 26 22C26 27.5 21.4 31 16 31L16 3Z" fill="#EAF6FD"/>
+                <ellipse class="ab-reflexo" cx="12.3" cy="17.5" rx="2.6" ry="4.2" fill="#8FD0F2" opacity=".85" transform="rotate(-25 12.3 17.5)"/>
+            </svg>
+            <span class="ab-nome">${'Hygicare'.split('').map((c, i) => `<span style="animation-delay:${(0.95 + i * 0.045).toFixed(3)}s">${c}</span>`).join('')}</span>
         </div>`;
     document.body.appendChild(intro);
     root.classList.add('login-entrando');
     let fim = false;
     const terminar = () => {
         if (fim) return; fim = true;
-        // No celular o logo da tela de entrar fica no alto: a gota "viaja"
-        // até lá antes de a abertura sumir, pra emendar sem salto.
+        // A gota viaja até o logo da tela de entrar (celular) enquanto as
+        // faixas varrem a tela; o nome ao lado some (o de baixo do logo
+        // aparece no lugar).
         const alvo = root.querySelector('.login-mobile-logo svg');
-        const gota = intro.querySelector('.li-gota svg');
+        const gota = intro.querySelector('.ab-gota');
         const ra = alvo && alvo.getBoundingClientRect();
         const rg = gota && gota.getBoundingClientRect();
-        if (ra && rg && ra.width > 0) {
-            const k = ra.width / rg.width;
-            const dy = (ra.top + ra.height / 2) - (rg.top + rg.height / 2);
-            const dx = (ra.left + ra.width / 2) - (rg.left + rg.width / 2);
-            const grupo = intro.querySelector('.li-grupo');
+        const grupo = intro.querySelector('.ab-grupo');
+        if (ra && rg && ra.width > 0 && !calmo) {
             const rgr = grupo.getBoundingClientRect();
             grupo.style.transformOrigin = `${rg.left + rg.width / 2 - rgr.left}px ${rg.top + rg.height / 2 - rgr.top}px`;
-            grupo.style.transform = `translate(${dx}px, ${dy}px) scale(${k})`;
-            intro.classList.add('is-viajando');
+            grupo.style.transform = `translate(${(ra.left + ra.width / 2) - (rg.left + rg.width / 2)}px, ${(ra.top + ra.height / 2) - (rg.top + rg.height / 2)}px) scale(${ra.width / rg.width})`;
         }
-        intro.classList.add('is-saindo');
-        root.classList.add('login-entrou');
-        setTimeout(() => { intro.remove(); root.classList.remove('login-entrando', 'login-entrou'); }, 650);
+        intro.classList.add('is-varrendo');
+        // Faixas cobrem a tela (~0,6s): o fundo da abertura sai por baixo
+        // delas, e quando elas passam a tela de entrar já está ali.
+        setTimeout(() => { intro.classList.add('is-revelando'); root.classList.add('login-entrou'); }, calmo ? 0 : 560);
+        setTimeout(() => { intro.remove(); root.classList.remove('login-entrando', 'login-entrou'); }, calmo ? 500 : 1300);
     };
     intro.addEventListener('click', terminar);
-    setTimeout(terminar, 2000);
+    setTimeout(terminar, calmo ? 900 : 1650);
 }
 
 function passwordLoginFormHtml() {
@@ -312,7 +295,7 @@ function wirePasswordLoginForm() {
                 } else {
                     await maybeOfferPinSetup(acctEmail);
                 }
-                await goAfterLogin();
+                await animarEntrada(result.userData, goAfterLogin);
                 return;
             }
             errorText.textContent = result.message || 'Credenciais inválidas.';
@@ -488,7 +471,7 @@ function wirePinLoginForm() {
                 setPinEmail(result.userData.email || (byNome ? '' : identifier));
                 state.currentUser = { ...result.userData, accessToken: result.accessToken };
                 persistUser(state.currentUser);
-                await goAfterLogin();
+                await animarEntrada(result.userData, goAfterLogin);
                 return;
             }
             setBusy(false); submitting = false;
@@ -670,3 +653,45 @@ export async function performLogin(email, password) {
     }
 }
 
+
+
+// Efeito ao entrar (mesma linguagem da abertura): o cadeado abre e os
+// campos ficam verdes, faixas de "água" em tons de azul varrem a tela em
+// diagonal e param cobrindo tudo com "Bem-vindo, Nome!"; a tela inicial
+// carrega por baixo e as faixas saem na ordem inversa revelando ela. O
+// carregamento da tela inicial acontece durante o efeito — não fica mais
+// lento do que já era.
+export async function animarEntrada(user, ir) {
+    const calmo = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    const card = document.querySelector('.login-form-card');
+    const nome = titleCase(String((user && (user.name || user.nomeVendedor)) || '').trim().split(' ')[0] || '');
+    const inicial = nome ? nome[0].toUpperCase() : '✓';
+    const badge = card && card.querySelector('.pin-lock-badge');
+    if (card) {
+        card.classList.add('entrada-ok');
+        if (badge) badge.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path class="entrada-alca" d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>';
+    }
+    const espera = (ms) => new Promise((ok) => setTimeout(ok, ms));
+    await espera(calmo ? 150 : 420);
+
+    const cortina = document.createElement('div');
+    cortina.className = 'entrada-ondas' + (calmo ? ' is-calmo' : '');
+    cortina.setAttribute('aria-hidden', 'true');
+    cortina.innerHTML = `
+        <span class="ab-faixa ab-faixa-1"></span><span class="ab-faixa ab-faixa-2"></span><span class="ab-faixa ab-faixa-3"></span>
+        <div class="entrada-conteudo">
+            <div class="entrada-avatar">${escapeHtml(inicial)}</div>
+            <p class="entrada-ola">${nome ? `Bem-vindo, ${escapeHtml(nome)}!` : 'Bem-vindo!'}</p>
+            <p class="entrada-sub">Preparando seu dia…</p>
+        </div>`;
+    document.body.appendChild(cortina);
+    void cortina.offsetWidth;
+    cortina.classList.add('is-cobrindo');
+    const inicio = Date.now();
+    await espera(calmo ? 250 : 560);   // faixas cobriram a tela
+    try { await ir(); } catch (e) { /* a navegação mostra o próprio erro */ }
+    const resto = (calmo ? 800 : 1500) - (Date.now() - inicio);
+    if (resto > 0) await espera(resto);
+    cortina.classList.add('is-saindo');
+    setTimeout(() => cortina.remove(), calmo ? 400 : 750);
+}
