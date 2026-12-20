@@ -12,7 +12,8 @@ import {
     debounce, renderDetailRow, actionIcon, showToast, renderSimpleOptions,
     initializeSearchableInput, showRefreshIndicator, hideRefreshIndicator, skeletonDetail,
     loadingState, addScrollTop, shareWhatsApp, wireYearSelect, setSaving, preventEnterSubmit,
-    wireMultiCheckFilter, syncMultiCheckFilterLabel
+    wireMultiCheckFilter, syncMultiCheckFilterLabel,
+    emptyStateHtml
 } from '../utils/dom.js';
 import { initPullToRefresh, renderBreadcrumb, updateProposalsBadge, ensureStyles, initSearchBarAutoHide, NAV_ICON_SVG } from '../utils/ui.js';
 import { trackUpdate, getSummaryCount, openSummaryModal } from '../utils/updateSummary.js';
@@ -406,7 +407,20 @@ export function fillProposalsContent(mainContent, proposals) {
             state.combinedCampaignProposalScope = [];
             lastFilteredProposals = [];
             if (countLabelP) countLabelP.innerHTML = '';
-            container.innerHTML = `<div class="empty-state"><span class="empty-state-icon">🔍</span><p>Nenhuma proposta para os filtros selecionados.</p></div>`;
+            const buscaTxt = document.getElementById('pf-search')?.value.trim() || '';
+            const temFiltros = !document.getElementById('proposal-filter-chips')?.hidden;
+            container.innerHTML = emptyStateHtml({
+                titulo: buscaTxt ? `Nenhuma proposta para “${buscaTxt}”` : 'Nenhuma proposta com esses filtros',
+                texto: buscaTxt ? 'Confira a grafia ou tente só um pedaço do nome do cliente.' : 'Tente tirar algum filtro para ver mais propostas.',
+                botoes: [
+                    buscaTxt && { id: 'pe-limpar-busca', label: 'Limpar busca' },
+                    temFiltros && { id: 'pe-limpar-filtros', label: 'Limpar filtros' },
+                    state.canCreateProposalFunil && { id: 'pe-nova', label: '+ Nova proposta', primario: true }
+                ].filter(Boolean)
+            });
+            document.getElementById('pe-limpar-busca')?.addEventListener('click', () => { const el = document.getElementById('pf-search'); if (el) { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); el.focus(); } });
+            document.getElementById('pe-limpar-filtros')?.addEventListener('click', () => document.getElementById('proposal-filter-clear')?.click());
+            document.getElementById('pe-nova')?.addEventListener('click', () => navigateTo('proposal-new'));
             return;
         }
 
@@ -623,7 +637,7 @@ export function fillProposalsContent(mainContent, proposals) {
         container.querySelector('#proposal-sel-delete')?.addEventListener('click', async (e) => {
             const ids = Array.from(selectedIds);
             if (!ids.length) return;
-            if (!confirm(`Apagar ${ids.length} proposta(s)? Essa ação não pode ser desfeita.`)) return;
+            if (!(await confirmar({ titulo: `Apagar ${ids.length} proposta(s)?`, texto: 'Essa ação não pode ser desfeita.', botao: 'Apagar' }))) return;
             const btn = e.currentTarget;
             setSaving(true, btn, 'Apagando...');
             const r = await callAPI('deleteProposalBatch', { ids, user: state.currentUser })
@@ -1519,17 +1533,23 @@ export async function renderProposalDetailPage(id) {
             if (!ok) { sel.value = proposal.status; return; }
         }
         sel.disabled = true;
-        let primeira = true;
+        const anterior = proposal.status;
         // onDone roda já no otimista e de novo se der erro (com o valor
         // anterior restaurado em state.proposals) — redesenha nos dois casos.
-        applyProposalQuickPatch(proposal, { status: novo, obs: proposal.obs }, () => {
-            const eh = (x) => String(x.Id || x.id) === String(proposal.id);
-            const atual = (state.proposals || []).find(eh);
-            if (atual) patchCaches(['proposals_all'], eh, { status: atual.status || atual.Status, Status: atual.Status || atual.status, atualizacao: atual.atualizacao || atual.Atualizacao, Atualizacao: atual.Atualizacao || atual.atualizacao });
-            if (primeira) showToast('Status atualizado.');
-            primeira = false;
-            if (state.currentPage === 'proposal-detail' && String(state.currentProposal?.id) === String(proposal.id)) renderProposalDetailPage(proposal.id);
-        });
+        // "Desfazer" no aviso grava de volta o status anterior (mesmo
+        // salvamento, só que com o valor de antes).
+        const trocar = (valor, aviso) => {
+            let primeira = true;
+            applyProposalQuickPatch(proposal, { status: valor, obs: proposal.obs }, () => {
+                const eh = (x) => String(x.Id || x.id) === String(proposal.id);
+                const atual = (state.proposals || []).find(eh);
+                if (atual) patchCaches(['proposals_all'], eh, { status: atual.status || atual.Status, Status: atual.Status || atual.status, atualizacao: atual.atualizacao || atual.Atualizacao, Atualizacao: atual.Atualizacao || atual.atualizacao });
+                if (primeira) aviso();
+                primeira = false;
+                if (state.currentPage === 'proposal-detail' && String(state.currentProposal?.id) === String(proposal.id)) renderProposalDetailPage(proposal.id);
+            });
+        };
+        trocar(novo, () => showToast(`Status alterado para ${novo}`, false, anterior ? () => trocar(anterior, () => showToast(`Status voltou para ${anterior}`, false, null, { sub: proposal.cliente || '' })) : null, { sub: proposal.cliente || '' }));
     });
 
     carregarExtrasProposta(proposal, visitasLinkadas, () => renderProposalDetailPage(proposal.id));
@@ -1596,7 +1616,7 @@ export async function renderProposalDetailPage(id) {
     });
     document.getElementById('delete-proposal')?.addEventListener('click', async (event) => {
         const btn = event.currentTarget;
-        const ok = await confirmar({ titulo: 'Excluir proposta?', texto: `A proposta de "${proposal.cliente || 'cliente'}" será apagada. Essa ação não pode ser desfeita.`, botao: 'Excluir' });
+        const ok = await confirmar({ titulo: 'Excluir esta proposta?', texto: 'Essa ação não pode ser desfeita.', botao: 'Excluir proposta', resumo: [proposal.cliente || 'Cliente', [proposal.foco, proposal.status, proposal.data ? `criada em ${proposal.data}` : ''].filter(Boolean).join(' · ')].filter(Boolean).join('\n') });
         if (!ok) return;
         setSaving(true, btn, 'Apagando...');
         const result = await callAPI('deleteProposal', { id: proposal.id, user: state.currentUser });
@@ -1680,7 +1700,7 @@ async function carregarExtrasProposta(proposal, visitasLinkadas, recarregar) {
         box.querySelectorAll('[data-dl-sug]').forEach((b) => b.addEventListener('click', async () => {
             const tipo = b.dataset.dlSug;
             const alvo = b.dataset.id;
-            const ok = await confirmar({ titulo: 'Vincular?', texto: tipo === 'funil' ? `Vincular esta proposta à oportunidade do Funil de ${proposal.cliente}?` : `Vincular a visita de ${proposal.cliente} a esta proposta?`, botao: 'Vincular', perigo: false });
+            const ok = await confirmar({ titulo: 'Vincular?', texto: tipo === 'funil' ? `Vincular esta proposta à oportunidade do Funil de ${proposal.cliente}?` : `Vincular a visita de ${proposal.cliente} a esta proposta?`, botao: 'Vincular', perigo: false, icone: '🔗' });
             if (!ok) return;
             b.disabled = true;
             if (tipo === 'funil') {

@@ -3,6 +3,7 @@
 // (a partir dos agendamentos que já existem), vínculos do mesmo cliente,
 // anexos, linha do tempo e "Mais detalhes". Só monta HTML e lê dados que
 // o app já tem — nenhum campo/coluna novo, nenhuma regra nova.
+import { datePickerHtml, ligarDatePicker } from './datePicker.js';
 import { state, addDocumentClickListener } from '../app.js';
 import { callAPI, loadCache, saveCache } from '../api.js';
 import { escapeHtml, parseDisplayDate, fieldIconSvg, normalizeContrato, formatDateForDisplay } from './format.js';
@@ -154,19 +155,13 @@ export function proximoPassoHtml(ret, { podeAgendar = true, textoSemRetorno = 'N
 // dias, observação opcional) e o mesmo createAgendamento — só reunido aqui
 // pra servir aos três detalhes.
 export function abrirAgendarRetorno({ cliente, cidade, vendedor, visitaOrigemId, funilOrigemId, propostaOrigemId }, onCriado) {
-    const padrao = new Date();
-    padrao.setDate(padrao.getDate() + 30);
     const overlay = document.createElement('div');
     overlay.className = 'modal-overlay';
     overlay.innerHTML = `
-        <div class="modal-card">
-            <div style="font-size:2rem;margin-bottom:0.75rem">📅</div>
-            <h3>Agendar retorno</h3>
-            <p class="helper-text" style="margin-top:-0.5rem">${escapeHtml(cliente || 'Cliente')}</p>
-            <div class="form-group full-width" style="text-align:left">
-                <label for="dl-ag-data">Data do retorno</label>
-                <input type="date" id="dl-ag-data" value="${padrao.toISOString().slice(0, 10)}">
-            </div>
+        <div class="modal-card dp-modal">
+            <h3 class="dp-titulo">📅 Agendar retorno</h3>
+            <p class="helper-text" style="margin-top:-0.4rem">${escapeHtml(cliente || 'Cliente')}</p>
+            ${datePickerHtml('dl-ag-data', 30)}
             <div class="form-group full-width" style="text-align:left">
                 <label for="dl-ag-obs">Próximo passo / observação (opcional)</label>
                 <textarea id="dl-ag-obs" rows="2" placeholder="Ex: retomar contato, enviar proposta..."></textarea>
@@ -175,6 +170,7 @@ export function abrirAgendarRetorno({ cliente, cidade, vendedor, visitaOrigemId,
             <button type="button" id="dl-ag-cancel" class="secondary-button">Cancelar</button>
         </div>`;
     document.body.appendChild(overlay);
+    ligarDatePicker(overlay, 'dl-ag-data');
     const fechar = () => overlay.remove();
     overlay.addEventListener('click', (e) => { if (e.target === overlay) fechar(); });
     overlay.querySelector('#dl-ag-cancel').addEventListener('click', fechar);
@@ -502,27 +498,35 @@ export function ligarComuns(root, { navigateTo, agendar }) {
     ligarTimeline(root);
 }
 
-// Confirmação padrão do app pra ações destrutivas (mesmo .modal-overlay).
-export function confirmar({ titulo, texto, botao = 'Confirmar', perigo = true, campo = null }) {
+// Confirmação padrão do app (excluir, encerrar, marcar como perdido...).
+// Ícone + título + texto + (opcional) resumo do item, botões grandes um
+// embaixo do outro no celular. `resumo` é texto simples (uma ou duas
+// linhas, \n quebra) que identifica o que vai ser afetado.
+export function confirmar({ titulo, texto, botao = 'Confirmar', perigo = true, campo = null, resumo = '', icone = '' }) {
     return new Promise((resolve) => {
         const overlay = document.createElement('div');
         overlay.className = 'modal-overlay';
+        const ico = icone || (perigo ? '🗑️' : '✓');
+        const resumoHtml = resumo ? `<div class="conf-resumo">${String(resumo).split('\n').map((l, i) => i === 0 ? `<b>${escapeHtml(l)}</b>` : `<span>${escapeHtml(l)}</span>`).join('')}</div>` : '';
         overlay.innerHTML = `
-            <div class="modal-card" role="dialog" aria-modal="true" style="text-align:left">
-                <h3 style="margin-top:0">${escapeHtml(titulo)}</h3>
-                <p class="helper-text" style="text-align:left;margin:0 0 0.75rem">${escapeHtml(texto)}</p>
+            <div class="modal-card conf-card${perigo ? ' is-perigo' : ''}" role="alertdialog" aria-modal="true" aria-labelledby="dl-conf-titulo">
+                <div class="conf-ico" aria-hidden="true">${ico}</div>
+                <h3 id="dl-conf-titulo">${escapeHtml(titulo)}</h3>
+                <p class="conf-texto">${escapeHtml(texto)}</p>
+                ${resumoHtml}
                 ${campo ? `
-                <div class="form-group full-width">
+                <div class="form-group full-width conf-campo">
                     <label for="dl-conf-campo">${escapeHtml(campo.rotulo)}</label>
                     <textarea id="dl-conf-campo" rows="2" placeholder="${escapeHtml(campo.placeholder || '')}">${escapeHtml(campo.valor || '')}</textarea>
                 </div>` : ''}
-                <div style="display:flex;gap:0.5rem;justify-content:flex-end;flex-wrap:wrap">
-                    <button type="button" class="secondary-button" id="dl-conf-nao">Cancelar</button>
+                <div class="conf-botoes">
                     <button type="button" class="primary-button${perigo ? ' dl-btn-perigo' : ''}" id="dl-conf-sim">${escapeHtml(botao)}</button>
+                    <button type="button" class="secondary-button" id="dl-conf-nao">Cancelar</button>
                 </div>
             </div>`;
         document.body.appendChild(overlay);
-        const fim = (v) => { overlay.remove(); resolve(v); };
+        let esc = null;
+        const fim = (v) => { if (esc) document.removeEventListener('keydown', esc); overlay.remove(); resolve(v); };
         overlay.addEventListener('click', (e) => { if (e.target === overlay) fim(null); });
         overlay.querySelector('#dl-conf-nao').addEventListener('click', () => fim(null));
         overlay.querySelector('#dl-conf-sim').addEventListener('click', () => {
@@ -532,6 +536,9 @@ export function confirmar({ titulo, texto, botao = 'Confirmar', perigo = true, c
                 fim({ valor: v });
             } else fim({});
         });
-        setTimeout(() => overlay.querySelector(campo ? '#dl-conf-campo' : '#dl-conf-sim')?.focus(), 30);
+        esc = (e) => { if (e.key === 'Escape') fim(null); };
+        document.addEventListener('keydown', esc);
+        // Foco no Cancelar (ação segura) — Enter não apaga nada por engano.
+        setTimeout(() => overlay.querySelector(campo ? '#dl-conf-campo' : '#dl-conf-nao')?.focus(), 30);
     });
 }

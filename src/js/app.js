@@ -8,6 +8,7 @@ import {
 import { renderLoginPage, renderForgotPasswordPage } from './pages/auth.js';
 import { renderDashboard, fillDashboard, loadVisitasSinalizadasCard } from './pages/dashboard.js';
 import { showToast } from './utils/dom.js';
+import { initBottomSheets } from './utils/sheet.js';
 
 // Mapeia cada página pro id de nav controlável (Admin → editar usuário →
 // telas escondidas). Página sem entrada aqui (Início, detalhe de cliente,
@@ -388,6 +389,7 @@ export async function navigateTo(page, options = {}, _fromPop = false) {
         updateHeaderUI(state.currentUser);
         initSidebarToggle();
         initSidebarTooltip();
+        initBottomSheets();
     }
 
     try {

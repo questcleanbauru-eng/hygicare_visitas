@@ -280,6 +280,10 @@ export function proposalStatusClass(status, overdue) {
     if (s.includes('CANCEL'))       { return 'status-pill status-cancelado'; }
     if (s.includes('PERDI'))        { return 'status-pill status-perdido'; }
     if (s.includes('ANDAMENTO') || s.includes('PROGRESS')) { return 'status-pill status-andamento'; }
+    // Selos padronizados: verde = deu certo, amarelo = em negociação/atenção,
+    // vermelho = perdido/atrasado, azul = enviada/em andamento.
+    if (s.includes('GANH'))         { return 'status-pill status-concluido'; }
+    if (s.includes('NEGOCIA'))      { return 'status-pill status-aguardando'; }
     return 'status-pill';
 }
 
@@ -832,4 +836,4 @@ export function profileClass(profile) {
     if (p === 'admin') { return 'admin'; }
     return 'vendedor';
 }
-
+

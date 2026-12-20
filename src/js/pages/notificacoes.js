@@ -328,9 +328,7 @@ export async function renderNotificacoesPage(options = {}) {
             if (item.kind === 'retorno') {
                 // Mesmo convite do fluxo da Agenda ("registrar a visita?"),
                 // como botão no aviso em vez de confirm() nativo.
-                showToast('Retorno concluído.', false, () => navigateTo('visit-new', { prefill: { Cliente: item.cliente, Cidade: item.cidade } }));
-                const tb = document.getElementById('app-toast')?.querySelector('.toast-undo-btn');
-                if (tb) tb.textContent = 'Registrar visita';
+                showToast('Retorno concluído.', false, () => navigateTo('visit-new', { prefill: { Cliente: item.cliente, Cidade: item.cidade } }), { acao: 'Registrar visita', sub: item.cliente || '' });
             } else {
                 showToast(item.recorrente ? 'Lembrete concluído — a próxima ocorrência entra no lugar.' : 'Lembrete concluído.');
                 if (item.recorrente) setTimeout(() => navigateTo('notificacoes'), 1200);

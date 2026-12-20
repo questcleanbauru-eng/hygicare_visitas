@@ -1,5 +1,5 @@
 import { state, navigateTo } from '../app.js';
-import { escapeHtml, normalizeVisit, normalizeProposal, normalizeContrato, normalizeManutencao } from './format.js';
+import { escapeHtml, normalizeVisit, normalizeProposal, normalizeContrato, normalizeManutencao, titleCase, parseDisplayDate, proposalStatusClass } from './format.js';
 import { debounce, showToast } from './dom.js';
 import { ensureFormData, logout, saveCache, callAPI, clearFormDataCache } from '../api.js';
 
@@ -248,6 +248,13 @@ export function renderNavigation() {
             <span class="nav-btn-label">Sair</span>
         </button>`;
 
+    const escuro = document.documentElement.getAttribute('data-tema') === 'escuro';
+    const temaBtnHtml = `
+        <button type="button" class="nav-logout-btn nav-tema-btn" data-tema-toggle role="switch" aria-checked="${escuro}" title="${escuro ? 'Voltar ao modo claro' : 'Modo escuro'}">
+            <span aria-hidden="true" style="width:18px;text-align:center">${escuro ? '☀️' : '🌙'}</span>
+            <span class="nav-btn-label">${escuro ? 'Modo claro' : 'Modo escuro'}</span>
+        </button>`;
+
     const userInfoHtml = (user && isDesktop) ? `
         <div class="nav-user-info">
             <div class="nav-user-avatar"><span>${userInitial}</span></div>
@@ -255,6 +262,7 @@ export function renderNavigation() {
                 <strong>${userName}</strong>
                 <span>${userProfile}</span>
             </div>
+            ${temaBtnHtml}
             ${logoutBtnHtml}
         </div>
     ` : '';
@@ -294,7 +302,7 @@ export function renderNavigation() {
         // "Sair" fica no fim da gaveta — no mobile essa é a única saída de
         // logout (a bottom-nav não tem espaço; o header não tem menu).
         extraMenu.innerHTML = heading + drawerItems.map(navBtnHtml).join('')
-            + '<div class="mobile-extra-menu-divider"></div>' + logoutBtnHtml;
+            + '<div class="mobile-extra-menu-divider"></div>' + temaBtnHtml + logoutBtnHtml;
         extraMenu.querySelectorAll('[data-page]').forEach((button) => {
             button.addEventListener('click', () => {
                 navigateTo(button.dataset.page);
@@ -312,6 +320,20 @@ export function renderNavigation() {
     }
 
     document.querySelectorAll('#nav-logout').forEach((btn) => btn.addEventListener('click', logout));
+    document.querySelectorAll('[data-tema-toggle]').forEach((btn) => btn.addEventListener('click', () => {
+        aplicarTema(document.documentElement.getAttribute('data-tema') === 'escuro' ? 'claro' : 'escuro');
+        renderNavigation();
+    }));
+}
+
+// Modo escuro / claro deste aparelho (localStorage 'app_tema'). O
+// index.html já aplica o salvo antes de desenhar a tela.
+export function aplicarTema(tema) {
+    const escuro = tema === 'escuro';
+    if (escuro) document.documentElement.setAttribute('data-tema', 'escuro');
+    else document.documentElement.removeAttribute('data-tema');
+    try { localStorage.setItem('app_tema', escuro ? 'escuro' : 'claro'); } catch (e) { /* modo privado */ }
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', escuro ? '#0b1120' : '#1E3A8A');
 }
 
 
@@ -723,6 +745,12 @@ export function renderBreadcrumb(items) {
 
 // ── Global search ────────────────────────────────────────────────
 
+// Busca rápida (lupa do cabeçalho): uma caixa só que acha ações
+// ("Nova visita", "Agenda"...), clientes e registros de Visitas, Propostas,
+// Funil, Contratos e Manutenção já carregados no aparelho — sem chamar o
+// servidor. Ignora acento e maiúscula. Setas ↑/↓ + Enter no teclado.
+// Só aparece o que a pessoa pode abrir (telas escondidas e permissão de
+// criar proposta/funil respeitadas).
 export function openGlobalSearch() {
     const existing = document.getElementById('global-search-modal');
     if (existing) { existing.remove(); return; }
@@ -730,86 +758,137 @@ export function openGlobalSearch() {
     modal.id = 'global-search-modal';
     modal.className = 'global-search-modal';
     modal.innerHTML = `
-        <div class="global-search-inner">
+        <div class="global-search-inner" role="dialog" aria-modal="true" aria-label="Busca rápida">
             <div class="global-search-bar">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                <input type="text" id="global-search-input" placeholder="Buscar cliente em visitas, propostas, funil, contratos..." autofocus>
+                <input type="search" id="global-search-input" placeholder="Buscar cliente, proposta, ação..." autocomplete="off" enterkeyhint="go" aria-controls="global-search-results">
                 <button type="button" class="global-search-close" id="global-search-close" aria-label="Fechar">✕</button>
             </div>
-            <div id="global-search-results" class="global-search-results">
-                <p class="helper-text" style="text-align:center;padding:1rem">Digite para buscar...</p>
-            </div>
+            <div id="global-search-results" class="global-search-results" role="listbox"></div>
         </div>
     `;
     document.body.appendChild(modal);
-    setTimeout(() => { const inp = document.getElementById('global-search-input'); if (inp) inp.focus(); }, 50);
+    const input = document.getElementById('global-search-input');
+    setTimeout(() => input?.focus(), 50);
+    const fechar = () => { modal.remove(); document.removeEventListener('keydown', onKey, true); };
+    document.getElementById('global-search-close').addEventListener('click', fechar);
+    modal.addEventListener('click', (e) => { if (e.target === modal) fechar(); });
 
-    document.getElementById('global-search-close').addEventListener('click', () => modal.remove());
-    modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
+    const bloqueadas = (state.currentUser && state.currentUser.telasBloqueadas) || [];
+    const pode = (id) => !bloqueadas.includes(id);
+    const semAcento = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const casa = (q, campos) => campos.some((c) => semAcento(c).includes(q));
+    const tc = (x) => titleCase(String(x || ''));
+
+    const acoes = [
+        pode('visits') && { icone: '➕', titulo: 'Nova visita', sub: 'Registrar visita a um cliente', ir: ['visit-new'], chaves: 'nova visita registrar' },
+        pode('proposals') && state.canCreateProposalFunil && { icone: '📄', titulo: 'Nova proposta', sub: 'Criar proposta', ir: ['proposal-new'], chaves: 'nova proposta criar' },
+        pode('funil') && state.canCreateProposalFunil && { icone: '📊', titulo: 'Nova oportunidade', sub: 'Adicionar ao Funil', ir: ['funil-new'], chaves: 'nova oportunidade funil prospeccao' },
+        pode('calendar') && { icone: '📅', titulo: 'Agenda', sub: 'Compromissos e retornos', ir: ['calendar'], chaves: 'agenda retornos calendario' },
+        pode('lembretes') && { icone: '⏰', titulo: 'Lembretes', sub: 'Tarefas com data', ir: ['lembretes'], chaves: 'lembretes tarefas' },
+        pode('proposals') && { icone: '📄', titulo: 'Propostas', sub: 'Ver todas', ir: ['proposals'], chaves: 'propostas lista' },
+        pode('funil') && { icone: '📊', titulo: 'Funil', sub: 'Ver oportunidades', ir: ['funil'], chaves: 'funil oportunidades' },
+        pode('contratos') && { icone: '📑', titulo: 'Contratos', sub: 'Ver contratos', ir: ['contratos'], chaves: 'contratos' },
+        pode('notificacoes') && { icone: '🔔', titulo: 'Notificações', sub: 'Avisos e pendências', ir: ['notificacoes'], chaves: 'notificacoes avisos pendencias' }
+    ].filter(Boolean);
+
+    const item = (o) => `<button class="gs-result-item" type="button" role="option" data-type="${escapeHtml(o.ir[0])}" ${o.ir[1] ? `data-opts="${escapeHtml(JSON.stringify(o.ir[1]))}"` : ''}>
+            <span class="gs-result-icon" aria-hidden="true">${o.icone}</span>
+            <span class="gs-result-text"><strong>${escapeHtml(o.titulo || '-')}</strong>${o.sub ? `<span>${escapeHtml(o.sub)}</span>` : ''}</span>
+            ${o.selo || ''}
+        </button>`;
+    const grupo = (rotulo, itens) => itens.length ? `<div class="gs-group-label">${escapeHtml(rotulo)}</div>${itens.map(item).join('')}` : '';
 
     const resultsEl = document.getElementById('global-search-results');
-    const searchFn = debounce((q) => {
-        const query = q.trim().toLowerCase();
-        if (!query || query.length < 2) {
-            resultsEl.innerHTML = '<p class="helper-text" style="text-align:center;padding:1rem">Digite para buscar...</p>';
-            return;
-        }
-        const visits = (state.visits || []).filter(v => {
-            const n = normalizeVisit(v);
-            return [n.cliente, n.cidade, n.tipoVisita, n.vendedorGerente, n.observacao].some(f => String(f || '').toLowerCase().includes(query));
-        }).slice(0, 5);
-        const proposals = (state.proposals || []).filter(p => {
-            const n = normalizeProposal(p);
-            return [n.cliente, n.cidade, n.produto, n.vendedor, n.status].some(f => String(f || '').toLowerCase().includes(query));
-        }).slice(0, 5);
-        const funil = (state.funil || []).filter(f => {
-            return [f.cliente, f.status, f.vendedor].some(fi => String(fi || '').toLowerCase().includes(query));
-        }).slice(0, 5);
-        const contratos = (state.contratos || []).filter(c => {
-            const n = normalizeContrato(c);
-            return [n.cliente, n.cidade, n.vendedor].some(f => String(f || '').toLowerCase().includes(query));
-        }).slice(0, 5);
-        const manutencoes = (state.manutencoes || []).filter(m => {
-            const n = normalizeManutencao(m);
-            return [n.cliente, n.cidade, n.tecnico].some(f => String(f || '').toLowerCase().includes(query));
-        }).slice(0, 5);
-
-        const total = visits.length + proposals.length + funil.length + contratos.length + manutencoes.length;
-        if (total === 0) {
-            resultsEl.innerHTML = `<p class="helper-text" style="text-align:center;padding:1rem">Nenhum resultado para "${escapeHtml(q.trim())}"</p>`;
-            return;
-        }
-        let html = '';
-        if (visits.length > 0) {
-            html += `<div class="gs-group-label">Visitas</div>`;
-            html += visits.map(v => { const n = normalizeVisit(v); return `<button class="gs-result-item" data-type="visit-detail" data-id="${escapeHtml(n.id)}" type="button"><span class="gs-result-icon">📋</span><span class="gs-result-text"><strong>${escapeHtml(n.cliente || '-')}</strong><span>${escapeHtml(n.dataVisita || '')} · ${escapeHtml(n.tipoVisita || '')}</span></span></button>`; }).join('');
-        }
-        if (proposals.length > 0) {
-            html += `<div class="gs-group-label">Propostas</div>`;
-            html += proposals.map(p => { const n = normalizeProposal(p); return `<button class="gs-result-item" data-type="proposal-detail" data-id="${escapeHtml(n.id)}" type="button"><span class="gs-result-icon">📄</span><span class="gs-result-text"><strong>${escapeHtml(n.cliente || '-')}</strong><span>${escapeHtml(n.status || '')} · ${escapeHtml(n.produto || '')}</span></span></button>`; }).join('');
-        }
-        if (funil.length > 0) {
-            html += `<div class="gs-group-label">Funil</div>`;
-            html += funil.map(f => `<button class="gs-result-item" data-type="funil-detail" data-id="${escapeHtml(f.id || '')}" type="button"><span class="gs-result-icon">📊</span><span class="gs-result-text"><strong>${escapeHtml(f.cliente || '-')}</strong><span>${escapeHtml(f.status || '')}</span></span></button>`).join('');
-        }
-        if (contratos.length > 0) {
-            html += `<div class="gs-group-label">Contratos</div>`;
-            html += contratos.map(c => { const n = normalizeContrato(c); return `<button class="gs-result-item" data-type="contrato-detail" data-id="${escapeHtml(n.id)}" type="button"><span class="gs-result-icon">📑</span><span class="gs-result-text"><strong>${escapeHtml(n.cliente || '-')}</strong><span>${escapeHtml(n.cidade || '')}${n.vencido ? ' · vencido' : ''}</span></span></button>`; }).join('');
-        }
-        if (manutencoes.length > 0) {
-            html += `<div class="gs-group-label">Manutenção</div>`;
-            html += manutencoes.map(m => { const n = normalizeManutencao(m); return `<button class="gs-result-item" data-type="manutencao-detail" data-id="${escapeHtml(n.id)}" type="button"><span class="gs-result-icon">🔧</span><span class="gs-result-text"><strong>${escapeHtml(n.cliente || '-')}</strong><span>${escapeHtml(n.cidade || '')} · ${escapeHtml(n.data || '')}</span></span></button>`; }).join('');
-        }
-        resultsEl.innerHTML = html;
-        resultsEl.querySelectorAll('.gs-result-item').forEach(btn => {
+    let ativo = -1;
+    const marcar = (i) => {
+        const itens = resultsEl.querySelectorAll('.gs-result-item');
+        if (!itens.length) { ativo = -1; return; }
+        ativo = (i + itens.length) % itens.length;
+        itens.forEach((el, k) => { el.classList.toggle('is-active', k === ativo); el.setAttribute('aria-selected', String(k === ativo)); });
+        itens[ativo].scrollIntoView({ block: 'nearest' });
+    };
+    const ligar = () => {
+        resultsEl.querySelectorAll('.gs-result-item').forEach((btn) => {
             btn.addEventListener('click', () => {
-                modal.remove();
-                navigateTo(btn.dataset.type, { id: btn.dataset.id });
+                fechar();
+                const opts = btn.dataset.opts ? JSON.parse(btn.dataset.opts) : {};
+                navigateTo(btn.dataset.type, opts);
             });
         });
-    }, 250);
+        marcar(0);
+    };
 
-    document.getElementById('global-search-input').addEventListener('input', (e) => searchFn(e.target.value));
+    const render = (q) => {
+        const query = semAcento(q.trim());
+        if (query.length < 2) {
+            const recentes = [];
+            try {
+                const eu = semAcento(state.currentUser && state.currentUser.name);
+                const vistos = new Set();
+                (state.visits || []).map(normalizeVisit)
+                    .filter((v) => semAcento(v.vendedorGerente) === eu && v.cliente)
+                    .sort((x, y) => (parseDisplayDate(y.dataVisita)?.getTime() || 0) - (parseDisplayDate(x.dataVisita)?.getTime() || 0))
+                    .forEach((v) => { const k = semAcento(v.cliente); if (!vistos.has(k) && vistos.size < 4) { vistos.add(k); recentes.push(v); } });
+            } catch (e) { /* sem visitas carregadas: só as ações */ }
+            resultsEl.innerHTML = grupo('Ações', acoes.slice(0, 5))
+                + (pode('cliente-360') ? grupo('Clientes recentes', recentes.map((v) => ({ icone: '👤', titulo: tc(v.cliente), sub: [tc(v.cidade), v.dataVisita ? `última visita ${v.dataVisita}` : ''].filter(Boolean).join(' · '), ir: ['cliente-360', { cliente: v.cliente }] }))) : '')
+                + '<p class="gs-dica">Digite o nome de um cliente, cidade ou ação</p>';
+            ligar();
+            return;
+        }
+        const ac = acoes.filter((a) => casa(query, [a.titulo, a.chaves]));
+        const visits = pode('visits') ? (state.visits || []).map(normalizeVisit).filter((n) => casa(query, [n.cliente, n.cidade, n.tipoVisita, n.vendedorGerente, n.observacao])) : [];
+        const proposals = pode('proposals') ? (state.proposals || []).map(normalizeProposal).filter((n) => casa(query, [n.cliente, n.cidade, n.produto, n.foco, n.vendedor, n.status])) : [];
+        const funil = pode('funil') ? (state.funil || []).filter((f) => casa(query, [f.cliente, f.status, f.vendedor, f.cidade, f.foco])) : [];
+        const contratos = pode('contratos') ? (state.contratos || []).map(normalizeContrato).filter((n) => casa(query, [n.cliente, n.cidade, n.vendedor])) : [];
+        const manutencoes = pode('manutencao') ? (state.manutencoes || []).map(normalizeManutencao).filter((n) => casa(query, [n.cliente, n.cidade, n.tecnico])) : [];
+
+        // Clientes distintos que batem pelo nome (abre o Cliente 360°).
+        const clientes = [];
+        if (pode('cliente-360')) {
+            const vistos = new Map();
+            [...visits.map((v) => [v.cliente, v.cidade]), ...proposals.map((p) => [p.cliente, p.cidade]), ...funil.map((f) => [f.cliente, f.cidade]), ...contratos.map((c) => [c.cliente, c.cidade])]
+                .forEach(([c, cid]) => {
+                    if (!c || !semAcento(c).includes(query)) return;
+                    const k = semAcento(c);
+                    const atual = vistos.get(k) || { cliente: c, cidade: cid, n: 0 };
+                    atual.n++; vistos.set(k, atual);
+                });
+            clientes.push(...Array.from(vistos.values()).sort((a, b) => b.n - a.n).slice(0, 4));
+        }
+
+        const total = ac.length + clientes.length + visits.length + proposals.length + funil.length + contratos.length + manutencoes.length;
+        if (!total) {
+            resultsEl.innerHTML = `<div class="gs-vazio"><span aria-hidden="true">🔍</span><strong>Nada encontrado para “${escapeHtml(q.trim())}”</strong><span>A busca olha o que já está carregado no aparelho. Confira a grafia ou tente só um pedaço do nome.</span></div>`;
+            ativo = -1;
+            return;
+        }
+        const seloProp = (n) => `<span class="${proposalStatusClass(n.status, n.atrasada)} gs-selo">${escapeHtml(n.status || '-')}</span>`;
+        const seloFunil = (f) => f.status ? `<span class="status-pill funil-status-${escapeHtml(String(f.status).toLowerCase())} gs-selo">${escapeHtml(f.status)}</span>` : '';
+        resultsEl.innerHTML = grupo('Ações', ac.slice(0, 3))
+            + grupo('Clientes', clientes.map((c) => ({ icone: '👤', titulo: tc(c.cliente), sub: [tc(c.cidade), `${c.n} registro${c.n === 1 ? '' : 's'}`].filter(Boolean).join(' · '), ir: ['cliente-360', { cliente: c.cliente }] })))
+            + grupo(`Propostas${proposals.length > 4 ? ` · ${proposals.length}` : ''}`, proposals.slice(0, 4).map((n) => ({ icone: '📄', titulo: tc(n.cliente), sub: [n.foco || n.produto, n.data].filter(Boolean).join(' · '), selo: seloProp(n), ir: ['proposal-detail', { id: n.id }] })))
+            + grupo(`Funil${funil.length > 4 ? ` · ${funil.length}` : ''}`, funil.slice(0, 4).map((f) => ({ icone: '📊', titulo: tc(f.cliente), sub: [f.foco, tc(f.cidade)].filter(Boolean).join(' · '), selo: seloFunil(f), ir: ['funil-detail', { id: String(f.id || '') }] })))
+            + grupo(`Visitas${visits.length > 4 ? ` · ${visits.length}` : ''}`, visits.slice(0, 4).map((n) => ({ icone: '📋', titulo: tc(n.cliente), sub: [n.dataVisita, n.tipoVisita].filter(Boolean).join(' · '), ir: ['visit-detail', { id: n.id }] })))
+            + grupo('Contratos', contratos.slice(0, 4).map((n) => ({ icone: '📑', titulo: tc(n.cliente), sub: tc(n.cidade), selo: n.vencido ? '<span class="status-pill status-overdue gs-selo">Vencido</span>' : '', ir: ['contrato-detail', { id: n.id }] })))
+            + grupo('Manutenção', manutencoes.slice(0, 4).map((n) => ({ icone: '🔧', titulo: tc(n.cliente), sub: [tc(n.cidade), n.data].filter(Boolean).join(' · '), ir: ['manutencao-detail', { id: n.id }] })));
+        ligar();
+    };
+    const searchFn = debounce(render, 150);
+    render('');
+    input.addEventListener('input', (e) => searchFn(e.target.value));
+    function onKey(e) {
+        if (!document.getElementById('global-search-modal')) { document.removeEventListener('keydown', onKey, true); return; }
+        if (e.key === 'Escape') { e.preventDefault(); fechar(); }
+        else if (e.key === 'ArrowDown') { e.preventDefault(); marcar(ativo + 1); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); marcar(ativo - 1); }
+        else if (e.key === 'Enter') {
+            const alvo = resultsEl.querySelectorAll('.gs-result-item')[ativo];
+            if (alvo) { e.preventDefault(); alvo.click(); }
+        }
+    }
+    document.addEventListener('keydown', onKey, true);
 }
 
 // ── Inline status editor (proposals) ────────────────────────────

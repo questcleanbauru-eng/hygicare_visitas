@@ -1,3 +1,4 @@
+import { datePickerHtml, ligarDatePicker } from '../utils/datePicker.js';
 import { state, navigateTo, goBackOrTo, voltarParaDetalhe } from '../app.js';
 import { callAPI, saveCache, loadCache, ensureFormData, getSyncTimestamp, setSyncTimestamp, mergeById, attemptOrQueue } from '../api.js';
 import {
@@ -12,7 +13,8 @@ import {
     debounce, renderDetailRow, actionIcon, showToast, renderSimpleOptions,
     showRefreshIndicator, hideRefreshIndicator, skeletonDetail, loadingState, addScrollTop,
     shareWhatsApp, initializeSearchableInput, wireYearSelect, setSaving, preventEnterSubmit,
-    wireMultiCheckFilter, syncMultiCheckFilterLabel
+    wireMultiCheckFilter, syncMultiCheckFilterLabel,
+    emptyStateHtml
 } from '../utils/dom.js';
 import { initPullToRefresh, renderBreadcrumb, updateFunilBadge, ensureStyles, initSearchBarAutoHide, NAV_ICON_SVG } from '../utils/ui.js';
 import { wireCompactFilter, renderFilterChips } from '../utils/compactFilter.js';
@@ -468,7 +470,20 @@ export function fillFunilContent(mainContent, funil) {
             state.combinedCampaignFunilScope = [];
             lastFilteredFunil = [];
             if (countLabelF) countLabelF.innerHTML = '';
-            container.innerHTML = `<div class="empty-state"><p>Nenhum registro encontrado para os filtros.</p></div>`;
+            const buscaTxt = document.getElementById('funil-filter-search')?.value.trim() || '';
+            const temFiltros = !document.getElementById('funil-filter-chips')?.hidden;
+            container.innerHTML = emptyStateHtml({
+                titulo: buscaTxt ? `Nenhuma oportunidade para “${buscaTxt}”` : 'Nenhuma oportunidade com esses filtros',
+                texto: buscaTxt ? 'Confira a grafia ou tente só um pedaço do nome, da cidade ou do foco.' : 'Tente tirar algum filtro para ver mais oportunidades.',
+                botoes: [
+                    buscaTxt && { id: 'fe-limpar-busca', label: 'Limpar busca' },
+                    temFiltros && { id: 'fe-limpar-filtros', label: 'Limpar filtros' },
+                    state.canCreateProposalFunil && { id: 'fe-nova', label: '+ Nova oportunidade', primario: true }
+                ].filter(Boolean)
+            });
+            document.getElementById('fe-limpar-busca')?.addEventListener('click', () => { const el = document.getElementById('funil-filter-search'); if (el) { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); el.focus(); } });
+            document.getElementById('fe-limpar-filtros')?.addEventListener('click', () => document.getElementById('funil-filter-clear')?.click());
+            document.getElementById('fe-nova')?.addEventListener('click', () => navigateTo('funil-new'));
             return;
         }
 
@@ -860,7 +875,7 @@ export function fillFunilContent(mainContent, funil) {
         });
         panel.querySelector('#qe-act-delete')?.addEventListener('click', async (ev) => {
             const btn = ev.currentTarget;
-            const ok = await confirmar({ titulo: 'Excluir oportunidade?', texto: `O registro de "${f.cliente || 'cliente'}" será apagado do Funil. Essa ação não pode ser desfeita.`, botao: 'Excluir' });
+            const ok = await confirmar({ titulo: 'Excluir esta oportunidade?', texto: 'O registro sai do Funil. Essa ação não pode ser desfeita.', botao: 'Excluir oportunidade', resumo: [f.cliente || 'Cliente', [f.foco, f.status, f.cidade].filter(Boolean).join(' · ')].filter(Boolean).join('\n') });
             if (!ok) return;
             setSaving(true, btn, 'Apagando...');
             const r = await callAPI('deleteFunil', { id: f.id, user: state.currentUser }).catch((e) => ({ status: 'error', message: e.message }));
@@ -1023,7 +1038,7 @@ export function fillFunilContent(mainContent, funil) {
         container.querySelector('#funil-sel-delete')?.addEventListener('click', async (e) => {
             const ids = Array.from(selectedIds);
             if (!ids.length) return;
-            if (!confirm(`Apagar ${ids.length} registro(s) do Funil? Essa ação não pode ser desfeita.`)) return;
+            if (!(await confirmar({ titulo: `Apagar ${ids.length} registro(s) do Funil?`, texto: 'Essa ação não pode ser desfeita.', botao: 'Apagar' }))) return;
             const btn = e.currentTarget;
             setSaving(true, btn, 'Apagando...');
             const r = await callAPI('deleteFunilBatch', { ids, user: state.currentUser })
@@ -2139,14 +2154,22 @@ export async function renderFunilDetailPage(id, _revalidated) {
             if (!r) { sel.value = statusAtual; return; }
         }
         sel.disabled = true;
-        let primeira = true;
-        applyFunilQuickPatch(f, { status: novo, comentarios: f.comentarios, motivoPerda }, () => {
-            const atual = (state.funil || []).find((x) => String(x.id) === String(f.id));
-            if (atual) patchCaches(['funil_all'], (x) => String(x.id) === String(f.id), { status: atual.status, motivoPerda: atual.motivoPerda, atualizacao: atual.atualizacao, syncTimestamp: atual.syncTimestamp });
-            if (primeira) showToast('Status atualizado.');
-            primeira = false;
-            if (state.currentPage === 'funil-detail' && String(state.currentFunil?.id) === String(f.id)) renderFunilDetailPage(f.id, true);
-        });
+        const anterior = statusAtual;
+        const motivoAnterior = f.motivoPerda || '';
+        // "Desfazer" no aviso grava de volta o status (e o motivo) de antes.
+        const trocar = (valor, motivo, aviso) => {
+            let primeira = true;
+            applyFunilQuickPatch(f, { status: valor, comentarios: f.comentarios, motivoPerda: motivo }, () => {
+                const atual = (state.funil || []).find((x) => String(x.id) === String(f.id));
+                if (atual) patchCaches(['funil_all'], (x) => String(x.id) === String(f.id), { status: atual.status, motivoPerda: atual.motivoPerda, atualizacao: atual.atualizacao, syncTimestamp: atual.syncTimestamp });
+                if (primeira) aviso();
+                primeira = false;
+                if (state.currentPage === 'funil-detail' && String(state.currentFunil?.id) === String(f.id)) renderFunilDetailPage(f.id, true);
+            });
+        };
+        const rotulo = (v) => sel.querySelector(`option[value="${CSS.escape(v)}"]`)?.textContent?.trim() || v;
+        const rotNovo = rotulo(novo); const rotAnt = anterior ? rotulo(anterior) : '';
+        trocar(novo, motivoPerda, () => showToast(`Status alterado para ${rotNovo}`, false, anterior ? () => trocar(anterior, motivoAnterior, () => showToast(`Status voltou para ${rotAnt}`, false, null, { sub: f.cliente || '' })) : null, { sub: f.cliente || '' }));
     });
 
     carregarExtrasFunil(f, propostasLinkadas, visitasLinkadas, () => renderFunilDetailPage(f.id, true));
@@ -2249,7 +2272,7 @@ export async function renderFunilDetailPage(id, _revalidated) {
     });
     document.getElementById('delete-funil')?.addEventListener('click', async (event) => {
         const btn = event.currentTarget;
-        const ok = await confirmar({ titulo: 'Excluir oportunidade?', texto: `O registro de "${f.cliente || 'cliente'}" será apagado do Funil. Essa ação não pode ser desfeita.`, botao: 'Excluir' });
+        const ok = await confirmar({ titulo: 'Excluir esta oportunidade?', texto: 'O registro sai do Funil. Essa ação não pode ser desfeita.', botao: 'Excluir oportunidade', resumo: [f.cliente || 'Cliente', [f.foco, f.status, f.cidade].filter(Boolean).join(' · ')].filter(Boolean).join('\n') });
         if (!ok) return;
         setSaving(true, btn, 'Apagando...');
         const result = await callAPI('deleteFunil', { id: f.id, user: state.currentUser });
@@ -2295,7 +2318,7 @@ async function carregarExtrasFunil(f, propostasLinkadas, visitasLinkadas, recarr
         box.querySelectorAll('[data-dl-sug]').forEach((b) => b.addEventListener('click', async () => {
             const tipo = b.dataset.dlSug;
             const alvo = b.dataset.id;
-            const ok = await confirmar({ titulo: 'Vincular?', texto: tipo === 'proposta' ? `Vincular a proposta de ${f.cliente} a esta oportunidade do Funil?` : `Vincular a visita de ${f.cliente} a esta oportunidade do Funil?`, botao: 'Vincular', perigo: false });
+            const ok = await confirmar({ titulo: 'Vincular?', texto: tipo === 'proposta' ? `Vincular a proposta de ${f.cliente} a esta oportunidade do Funil?` : `Vincular a visita de ${f.cliente} a esta oportunidade do Funil?`, botao: 'Vincular', perigo: false, icone: '🔗' });
             if (!ok) return;
             b.disabled = true;
             if (tipo === 'proposta') {
@@ -2331,19 +2354,13 @@ async function carregarExtrasFunil(f, propostasLinkadas, visitasLinkadas, recarr
 // não é um evento único como criar uma visita nova.
 function showAgendarRetornoFunilModal(f) {
     return new Promise((resolve) => {
-        const defaultDate = new Date();
-        defaultDate.setDate(defaultDate.getDate() + 30);
         const overlay = document.createElement('div');
         overlay.className = 'modal-overlay';
         overlay.innerHTML = `
-            <div class="modal-card">
-                <div style="font-size:2rem;margin-bottom:0.75rem">📅</div>
-                <h3>Agendar retorno</h3>
-                <p class="helper-text" style="margin-top:-0.5rem">${escapeHtml(f.cliente || 'Cliente')}</p>
-                <div class="form-group full-width" style="text-align:left">
-                    <label for="fag-data">Data do retorno</label>
-                    <input type="date" id="fag-data" value="${defaultDate.toISOString().slice(0, 10)}">
-                </div>
+            <div class="modal-card dp-modal">
+                <h3 class="dp-titulo">📅 Agendar retorno</h3>
+                <p class="helper-text" style="margin-top:-0.4rem">${escapeHtml(f.cliente || 'Cliente')}</p>
+                ${datePickerHtml('fag-data', 30)}
                 <div class="form-group full-width" style="text-align:left">
                     <label for="fag-obs">Observação (opcional)</label>
                     <textarea id="fag-obs" rows="2" placeholder="Ex: retomar contato, enviar proposta..."></textarea>
@@ -2353,6 +2370,7 @@ function showAgendarRetornoFunilModal(f) {
             </div>
         `;
         document.body.appendChild(overlay);
+        ligarDatePicker(overlay, 'fag-data');
         const close = () => { overlay.remove(); resolve(); };
         overlay.querySelector('#fag-cancel').addEventListener('click', close);
         overlay.querySelector('#fag-save').addEventListener('click', async () => {

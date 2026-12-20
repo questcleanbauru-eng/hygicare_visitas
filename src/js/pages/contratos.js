@@ -8,7 +8,7 @@ import {
 } from '../utils/dom.js';
 import { addDocumentClickListener } from '../app.js';
 import { wireCompactFilter, renderFilterChips } from '../utils/compactFilter.js';
-import { verAnexoContrato } from '../utils/detailLayout.js';
+import { verAnexoContrato, confirmar } from '../utils/detailLayout.js';
 import { initPullToRefresh, renderBreadcrumb, ensureStyles, NAV_ICON_SVG } from '../utils/ui.js';
 import { TILE_CORES } from './dashboard.js';
 
@@ -294,7 +294,7 @@ function textoWhatsAppContrato(c) {
 }
 
 async function apagarContrato(c, onDone) {
-    if (!confirm(`Apagar DEFINITIVAMENTE o contrato de "${c.cliente || 'cliente'}"?\n\nSome da lista e do histórico e não dá pra desfazer. Pra só parar de cobrar, use "Encerrar".`)) return;
+    if (!(await confirmar({ titulo: 'Apagar este contrato?', texto: 'Some da lista e do histórico e não dá pra desfazer. Pra só parar de cobrar, use "Encerrar".', botao: 'Apagar contrato', resumo: c.cliente || 'Cliente' }))) return;
     const result = await callAPI('deleteContrato', { id: c.id, user: state.currentUser }).catch((e) => ({ status: 'error', message: e.message }));
     if (result && result.status === 'success') {
         state.contratos = (state.contratos || []).filter((x) => String(x.id || x.Id) !== String(c.id));
@@ -412,7 +412,7 @@ function renderAnexosBlock(wrapEl, anexos, { onRemove, onPrincipal, principalUrl
             const i = Number(btn.dataset.anexoDel);
             const item = anexos[i];
             if (!item || !onRemove) return;
-            if (!confirm(`Remover "${item.nome || 'anexo'}"?`)) return;
+            if (!(await confirmar({ titulo: 'Remover este anexo?', texto: 'O arquivo sai do contrato.', botao: 'Remover', resumo: item.nome || 'anexo' }))) return;
             await onRemove(i, item);
         });
     });

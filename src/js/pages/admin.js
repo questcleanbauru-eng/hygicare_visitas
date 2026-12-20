@@ -1,3 +1,4 @@
+import { confirmar } from '../utils/detailLayout.js';
 import { state, navigateTo } from '../app.js';
 import { callAPI, saveCache, loadCache, ensureFormData, clearFormDataCache } from '../api.js';
 import { escapeHtml, titleCase, getInitials, profileClass, clienteSearchItem, fieldIconSvg } from '../utils/format.js';
@@ -214,7 +215,7 @@ function fillAdminContent(mainContent, data, emailConfig, options = {}) {
         <div class="admin-tabs-bar">
             <button type="button" class="admin-tab${activeAdminTab === 'users' ? ' active' : ''}" data-tab="users">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
-                Usuários
+                Usuários <span class="tab-n">${data.users.length}</span>
             </button>
             <button type="button" class="admin-tab${activeAdminTab === 'listas' ? ' active' : ''}" data-tab="listas">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
@@ -679,7 +680,7 @@ function renderClientesPrincipaisList(container, list) {
         btn.addEventListener('click', async () => {
             const id = btn.dataset.id;
             const item = _clientesPrincipaisData.find((c) => c.id === id);
-            if (!confirm(`Remover "${item ? item.cliente : ''}" da lista de Clientes Principais?`)) return;
+            if (!(await confirmar({ titulo: 'Remover dos Clientes Principais?', texto: 'O cliente só sai desta lista; nada mais é apagado.', botao: 'Remover', resumo: item ? item.cliente : '' }))) return;
             const result = await callAPI('removeClientePrincipal', { id, user: state.currentUser });
             if (result.status === 'success') {
                 _clientesPrincipaisData = _clientesPrincipaisData.filter((c) => c.id !== id);
@@ -741,7 +742,7 @@ function renderCatalogoComodatoGrid(container, list) {
     container.querySelectorAll('[data-catalogo-apagar]').forEach((btn) => {
         btn.addEventListener('click', async () => {
             const item = _catalogoComodatoData.find((it) => it.id === btn.dataset.catalogoApagar);
-            if (!confirm(`Apagar "${item ? item.nome : ''}" do catálogo? A foto também sai do Drive.`)) return;
+            if (!(await confirmar({ titulo: 'Apagar do catálogo?', texto: 'A foto também sai do Drive.', botao: 'Apagar', resumo: item ? item.nome : '' }))) return;
             const result = await callAPI('deleteComodatoCatalogoItem', { id: btn.dataset.catalogoApagar, user: state.currentUser }).catch((e) => ({ status: 'error', message: e.message }));
             if (result.status === 'success') {
                 showToast('Removido do catálogo.');
@@ -1186,7 +1187,7 @@ export function bindAdminEvents(data) {
             });
             overlay.querySelector('.uif-delete').addEventListener('click', async (ev) => {
                 const b = ev.currentTarget;
-                if (!confirm(`Excluir o usuário "${titleCase(nome)}" de vez? Não dá pra desfazer.`)) return;
+                if (!(await confirmar({ titulo: 'Excluir este usuário de vez?', texto: 'Não dá pra desfazer.', botao: 'Excluir usuário', resumo: titleCase(nome) }))) return;
                 setSaving(true, b, 'Excluindo...');
                 const r = await callAPI('deleteUser', { id, emailLogin: email, user: state.currentUser }).catch(() => null);
                 if (r && r.status === 'success') {

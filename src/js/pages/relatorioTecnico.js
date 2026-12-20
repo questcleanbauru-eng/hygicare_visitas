@@ -1,3 +1,4 @@
+import { confirmar } from '../utils/detailLayout.js';
 import { state, navigateTo } from '../app.js';
 import { callAPI, saveCache, loadCache, ensureFormData, attemptOrQueue } from '../api.js';
 import { escapeHtml, isAdminOrGerenteUser, titleCase, clienteSearchItem, findClienteByNome } from '../utils/format.js';
@@ -278,7 +279,7 @@ function fillList(mainContent, list) {
                 e.stopPropagation();
                 const id = el.dataset.rtDelete;
                 const item = normalized.find((x) => String(x.id) === id);
-                if (!confirm(`Apagar o relatório de "${item?.cliente || 'cliente'}"? Não dá pra desfazer.`)) return;
+                if (!(await confirmar({ titulo: 'Apagar este relatório?', texto: 'Não dá pra desfazer.', botao: 'Apagar relatório', resumo: item?.cliente || 'Cliente' }))) return;
                 const r = await apagarComVerificacaoCampanha('deleteRelatorioTecnico', id);
                 if (r && r.status === 'success') {
                     state.relatoriosTecnicos = (state.relatoriosTecnicos || []).filter((x) => String(x.id || x.Id) !== id);
@@ -423,7 +424,7 @@ export async function renderRelatorioTecnicoDetailPage(id) {
     });
     document.getElementById('rt-share').addEventListener('click', () => shareRelatorio(m));
     document.getElementById('rt-delete').addEventListener('click', async (ev) => {
-        if (!confirm(`Apagar o relatório de "${m.cliente || 'cliente'}"? Não dá pra desfazer.`)) return;
+        if (!(await confirmar({ titulo: 'Apagar este relatório?', texto: 'Não dá pra desfazer.', botao: 'Apagar relatório', resumo: m.cliente || 'Cliente' }))) return;
         setSaving(true, ev.currentTarget, 'Apagando...');
         const r = await apagarComVerificacaoCampanha('deleteRelatorioTecnico', m.id);
         if (r && r.status === 'success') {
@@ -1070,7 +1071,7 @@ export async function openRelatorioTecnicoModelosModal() {
         navigateTo('relatorio-tecnico-new', { prefillModelo: JSON.stringify(dados) });
     }));
     card.querySelectorAll('[data-del]').forEach((btn) => btn.addEventListener('click', async () => {
-        if (!confirm('Apagar este modelo?')) return;
+        if (!(await confirmar({ titulo: 'Apagar este modelo?', texto: 'Não dá pra desfazer.', botao: 'Apagar modelo' }))) return;
         const rr = await callAPI('deleteRelatorioTecnicoModelo', { user: state.currentUser, id: btn.dataset.del }).catch(() => null);
         if (rr && rr.status === 'success') { showToast('Modelo apagado.'); close(); openRelatorioTecnicoModelosModal(); }
         else showToast((rr && rr.message) || 'Não foi possível apagar.', true);

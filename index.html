@@ -4,6 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>App de Visitas</title>
+    <!-- Modo escuro escolhido neste aparelho: aplicado antes de desenhar
+         qualquer coisa, pra tela não piscar branca ao abrir. -->
+    <script>try{if(localStorage.getItem('app_tema')==='escuro'){document.documentElement.setAttribute('data-tema','escuro');document.addEventListener('DOMContentLoaded',function(){var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content','#0b1120')})}}catch(e){}</script>
     <link rel="stylesheet" href="style.css?v=45">
     <!-- Fonte cursiva pra "desenhar" a assinatura a partir do nome digitado
          (ver renderTypedSignature em manutencao.js/relatorioTecnico.js) —

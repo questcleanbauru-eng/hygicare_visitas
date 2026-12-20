@@ -555,27 +555,38 @@ export function setSaving(active, btn, loadingText = 'Salvando...') {
 }
 
 
-export function showToast(message, isError = false, undoFn = null) {
+// Aviso rápido no rodapé. undoFn (opcional) mostra um botão — por padrão
+// "Desfazer"; opts.acao troca o rótulo (ex.: "Registrar visita") e
+// opts.sub põe uma segunda linha menor (ex.: o nome do cliente). Com botão,
+// o aviso fica um pouco mais na tela e mostra uma barrinha do tempo.
+export function showToast(message, isError = false, undoFn = null, opts = {}) {
     let toast = document.getElementById('app-toast');
     if (!toast) {
         toast = document.createElement('div');
         toast.id = 'app-toast';
         toast.className = 'toast';
+        toast.setAttribute('role', 'status');
+        toast.setAttribute('aria-live', 'polite');
         document.body.appendChild(toast);
     }
+    const duracao = opts.duracao || (undoFn ? 6000 : 4500);
+    const sub = opts.sub ? `<span class="toast-sub">${escapeHtml(opts.sub)}</span>` : '';
+    toast.innerHTML = `<span class="toast-ico" aria-hidden="true">${isError ? '!' : '✓'}</span>`
+        + `<span class="toast-tx"><span class="toast-msg">${escapeHtml(message)}</span>${sub}</span>`
+        + (undoFn ? `<button class="toast-undo-btn" type="button">${escapeHtml(opts.acao || 'Desfazer')}</button><span class="toast-bar" style="animation-duration:${duracao}ms"></span>` : '');
     if (undoFn) {
-        toast.innerHTML = `<span>${escapeHtml(message)}</span><button class="toast-undo-btn" type="button">Desfazer</button>`;
         toast.querySelector('.toast-undo-btn').addEventListener('click', () => {
             clearTimeout(state.toastTimer);
             toast.classList.remove('visible');
             undoFn();
         });
-    } else {
-        toast.textContent = message;
     }
-    toast.className = `toast ${isError ? 'toast-error' : 'toast-success'} visible`;
+    toast.className = `toast ${isError ? 'toast-error' : 'toast-success'}${undoFn ? ' has-acao' : ''}`;
+    // força o reinício da animação da barrinha / entrada
+    void toast.offsetWidth;
+    toast.classList.add('visible');
     if (state.toastTimer) { clearTimeout(state.toastTimer); }
-    state.toastTimer = setTimeout(() => { toast.classList.remove('visible'); }, 4500);
+    state.toastTimer = setTimeout(() => { toast.classList.remove('visible'); }, duracao);
 }
 
 
@@ -725,4 +736,16 @@ export function loadingState(icon, message) {
 
 export function skeletonDetail() {
     return loadingDaTela('Carregando detalhes...');
+}
+
+
+// Lista vazia "útil": diz o que foi buscado e oferece o próximo passo.
+// botoes: [{ id, label, primario }] — quem chama liga os cliques.
+export function emptyStateHtml({ icone = '🔍', titulo, texto = '', botoes = [] }) {
+    return `<div class="empty-state empty-state-acao">
+        <span class="empty-state-icon" aria-hidden="true">${icone}</span>
+        <h3 class="empty-state-titulo">${escapeHtml(titulo)}</h3>
+        ${texto ? `<p>${escapeHtml(texto)}</p>` : ''}
+        ${botoes.length ? `<div class="empty-state-botoes">${botoes.map((b) => `<button type="button" class="${b.primario ? 'primary-button' : 'secondary-button'}" id="${b.id}">${escapeHtml(b.label)}</button>`).join('')}</div>` : ''}
+    </div>`;
 }

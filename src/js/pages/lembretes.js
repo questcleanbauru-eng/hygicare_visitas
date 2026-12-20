@@ -1,3 +1,4 @@
+import { confirmar } from '../utils/detailLayout.js';
 import { state } from '../app.js';
 import { callAPI, saveCache, loadCache, ensureFormData } from '../api.js';
 import { escapeHtml, resolveNotifyOptions, multiCheckFilterFieldHtml, fieldIconSvg, formatDateForInput, formatDateForDisplay, normalizeVisit, visitTypeIcon } from '../utils/format.js';
@@ -868,14 +869,14 @@ function bindCardActions(root, mainContent) {
         btn.addEventListener('click', () => atualizarStatusLembrete(btn.dataset.lembreteConcluir, 'Concluido', btn));
     });
     root.querySelectorAll('[data-lembrete-cancelar]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-            if (!confirm('Cancelar este lembrete?\n\nEle vai para o histórico como "Cancelado". Se ele repete, a série para aqui (não gera a próxima ocorrência).')) return;
+        btn.addEventListener('click', async () => {
+            if (!(await confirmar({ titulo: 'Cancelar este lembrete?', texto: 'Ele vai para o histórico como "Cancelado". Se ele repete, a série para aqui (não gera a próxima ocorrência).', botao: 'Cancelar lembrete', icone: '⏹️' }))) return;
             atualizarStatusLembrete(btn.dataset.lembreteCancelar, 'Cancelado', btn);
         });
     });
     root.querySelectorAll('[data-lembrete-apagar]').forEach((btn) => {
         btn.addEventListener('click', async () => {
-            if (!confirm('Excluir definitivamente este lembrete?\n\nEle some da lista e do histórico. Essa ação não pode ser desfeita.\n(Pra só parar de cobrar, use "Cancelar lembrete".)')) return;
+            if (!(await confirmar({ titulo: 'Excluir este lembrete?', texto: 'Ele some da lista e do histórico. Essa ação não pode ser desfeita. (Pra só parar de cobrar, use "Cancelar lembrete".)', botao: 'Excluir lembrete' }))) return;
             setSaving(true, btn, '');
             const r = await callAPI('deleteLembreteAdmin', { id: btn.dataset.lembreteApagar, user: state.currentUser }).catch((e) => ({ status: 'error', message: e.message }));
             if (r && r.status === 'success') {

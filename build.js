@@ -4,6 +4,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { comTemaEscuro } from './tools/temaEscuro.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.join(__dirname, 'dist');
@@ -90,7 +91,19 @@ async function runBuild() {
         // url() — não usamos esses ícones (pins são L.circleMarker, sem
         // imagem), mas o esbuild ainda precisa saber empacotar o arquivo CSS
         // de origem. 'file' copia como asset com hash, igual o resto.
-        loader: { '.png': 'file' }
+        loader: { '.png': 'file' },
+        // Modo escuro: cada CSS do app ganha, logo depois de cada regra com
+        // cor, a versão escura dela (ver tools/temaEscuro.js).
+        plugins: [{
+            name: 'tema-escuro',
+            setup(b) {
+                b.onLoad({ filter: /[\\/]src[\\/]css[\\/].*\.css$/ }, async (args) => ({
+                    contents: comTemaEscuro(await fs.promises.readFile(args.path, 'utf8')),
+                    loader: 'css',
+                    resolveDir: path.dirname(args.path)
+                }));
+            }
+        }]
     });
 
     // Map each declared entry ("app", "base", "css/visits", ...) to its hashed output URL.

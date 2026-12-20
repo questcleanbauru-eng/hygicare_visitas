@@ -1,3 +1,4 @@
+import { datePickerHtml, ligarDatePicker } from '../utils/datePicker.js';
 import { state, navigateTo, addDocumentClickListener, clearDocumentClickListeners } from '../app.js';
 import { callAPI, saveCache, loadCache, ensureFormData, getSyncTimestamp, setSyncTimestamp, mergeById, attemptOrQueue } from '../api.js';
 import {
@@ -1500,7 +1501,7 @@ export async function renderCalendarPage(options) {
     async function concluirSelecionados() {
         const ids = Array.from(selecionados);
         if (!ids.length) return;
-        if (!confirm(`Concluir ${ids.length} retorno(s) sem registrar visita? Essa ação não pode ser desfeita.`)) return;
+        if (!(await confirmar({ titulo: `Concluir ${ids.length} retorno(s) sem registrar visita?`, texto: 'Essa ação não pode ser desfeita.', botao: 'Concluir', perigo: false }))) return;
         const btn = document.getElementById('ag-sel-concluir');
         setSaving(true, btn, 'Concluindo...');
         let ok = 0, falhas = 0;
@@ -1681,7 +1682,7 @@ export async function renderCalendarPage(options) {
         });
         container.querySelectorAll('[data-ag-cancel]').forEach((b) => {
             b.addEventListener('click', async () => {
-                if (!confirm('Cancelar este agendamento?')) return;
+                if (!(await confirmar({ titulo: 'Cancelar este agendamento?', texto: 'O retorno sai da Agenda.', botao: 'Cancelar agendamento', icone: '⏹️' }))) return;
                 setSaving(true, b, '');
                 const id = b.dataset.agCancel;
                 const r = await callAPI('updateAgendamento', { id, status: 'Cancelado', user: state.currentUser });
@@ -3489,10 +3490,7 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
                 showToast('Visita criada. Pronto para a próxima.');
             } else {
                 const _visitMsg = createdVisits.length > 1 ? `${createdVisits.length} visitas criadas` : 'Visita criada com sucesso';
-                showToast(_visitMsg, false, () => navigateTo('visit-new'));
-                // Renomear botão "Desfazer" para "Nova Visita"
-                const _toastBtn = document.getElementById('app-toast')?.querySelector('.toast-undo-btn');
-                if (_toastBtn) _toastBtn.textContent = '+ Nova Visita';
+                showToast(_visitMsg, false, () => navigateTo('visit-new'), { acao: '+ Nova Visita' });
             }
             // Oferece jogar esse cliente no Funil de Vendas na sequência —
             // só faz sentido pra prospecção (cliente novo, ainda sem
@@ -3704,7 +3702,7 @@ export async function renderVisitDetailPage(id) {
 
     document.getElementById('delete-visit')?.addEventListener('click', async (event) => {
         const btn = event.currentTarget;
-        const ok = await confirmar({ titulo: 'Excluir visita?', texto: `A visita de "${visit.cliente || 'cliente'}" será apagada. Essa ação não pode ser desfeita.`, botao: 'Excluir' });
+        const ok = await confirmar({ titulo: 'Excluir esta visita?', texto: 'Essa ação não pode ser desfeita.', botao: 'Excluir visita', resumo: [visit.cliente || 'Cliente', [visit.tipoVisita, visit.dataVisita, visit.vendedorGerente].filter(Boolean).join(' · ')].filter(Boolean).join('\n') });
         if (!ok) return;
         setSaving(true, btn, 'Apagando...');
         const result = await callAPI('deleteVisit', { id: visit.id, user: state.currentUser });
@@ -3844,7 +3842,7 @@ async function carregarVinculosVisita(visit, recarregar) {
 
     box?.querySelectorAll('[data-dl-sug]').forEach((b) => b.addEventListener('click', async () => {
         const tipo = b.dataset.dlSug;
-        const ok = await confirmar({ titulo: 'Vincular?', texto: `Vincular esta visita ${tipo === 'proposta' ? 'à proposta' : 'à oportunidade do Funil'} de ${visit.cliente}? Você pode desvincular depois no detalhe ${tipo === 'proposta' ? 'da proposta' : 'do Funil'}.`, botao: 'Vincular', perigo: false });
+        const ok = await confirmar({ titulo: 'Vincular?', texto: `Vincular esta visita ${tipo === 'proposta' ? 'à proposta' : 'à oportunidade do Funil'} de ${visit.cliente}? Você pode desvincular depois no detalhe ${tipo === 'proposta' ? 'da proposta' : 'do Funil'}.`, botao: 'Vincular', perigo: false, icone: '🔗' });
         if (!ok) return;
         b.disabled = true;
         await vincular(tipo, b.dataset.id);
@@ -4178,8 +4176,6 @@ export async function showCreateAgendamentoModal(onCreated) {
     return new Promise((resolve) => {
         const overlay = document.createElement('div');
         overlay.className = 'modal-overlay';
-        const defaultDate = new Date();
-        defaultDate.setDate(defaultDate.getDate() + 1);
         overlay.innerHTML = `
             <div class="modal-card newag-modal">
                 <div class="newag-modal-header">
@@ -4195,15 +4191,13 @@ export async function showCreateAgendamentoModal(onCreated) {
                             <div class="searchable-select-menu" id="newag-cliente-menu"></div>
                         </div>
                     </div>
-                    <div class="form-row-pair">
-                        <div class="form-group">
-                            <label for="newag-cidade">Cidade</label>
-                            <input type="text" id="newag-cidade" placeholder="Cidade (opcional)">
-                        </div>
-                        <div class="form-group">
-                            <label for="newag-data">Data do retorno *</label>
-                            <input type="date" id="newag-data" value="${defaultDate.toISOString().slice(0, 10)}">
-                        </div>
+                    <div class="form-group full-width">
+                        <label for="newag-cidade">Cidade</label>
+                        <input type="text" id="newag-cidade" placeholder="Cidade (opcional)">
+                    </div>
+                    <div class="form-group full-width">
+                        <label>Data do retorno *</label>
+                        ${datePickerHtml('newag-data', 1)}
                     </div>
                     <div class="form-group full-width">
                         <label class="newag-repetir-row">
@@ -4252,6 +4246,7 @@ export async function showCreateAgendamentoModal(onCreated) {
             </div>
         `;
         document.body.appendChild(overlay);
+        ligarDatePicker(overlay, 'newag-data');
 
         // Chips clicáveis (não checkbox) — mesma ideia de sempre (marcar
         // mais de um, "Não notificar" exclusivo), só que em formato de

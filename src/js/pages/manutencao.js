@@ -1,3 +1,4 @@
+import { confirmar } from '../utils/detailLayout.js';
 import { state, navigateTo } from '../app.js';
 import { atalhosVisitasHtml, wireAtalhosVisitas } from '../utils/recentes.js';
 import { callAPI, saveCache, loadCache, ensureFormData, attemptOrQueue } from '../api.js';
@@ -411,7 +412,7 @@ export function fillManutencaoContent(mainContent, itens) {
                 const id = el.dataset.mntDelete;
                 const tipo = el.dataset.tipo;
                 const item = normalized.find((x) => String(x.id) === id && x._tipo === tipo);
-                if (!confirm(`Apagar o relatório de "${item?.cliente || 'cliente'}"? Não dá pra desfazer.`)) return;
+                if (!(await confirmar({ titulo: 'Apagar este relatório?', texto: 'Não dá pra desfazer.', botao: 'Apagar relatório', resumo: item?.cliente || 'Cliente' }))) return;
                 const action = tipo === 'tecnico' ? 'deleteRelatorioTecnico' : 'deleteManutencao';
                 const r = await apagarComVerificacaoCampanha(action, id);
                 if (r && r.status === 'success') {
@@ -713,7 +714,7 @@ async function openModelosSalvosModal() {
                 const kind = btn.dataset.kind;
                 const mo = findModelo(kind, btn.dataset.id);
                 if (!mo) return;
-                if (!confirm(`Apagar o modelo "${mo.nome || mo.cliente}"? Essa ação não pode ser desfeita.`)) return;
+                if (!(await confirmar({ titulo: 'Apagar este modelo?', texto: 'Essa ação não pode ser desfeita.', botao: 'Apagar modelo', resumo: mo.nome || mo.cliente || '' }))) return;
                 const action = kind === 'tecnico' ? 'deleteRelatorioTecnicoModelo' : 'deleteManutencaoModelo';
                 const r = await callAPI(action, { id: mo.id, user: state.currentUser }).catch(() => null);
                 if (r && r.status === 'success') {
@@ -1064,7 +1065,7 @@ function renderCartaDetailPage(mainContent, m) {
         shareWhatsApp(text);
     });
     document.getElementById('delete-manutencao')?.addEventListener('click', async () => {
-        if (!confirm('Apagar esta carta de visita? Essa ação não pode ser desfeita.')) return;
+        if (!(await confirmar({ titulo: 'Apagar esta carta de visita?', texto: 'Essa ação não pode ser desfeita.', botao: 'Apagar' }))) return;
         const r = await apagarComVerificacaoCampanha('deleteManutencao', m.id);
         if (r.status === 'cancelled') return;
         if (r.status === 'success') {
@@ -1268,7 +1269,7 @@ export async function renderManutencaoDetailPage(id) {
         }
     });
     document.getElementById('delete-manutencao')?.addEventListener('click', async (event) => {
-        if (!confirm(`Apagar o relatório de "${m.cliente || 'cliente'}"? Essa ação não pode ser desfeita.`)) return;
+        if (!(await confirmar({ titulo: 'Apagar este relatório?', texto: 'Essa ação não pode ser desfeita.', botao: 'Apagar relatório', resumo: m.cliente || 'Cliente' }))) return;
         const btn = event.currentTarget;
         setSaving(true, btn, 'Apagando...');
         const result2 = await apagarComVerificacaoCampanha('deleteManutencao', m.id);
@@ -2079,7 +2080,7 @@ export async function renderManutencaoFormPage(record, options) {
         fotosGrid.querySelectorAll('.mnt-foto-del').forEach((btn) => {
             btn.addEventListener('click', async () => {
                 const id = btn.dataset.foto;
-                if (!confirm('Remover esta foto? Ela sai do Drive também.')) return;
+                if (!(await confirmar({ titulo: 'Remover esta foto?', texto: 'Ela sai do Drive também.', botao: 'Remover foto' }))) return;
                 const i = fotoIds.indexOf(id);
                 if (i > -1) fotoIds.splice(i, 1);
                 renderFotos();

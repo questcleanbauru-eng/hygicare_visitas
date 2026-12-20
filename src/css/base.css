@@ -992,3 +992,41 @@ main::-webkit-scrollbar-thumb:hover { background-color: #64748b; }
        braço da cascata e a barra "Página > Item" aparecia na impressão. */
     .breadcrumb { display: none !important; }
 }
+
+/* ── Modo escuro ───────────────────────────────────────────────────────
+   Ligado pelo menu (☰ → Modo escuro), guardado no aparelho. Aqui só as
+   variáveis; as cores escritas direto no CSS ganham a versão escura no
+   build (tools/temaEscuro.js). */
+html[data-tema="escuro"] {
+    color-scheme: dark;
+    --primary:        #3b82f6;
+    --primary-dark:   #1e3a8a;
+    --primary-light:  #172554;
+    --secondary:      #94a3b8;
+    --bg:             #0b1120;
+    --surface:        #111827;
+    --border:         #1f2a3d;
+    --border-focus:   #3b82f6;
+    --text:           #e5e7eb;
+    --text-muted:     #94a3b8;
+    --text-muted-strong: #b6c2d2;
+    --success:        #4ade80;
+    --success-bg:     #0f2a1b;
+    --success-border: #166534;
+    --warning:        #fbbf24;
+    --warning-bg:     #2b2108;
+    --warning-border: #854d0e;
+    --danger:         #f87171;
+    --danger-bg:      #2d1416;
+    --danger-border:  #7f1d1d;
+    --info:           #93c5fd;
+    --info-bg:        #142542;
+    --ink:            #e5e7eb;
+    --ink-faint:      #64748b;
+    --c-manutencao-soft:   #2e2213;
+    --c-pedido-soft:       #12281d;
+    --c-preventiva-soft:   #16213d;
+    --c-apresentacao-soft: #231c36;
+    --c-erro-soft:         #2d1416;
+    background-color: var(--surface);
+}

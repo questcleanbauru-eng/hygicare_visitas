@@ -1,3 +1,4 @@
+import { confirmar } from '../utils/detailLayout.js';
 import { state, navigateTo } from '../app.js';
 import { callAPI, ensureFormData, attemptOrQueue } from '../api.js';
 import {
@@ -1191,14 +1192,14 @@ export async function renderCampanhasPage() {
     }));
     main.querySelectorAll('[data-camp-del]').forEach((el) => el.addEventListener('click', async (e) => {
         e.stopPropagation();
-        if (!confirm('Apagar esta campanha? O link para de funcionar (o histórico já salvo nas propostas/funil fica).')) return;
+        if (!(await confirmar({ titulo: 'Apagar esta campanha?', texto: 'O link para de funcionar (o histórico já salvo nas propostas/funil fica).', botao: 'Apagar campanha' }))) return;
         const rr = await callAPI('deleteCampanha', { id: el.dataset.campDel, user: state.currentUser }).catch(() => null);
         if (rr && rr.status === 'success') { showToast('Campanha apagada.'); renderCampanhasPage(); }
         else showToast((rr && rr.message) || 'Não foi possível apagar.', true);
     }));
     main.querySelectorAll('[data-camp-encerrar]').forEach((el) => el.addEventListener('click', async (e) => {
         e.stopPropagation();
-        if (!confirm('Encerrar esta campanha? O vendedor não vai mais conseguir acessar o link, mesmo que ainda falte cliente pra atualizar. O agendamento gerado pelo prazo (se houver) some da Agenda junto.')) return;
+        if (!(await confirmar({ titulo: 'Encerrar esta campanha?', texto: 'O vendedor não vai mais conseguir acessar o link, mesmo que ainda falte cliente pra atualizar. O agendamento gerado pelo prazo (se houver) some da Agenda junto.', botao: 'Encerrar campanha', icone: '⏹️' }))) return;
         const rr = await callAPI('encerrarCampanha', { id: el.dataset.campEncerrar, user: state.currentUser }).catch(() => null);
         if (rr && rr.status === 'success') { showToast('Campanha encerrada.'); renderCampanhasPage(); }
         else showToast((rr && rr.message) || 'Não foi possível encerrar.', true);
@@ -1278,7 +1279,7 @@ export async function renderCampanhasPage() {
     document.getElementById('camp-sel-delete')?.addEventListener('click', async (e) => {
         const ids = Array.from(campSelectedIds);
         if (!ids.length) return;
-        if (!confirm(`Apagar ${ids.length} campanha(s)? Os links param de funcionar (o histórico já salvo nas propostas/funil fica). Essa ação não pode ser desfeita.`)) return;
+        if (!(await confirmar({ titulo: `Apagar ${ids.length} campanha(s)?`, texto: 'Os links param de funcionar (o histórico já salvo nas propostas/funil fica). Essa ação não pode ser desfeita.', botao: 'Apagar' }))) return;
         const btn = e.currentTarget;
         setSaving(true, btn, 'Apagando...');
         const rr = await callAPI('deleteCampanhaBatch', { ids, user: state.currentUser }).catch((err) => ({ status: 'error', message: err.message }));
