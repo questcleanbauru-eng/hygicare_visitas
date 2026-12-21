@@ -1,7 +1,6 @@
 // Cartões extras do Início:
 //  - "Propostas paradas há mais de 15 dias" (abertas, sem atualização)
 //  - "Clientes sem visita há mais de 60 dias"
-//  - "Equipe hoje" (mapa das visitas de hoje com check-in) — só admin
 //
 // Usam só o que já está carregado no aparelho (state.proposals /
 // state.visits, já filtrados pela permissão de quem está vendo: vendedor vê
@@ -11,7 +10,6 @@
 
 import { state, navigateTo } from '../app.js';
 import { escapeHtml, titleCase, normalizeVisit, normalizeProposal, parseDisplayDate } from './format.js';
-import { ensureStyles } from './ui.js';
 import { loadCache } from '../api.js';
 
 // Lista já carregada no aparelho: a da tela (state) ou, se a pessoa ainda
@@ -82,8 +80,8 @@ export function contarAtencao() {
     return { paradas: propostasParadas().length, esquecidos: clientesEsquecidos().length };
 }
 
-// Aba "Atenção" de Notificações: desenha os dois cartões (e o mapa da
-// equipe, só admin) dentro do painel da aba. Antes ficavam no Início;
+// Aba "Atenção" de Notificações: desenha os dois cartões dentro do
+// painel da aba. Antes ficavam no Início;
 // saíram de lá pra deixar o Início limpo.
 export function desenharAtencao(painel) {
     if (!painel) return;
@@ -114,7 +112,6 @@ export function desenharAtencao(painel) {
         </section>`;
     }
 
-    if (perfil() === 'admin') html += '<section class="ie-card ie-mapa-card" id="ie-mapa-card" hidden></section>';
     const vazio = !paradas.length && !esquecidos.length ? '<div class="empty-state empty-state-compact"><p>Nenhuma proposta parada nem cliente esquecido. 🎉</p></div>' : '';
     painel.innerHTML = vazio + html;
     const root = painel;
@@ -139,52 +136,5 @@ export function desenharAtencao(painel) {
         card.querySelectorAll('[data-ie-cli]').forEach((b) => b.addEventListener('click', () => navigateTo('cliente-360', { cliente: b.dataset.ieCli })));
     });
 
-    if (perfil() === 'admin') desenharMapaEquipe(root);
 }
 
-// ── Equipe hoje (admin) ─────────────────────────────────────────────────
-const CORES = ['#2563eb', '#16a34a', '#9333ea', '#ea580c', '#0891b2', '#db2777', '#ca8a04', '#4f46e5'];
-const MAPTILER_KEY = 'VtkcETe0JVg8xihIDpTt'; // a mesma do Radar
-let _mapa = null;
-
-async function desenharMapaEquipe(root) {
-    const card = root.querySelector('#ie-mapa-card');
-    if (!card) return;
-    const hoje = new Date();
-    const hojeTxt = `${String(hoje.getDate()).padStart(2, '0')}/${String(hoje.getMonth() + 1).padStart(2, '0')}/${hoje.getFullYear()}`;
-    const deHoje = listaCarregada('visits').map(normalizeVisit)
-        .filter((v) => String(v.dataVisita || '').startsWith(hojeTxt) && Number(v.latitude) && Number(v.longitude));
-    if (!deHoje.length) { card.hidden = true; return; }
-    const vendedores = [...new Set(deHoje.map((v) => titleCase(v.vendedorGerente || '—')))];
-    const cor = (nome) => CORES[vendedores.indexOf(nome) % CORES.length];
-    card.hidden = false;
-    card.innerHTML = `<h4>🗺️ Equipe hoje · ${deHoje.length} visita${deHoje.length > 1 ? 's' : ''} com check-in</h4>
-        <div class="ie-mapa" id="ie-mapa"></div>
-        <div class="ie-legenda">${vendedores.map((n) => `<span><i style="background:${cor(n)}"></i>${escapeHtml(n)} (${deHoje.filter((v) => titleCase(v.vendedorGerente || '—') === n).length})</span>`).join('')}</div>`;
-    try {
-        ensureStyles('radar'); // traz o CSS do Leaflet
-        const { default: L } = await import('leaflet');
-        const alvo = document.getElementById('ie-mapa');
-        if (!alvo) return;
-        if (_mapa) { try { _mapa.remove(); } catch (e) { /* já saiu */ } _mapa = null; }
-        _mapa = L.map(alvo, { attributionControl: true, scrollWheelZoom: false });
-        L.tileLayer(`https://api.maptiler.com/maps/streets-v2/{z}/{x}/{y}.png?key=${MAPTILER_KEY}`, {
-            tileSize: 512, zoomOffset: -1, minZoom: 1, maxZoom: 19, crossOrigin: true,
-            attribution: '© <a href="https://www.maptiler.com/copyright/" target="_blank">MapTiler</a> © <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap contributors</a>'
-        }).addTo(_mapa);
-        const pts = [];
-        deHoje.forEach((v) => {
-            const lat = Number(v.latitude); const lng = Number(v.longitude);
-            const nome = titleCase(v.vendedorGerente || '—');
-            pts.push([lat, lng]);
-            L.circleMarker([lat, lng], { radius: 9, color: '#fff', weight: 2, fillColor: cor(nome), fillOpacity: 1 })
-                .addTo(_mapa)
-                .bindPopup(`<b>${escapeHtml(titleCase(v.cliente || ''))}</b><br>${escapeHtml(nome)}${v.horario ? ' · ' + escapeHtml(v.horario) : ''}`);
-        });
-        if (pts.length === 1) _mapa.setView(pts[0], 13);
-        else _mapa.fitBounds(pts, { padding: [24, 24], maxZoom: 14 });
-        setTimeout(() => _mapa && _mapa.invalidateSize(), 200);
-    } catch (e) {
-        card.hidden = true; // sem mapa (sem internet pros mapas) — o resto do Início segue normal
-    }
-}

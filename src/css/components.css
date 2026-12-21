@@ -3990,10 +3990,6 @@ html[data-tema="escuro"] .ef-sequencia p { color: #fb923c; }
 .ie-tag.is-atencao { background: var(--warning-bg); color: #92400e; }
 .ie-tag.is-ruim { background: var(--danger-bg); color: var(--danger); }
 .ie-mais { border: 0; background: none; color: var(--primary); font: inherit; font-weight: 600; font-size: 0.82rem; padding: 0.45rem 0 0.2rem; cursor: pointer; }
-.ie-mapa { height: 260px; border-radius: 12px; overflow: hidden; border: 1px solid var(--border); margin-top: 0.3rem; position: relative; z-index: 0; }
-.ie-legenda { display: flex; flex-wrap: wrap; gap: 0.35rem 0.8rem; font-size: 0.78rem; margin: 0.5rem 0 0.2rem; color: var(--text-muted-strong); }
-.ie-legenda span { display: inline-flex; align-items: center; gap: 0.3rem; }
-.ie-legenda i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 .ie-bloco { margin-top: 0.75rem; }
 .ie-cab { display: flex; align-items: center; gap: 0.5rem; width: 100%; padding: 0 0 0.35rem; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .ie-cab h4 { flex: 1; margin: 0; }
