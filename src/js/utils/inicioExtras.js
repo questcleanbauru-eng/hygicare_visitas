@@ -75,15 +75,19 @@ function tag(dias, limite) {
     return `<span class="ie-tag ${dias > limite * 1.5 ? 'is-ruim' : 'is-atencao'}">${dias} dias</span>`;
 }
 
-export function desenharCartoesAtencao(root) {
-    if (!root || state.currentPage !== 'dashboard') return;
-    // Logo depois dos botões Registrar visita / Nova prospecção — sem
-    // empurrar as ações principais pra baixo da tela.
-    const ancora = root.querySelector('.registro-row') || root.querySelector('.ef-sequencia') || root.querySelector('.seudia-grid');
-    if (!ancora) return;
-    root.querySelectorAll('.ie-card, .ie-bloco').forEach((c) => c.remove());
-    let html = '';
+// O Início não mostra mais esses cartões (ficaram na aba Atenção).
+export function desenharCartoesAtencao() { /* nada */ }
 
+export function contarAtencao() {
+    return { paradas: propostasParadas().length, esquecidos: clientesEsquecidos().length };
+}
+
+// Aba "Atenção" de Notificações: desenha os dois cartões (e o mapa da
+// equipe, só admin) dentro do painel da aba. Antes ficavam no Início;
+// saíram de lá pra deixar o Início limpo.
+export function desenharAtencao(painel) {
+    if (!painel) return;
+    let html = '';
     const paradas = propostasParadas();
     if (paradas.length) {
         html += `<section class="ie-card${recolhido('paradas') ? ' is-recolhido' : ''}" aria-label="Propostas paradas" data-ie-tipo="paradas">
@@ -111,11 +115,9 @@ export function desenharCartoesAtencao(root) {
     }
 
     if (perfil() === 'admin') html += '<section class="ie-card ie-mapa-card" id="ie-mapa-card" hidden></section>';
-    if (!html) return;
-    if (ancora.classList.contains('registro-row')) html = `<div class="ie-bloco">${html}</div>`;
-    root.querySelector('.ie-bloco')?.remove();
-    ancora.insertAdjacentHTML('afterend', html);
-
+    const vazio = !paradas.length && !esquecidos.length ? '<div class="empty-state empty-state-compact"><p>Nenhuma proposta parada nem cliente esquecido. 🎉</p></div>' : '';
+    painel.innerHTML = vazio + html;
+    const root = painel;
     root.querySelectorAll('[data-ie-toggle]').forEach((b) => b.addEventListener('click', () => {
         const card = b.closest('.ie-card');
         const fechar = !card.classList.contains('is-recolhido');

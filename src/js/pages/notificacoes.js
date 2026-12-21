@@ -1,3 +1,4 @@
+import { contarAtencao, desenharAtencao } from '../utils/inicioExtras.js';
 import { state, navigateTo } from '../app.js';
 import { callAPI, ensureFormData, getDashboardData, saveCache } from '../api.js';
 import { escapeHtml, isAdminOrGerenteUser, getInitials, fieldIconSvg, parseDisplayDate } from '../utils/format.js';
@@ -222,7 +223,7 @@ export async function renderNotificacoesPage(options = {}) {
     let avisosCount = notificacoesVisiveis.length;
     const g0 = grupos();
     // options.tab: notificação "Retorno hoje" abre direto na aba Hoje.
-    if (options && ['vencidas', 'hoje', 'proximas', 'avisos'].includes(options.tab)) state.pendTab = options.tab;
+    if (options && ['vencidas', 'hoje', 'proximas', 'avisos', 'atencao'].includes(options.tab)) state.pendTab = options.tab;
     let pendTab = state.pendTab || (g0.vencidas.length ? 'vencidas' : g0.hoje.length ? 'hoje' : g0.proximas.length ? 'proximas' : 'avisos');
     const PEND_COR = { retorno: '#a855f7', lembrete: TILE_CORES.lembretes };
     const amanhaIso = () => { const d = new Date(); d.setDate(d.getDate() + 1); return d.toISOString().slice(0, 10); };
@@ -259,7 +260,10 @@ export async function renderNotificacoesPage(options = {}) {
             { key: 'vencidas', label: 'Vencidas', n: g.vencidas.length, danger: true },
             { key: 'hoje', label: 'Hoje', n: g.hoje.length },
             { key: 'proximas', label: 'Próximas', n: g.proximas.length },
-            { key: 'avisos', label: 'Avisos', n: avisosCount }
+            { key: 'avisos', label: 'Avisos', n: avisosCount },
+            // Propostas paradas + clientes sem visita (+ mapa da equipe pro
+            // admin) — saíram do Início pra ele ficar limpo.
+            { key: 'atencao', label: 'Atenção', n: (() => { const c = contarAtencao(); return c.paradas + c.esquecidos; })() }
         ];
         tabsEl.innerHTML = abas.map((a) => `
             <button type="button" class="pend-tab${pendTab === a.key ? ' is-active' : ''}${a.danger && a.n ? ' is-danger' : ''}" role="tab" aria-selected="${pendTab === a.key}" data-pend-tab="${a.key}" aria-label="${a.label}: ${a.n}">
@@ -270,6 +274,7 @@ export async function renderNotificacoesPage(options = {}) {
         }));
         if (avisosEl) avisosEl.hidden = pendTab !== 'avisos';
         if (pendTab === 'avisos') { panel.innerHTML = ''; return; }
+        if (pendTab === 'atencao') { desenharAtencao(panel); return; }
         const lista = g[pendTab];
         const vazio = { vencidas: 'Nada vencido. 🎉', hoje: 'Nada para hoje.', proximas: 'Nenhuma pendência daqui pra frente.' }[pendTab];
         const alsoHtml = pendTab === 'vencidas' && (d.overdueProposals || d.overdueFunil)
