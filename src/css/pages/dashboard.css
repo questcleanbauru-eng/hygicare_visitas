@@ -630,11 +630,15 @@
     }
 
     /* Collapsed state: icons centered with tooltip */
+    /* Altura fixa: o flex:1 da barra de baixo do celular fazia os itens
+       esticarem pra encher a altura toda (vãos enormes num monitor alto)
+       e espremia o rodapé com o Sair. */
     .nav-btn {
+        flex: 0 0 auto;
         flex-direction: row;
         justify-content: flex-start;
         gap: 0;
-        padding: 0.75rem 0;
+        padding: 0.25rem 0;
         border-radius: 0;
         max-width: none;
         width: 100%;
@@ -712,16 +716,43 @@
         transform: translateY(-50%);
     }
 
-    /* User info at bottom — hidden when collapsed */
+    /* Rodapé da barra: nome e, embaixo, Manual do app, Proteção de dados,
+       Modo escuro e Sair, um por linha. Antes ia tudo numa linha só com
+       overflow escondido — o Manual caía em cima do nome e o Sair sumia.
+       Fica grudado no pé da barra (sticky) e sempre visível; se a tela for
+       baixa, quem rola são os itens de cima. */
+    #bottom-nav { padding-bottom: 0; }
     .nav-user-info {
         margin-top: auto;
-        padding: 0.75rem 0;
+        padding: 0.4rem 0 0.6rem;
         border-top: 1px solid var(--border);
         display: flex;
-        align-items: center;
+        flex-direction: column;
+        align-items: stretch;
         gap: 0;
         overflow: hidden;
         flex-shrink: 0;
+        position: sticky;
+        bottom: 0;
+        z-index: 1;
+        background: var(--surface);
+    }
+    .nav-user-ident {
+        display: flex;
+        align-items: center;
+        min-height: 44px;
+    }
+    /* Ícone (18px) centrado na coluna de 64px, alinhado com os de cima;
+       recolhida, só o ícone aparece (o rótulo é .nav-btn-label). */
+    #bottom-nav .nav-user-info .nav-logout-btn {
+        margin-top: 0;
+        justify-content: flex-start;
+        gap: 23px; /* rótulo começa em 64px, igual aos de cima */
+        padding: 0 0 0 23px;
+        min-height: 36px;
+        border-radius: 0;
+        font-size: 0.84rem;
+        white-space: nowrap;
     }
     .nav-user-avatar {
         width: var(--sidebar-collapsed);

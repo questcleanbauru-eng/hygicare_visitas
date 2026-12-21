@@ -271,10 +271,12 @@ export function renderNavigation() {
 
     const userInfoHtml = (user && isDesktop) ? `
         <div class="nav-user-info">
-            <div class="nav-user-avatar"><span>${userInitial}</span></div>
-            <div class="nav-user-details">
-                <strong>${userName}</strong>
-                <span>${userProfile}</span>
+            <div class="nav-user-ident">
+                <div class="nav-user-avatar"><span>${userInitial}</span></div>
+                <div class="nav-user-details">
+                    <strong>${userName}</strong>
+                    <span>${userProfile}</span>
+                </div>
             </div>
             ${manualBtnHtml}
             ${temaBtnHtml}
