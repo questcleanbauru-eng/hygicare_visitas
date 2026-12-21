@@ -249,6 +249,16 @@ export function renderNavigation() {
             <span class="nav-btn-label">Sair</span>
         </button>`;
 
+    const manualBtnHtml = `
+        <button type="button" class="nav-logout-btn nav-manual-btn" data-abrir-manual title="Manual do app">
+            <span aria-hidden="true" style="width:18px;text-align:center">📖</span>
+            <span class="nav-btn-label">Manual do app</span>
+        </button>
+        <button type="button" class="nav-logout-btn nav-manual-btn" data-abrir-protecao title="Proteção de dados">
+            <span aria-hidden="true" style="width:18px;text-align:center">🔒</span>
+            <span class="nav-btn-label">Proteção de dados</span>
+        </button>`;
+
     const escuro = document.documentElement.getAttribute('data-tema') === 'escuro';
     const temaBtnHtml = `
         <button type="button" class="nav-logout-btn nav-tema-btn" data-tema-toggle role="switch" aria-checked="${escuro}" title="${escuro ? 'Voltar ao modo claro' : 'Modo escuro'}">
@@ -263,6 +273,7 @@ export function renderNavigation() {
                 <strong>${userName}</strong>
                 <span>${userProfile}</span>
             </div>
+            ${manualBtnHtml}
             ${temaBtnHtml}
             ${logoutBtnHtml}
         </div>
@@ -303,7 +314,7 @@ export function renderNavigation() {
         // "Sair" fica no fim da gaveta — no mobile essa é a única saída de
         // logout (a bottom-nav não tem espaço; o header não tem menu).
         extraMenu.innerHTML = heading + drawerItems.map(navBtnHtml).join('')
-            + '<div class="mobile-extra-menu-divider"></div>' + temaBtnHtml + logoutBtnHtml;
+            + '<div class="mobile-extra-menu-divider"></div>' + manualBtnHtml + temaBtnHtml + logoutBtnHtml;
         extraMenu.querySelectorAll('[data-page]').forEach((button) => {
             button.addEventListener('click', () => {
                 navigateTo(button.dataset.page);
@@ -321,6 +332,14 @@ export function renderNavigation() {
     }
 
     document.querySelectorAll('#nav-logout').forEach((btn) => btn.addEventListener('click', logout));
+    document.querySelectorAll('[data-abrir-manual]').forEach((btn) => btn.addEventListener('click', () => {
+        try { closeMobileExtraMenu(); } catch (e) { /* sem gaveta */ }
+        navigateTo('manual');
+    }));
+    document.querySelectorAll('[data-abrir-protecao]').forEach((btn) => btn.addEventListener('click', () => {
+        try { closeMobileExtraMenu(); } catch (e) { /* sem gaveta */ }
+        navigateTo('protecao-dados');
+    }));
     document.querySelectorAll('[data-tema-toggle]').forEach((btn) => btn.addEventListener('click', () => {
         aplicarTema(document.documentElement.getAttribute('data-tema') === 'escuro' ? 'claro' : 'escuro');
         renderNavigation();
@@ -790,7 +809,9 @@ export function openGlobalSearch() {
         pode('proposals') && { icone: '📄', titulo: 'Propostas', sub: 'Ver todas', ir: ['proposals'], chaves: 'propostas lista' },
         pode('funil') && { icone: '📊', titulo: 'Funil', sub: 'Ver oportunidades', ir: ['funil'], chaves: 'funil oportunidades' },
         pode('contratos') && { icone: '📑', titulo: 'Contratos', sub: 'Ver contratos', ir: ['contratos'], chaves: 'contratos' },
-        pode('notificacoes') && { icone: '🔔', titulo: 'Notificações', sub: 'Avisos e pendências', ir: ['notificacoes'], chaves: 'notificacoes avisos pendencias' }
+        pode('notificacoes') && { icone: '🔔', titulo: 'Notificações', sub: 'Avisos e pendências', ir: ['notificacoes'], chaves: 'notificacoes avisos pendencias' },
+        { icone: '📖', titulo: 'Manual do app', sub: 'Como usar cada tela', ir: ['manual'], chaves: 'manual ajuda como usar duvidas' },
+        { icone: '🔒', titulo: 'Proteção de dados', sub: 'O que o app guarda e como protege', ir: ['protecao-dados'], chaves: 'protecao dados privacidade seguranca lgpd senha' }
     ].filter(Boolean);
 
     const item = (o) => `<button class="gs-result-item" type="button" role="option" data-type="${escapeHtml(o.ir[0])}" ${o.ir[1] ? `data-opts="${escapeHtml(JSON.stringify(o.ir[1]))}"` : ''}>

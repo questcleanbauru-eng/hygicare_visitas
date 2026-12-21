@@ -3834,8 +3834,8 @@ input:disabled {
 .active > .tab-n { background: var(--primary-light); color: var(--primary); }
 
 /* Botão Modo escuro/claro na gaveta: mesma linha do "Sair", sem o vermelho. */
-.nav-logout-btn.nav-tema-btn { color: var(--text); }
-.nav-logout-btn.nav-tema-btn:hover { background: var(--bg); color: var(--text); }
+.nav-logout-btn.nav-tema-btn, .nav-logout-btn.nav-manual-btn { color: var(--text); }
+.nav-logout-btn.nav-tema-btn:hover, .nav-logout-btn.nav-manual-btn:hover { background: var(--bg); color: var(--text); }
 
 /* Ajustes do modo escuro que a conversão automática não resolve sozinha. */
 html[data-tema="escuro"] .dl-btn-perigo { background: #dc2626 !important; border-color: #dc2626 !important; color: #fff !important; }
@@ -3998,3 +3998,29 @@ html[data-tema="escuro"] .ef-sequencia p { color: #fb923c; }
 .ie-card.is-recolhido > :not(.ie-cab) { display: none; }
 .ie-card.is-recolhido { padding-bottom: 0.45rem; }
 .ie-card.is-recolhido .ie-cab { padding-bottom: 0; }
+
+/* ── Manual do app ─────────────────────────────────────────────── */
+.man-icone { background: #0ea5e9; font-size: 1.05rem; }
+.man-busca { width: 100%; box-sizing: border-box; margin: 0.2rem 0 0.9rem; padding: 0.7rem 0.9rem; border: 1px solid var(--border); border-radius: var(--radius-input, 12px); background: var(--surface); color: var(--text); font: inherit; font-size: 0.95rem; }
+.man-busca:focus { outline: none; border-color: var(--border-focus); }
+.man-lista { display: flex; flex-direction: column; gap: 0.6rem; padding-bottom: 1.5rem; }
+.man-sec { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card, 14px); overflow: hidden; }
+.man-sec > summary { list-style: none; display: flex; align-items: center; gap: 0.65rem; padding: 0.85rem 1rem; font-weight: 700; font-size: 1rem; cursor: pointer; color: var(--text); }
+.man-sec > summary::-webkit-details-marker { display: none; }
+.man-sec-ic { width: 1.6rem; text-align: center; font-size: 1.15rem; }
+.man-seta { margin-left: auto; color: var(--text-muted); font-size: 1.3rem; transition: transform 0.2s; }
+.man-sec[open] .man-seta { transform: rotate(90deg); }
+.man-corpo { padding: 0 1rem 1rem; border-top: 1px solid var(--border); font-size: 0.92rem; line-height: 1.55; color: var(--text); }
+.man-corpo p { margin: 0.7rem 0; }
+.man-corpo h4 { margin: 1.1rem 0 0.3rem; font-size: 0.95rem; }
+.man-corpo ul, .man-corpo ol { margin: 0.5rem 0; padding-left: 1.3rem; }
+.man-corpo li { margin: 0.3rem 0; }
+.man-tabela-wrap { overflow-x: auto; margin: 0.6rem 0; }
+.man-tabela { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+.man-tabela th, .man-tabela td { text-align: left; vertical-align: top; padding: 0.45rem 0.55rem; border-bottom: 1px solid var(--border); }
+.man-tabela th { background: var(--bg-sunken); font-weight: 700; color: var(--text-muted-strong); }
+.man-faq { padding-bottom: 0.6rem; border-bottom: 1px dashed var(--border); }
+.man-faq:last-child { border-bottom: 0; }
+.man-vazio { text-align: center; color: var(--text-muted); padding: 1.5rem 0; }
+.man-icone-prot { background: #16a34a; }
+.man-pagina .man-corpo { border-top: 0; padding-top: 0.2rem; }

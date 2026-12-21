@@ -526,6 +526,12 @@ export async function navigateTo(page, options = {}, _fromPop = false) {
         case 'comodato-conferencia':
             await (await import('./pages/comodatos.js')).renderComodatoConferenciaPage();
             break;
+        case 'protecao-dados':
+            (await import('./pages/manual.js')).renderProtecaoDadosPage();
+            break;
+        case 'manual':
+            (await import('./pages/manual.js')).renderManualPage(options);
+            break;
         case 'notificacoes':
             await (await import('./pages/notificacoes.js')).renderNotificacoesPage(options);
             break;
