@@ -1,4 +1,4 @@
-import { state, navigateTo } from '../app.js';
+import { state, navigateTo, navegacaoAtiva, goBackOrTo } from '../app.js';
 import { callAPI } from '../api.js';
 import {
     escapeHtml, normalizeVisit, normalizeProposal, normalizeContrato, normalizeManutencao,
@@ -57,6 +57,7 @@ function inatividadeBadge(visits) {
 }
 
 export async function renderCliente360Page(options = {}) {
+    const _navOk = navegacaoAtiva();
     ensureStyles('visits');
     const mainContent = document.getElementById('main-content');
     const clienteNome = String(options.cliente || '').trim();
@@ -68,6 +69,7 @@ export async function renderCliente360Page(options = {}) {
     mainContent.innerHTML = renderBreadcrumb([{ label: 'Cliente 360°' }]) + skeletonDetail(12);
 
     const { visits, proposals, funil, contratos, manutencoes } = await fetchAll(clienteNome);
+    if (!_navOk()) return;
     const cidade = visits[0]?.cidade || proposals[0]?.cidade || funil[0]?.cidade || contratos[0]?.cidade || manutencoes[0]?.cidade || '';
 
     mainContent.innerHTML = `
@@ -141,7 +143,9 @@ export async function renderCliente360Page(options = {}) {
         `).join(''))}
     `;
 
-    document.getElementById('c360-back')?.addEventListener('click', () => window.history.back());
+    // Sem histórico do app pra trás (abriu por link/notificação): Início, em
+    // vez de history.back() sair do app.
+    document.getElementById('c360-back')?.addEventListener('click', () => goBackOrTo('dashboard'));
     mainContent.querySelectorAll('.c360-item').forEach((btn) => {
         btn.addEventListener('click', () => navigateTo(btn.dataset.type, { id: btn.dataset.id }));
     });

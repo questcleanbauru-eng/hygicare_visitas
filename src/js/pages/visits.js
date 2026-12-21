@@ -2,8 +2,8 @@ import { listaCarregada } from '../utils/inicioExtras.js';
 import { titleCase } from '../utils/format.js';
 import { efeitoVisitaRegistrada, destacarQuandoAparecer, efeitoDiaCompleto } from '../utils/efeitos.js';
 import { datePickerHtml, ligarDatePicker } from '../utils/datePicker.js';
-import { state, navigateTo, addDocumentClickListener, clearDocumentClickListeners } from '../app.js';
-import { callAPI, saveCache, loadCache, ensureFormData, getSyncTimestamp, setSyncTimestamp, mergeById, attemptOrQueue } from '../api.js';
+import { state, navigateTo, addDocumentClickListener, clearDocumentClickListeners, navegacaoAtiva } from '../app.js';
+import { callAPI, saveCache, loadCache, ensureFormData, getSyncTimestamp, setSyncTimestamp, mergeById, attemptOrQueue, listaEmMemoria } from '../api.js';
 import {
     escapeHtml, isAdminOrGerenteUser, getDateRangeForPeriod, parseDisplayDate, parseInputDate,
     groupVisitsByMonth, formatMonthKey, normalizeVisit, compareVisitsByDateDesc,
@@ -13,7 +13,7 @@ import {
     calculateDaysFromDisplayDate,
     datedNoteHeader, withDatedNoteHeader, stripEmptyDatedLine, selectNoteHint,
     clienteSearchItem, findClienteByNome, clienteNomeParaGravar, multiCheckFilterFieldHtml,
-    formatCurrency, parseCurrencyBR, wireCurrencyInput, resolveNotifyOptions, scopeYearFilterFieldsHtml,
+    formatCurrency, formatCurrencyNumber, parseCurrencyBR, wireCurrencyInput, resolveNotifyOptions, scopeYearFilterFieldsHtml,
     fieldIconSvg, visitTypeClass
 } from '../utils/format.js';
 import {
@@ -38,6 +38,36 @@ import { getFunil } from './funil.js';
 import { clientesRecentes, tiposMaisUsados, lerPreferencia, salvarPreferencia } from '../utils/recentes.js';
 import { TILE_CORES } from './dashboard.js';
 import { contratosEmCache, buscarContratos, contratosComConfirmacao, prazoConfirmacao, tituloContrato, metaConfirmacao, confirmarContratoAtivo } from '../utils/contratoConfirmacao.js';
+import { compressImageFile } from '../utils/image.js';
+
+// Fotos da visita (permissão "Fotos na visita" em Admin → Usuários). Mesmo
+// limite do servidor (MAX_FOTOS_VISITA em lib/handlers/visits.js).
+const MAX_FOTOS_VISITA = 2;
+const fotoVisitaUrl = (id, tamanho = 'w1600') => `https://drive.google.com/thumbnail?id=${encodeURIComponent(id)}&sz=${tamanho}`;
+
+// Foto em tela cheia DENTRO do app (uma <img>, sem navegar pro Drive) — o
+// app do Drive no celular às vezes intercepta link do drive.google.com e
+// diz "sem permissão" mesmo com o arquivo público (ver Contratos).
+function abrirFotoVisita(ids, inicio = 0) {
+    let atual = inicio;
+    const overlay = document.createElement('div');
+    overlay.className = 'vf-lightbox';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-label', 'Foto da visita');
+    const desenhar = () => {
+        overlay.innerHTML = `
+            <img src="${escapeHtml(fotoVisitaUrl(ids[atual]))}" alt="Foto ${atual + 1} de ${ids.length}">
+            <button type="button" class="vf-lightbox-fechar" aria-label="Fechar">✕</button>
+            ${ids.length > 1 ? `<button type="button" class="vf-lightbox-prox" aria-label="Próxima foto">${atual + 1}/${ids.length} ›</button>` : ''}`;
+        overlay.querySelector('.vf-lightbox-prox')?.addEventListener('click', (e) => { e.stopPropagation(); atual = (atual + 1) % ids.length; desenhar(); });
+    };
+    const fechar = () => { overlay.remove(); document.removeEventListener('keydown', onKey); };
+    const onKey = (e) => { if (e.key === 'Escape') fechar(); };
+    overlay.addEventListener('click', (e) => { if (!e.target.closest('.vf-lightbox-prox')) fechar(); });
+    document.addEventListener('keydown', onKey);
+    desenhar();
+    document.body.appendChild(overlay);
+}
 
 // Botão "🗒️" nos cartões de visita (lista de Visitas e painel do dia na
 // Agenda) — só aparece quando a visita tem observação escrita; o clique
@@ -144,6 +174,220 @@ function applyVisitQuickPatch(v, patch, onDone) {
             showToast('Erro ao salvar. Tente novamente.', true);
             if (onDone) onDone();
         });
+}
+
+// ── Open/Close ─────────────────────────────────────────────────────────
+// "Open X" = chamado aberto (ex.: manutenção passada pro técnico), "Close
+// X" = resolvido. Em vez de uma 2ª visita Close do mesmo cliente, a Open é
+// fechada no lugar: vira Close com a data do fechamento e a observação
+// guarda quando foi aberta. Mesma regra do servidor (ladoOpenClose em
+// lib/handlers/visits.js): o par é achado pela "família", o nome do tipo
+// sem a palavra open/close ("Open Manutenção" ↔ "CLOSE-MANUTENÇÃO").
+const chaveTextoOC = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const RE_OPEN_CLOSE = /(^| )(open|close)( |$)/;
+function ladoOpenClose(tipo) {
+    const k = chaveTextoOC(tipo);
+    const m = k.match(RE_OPEN_CLOSE);
+    return m ? { lado: m[2], familia: k.replace(RE_OPEN_CLOSE, ' ').trim() } : null;
+}
+const diaDaVisita = (v) => {
+    const d = parseDisplayDate(v.dataVisita);
+    if (!d) return null;
+    d.setHours(0, 0, 0, 0);
+    return d.getTime();
+};
+
+// Open ainda em aberto: nenhuma Close do mesmo cliente e família no mesmo
+// dia ou depois. As Opens de antes dessa mudança foram fechadas com uma
+// visita Close separada; essas não ganham o "Fechar". `visitas` normalizadas.
+function openEmAberto(v, visitas) {
+    const l = ladoOpenClose(v.tipoVisita);
+    if (!l || l.lado !== 'open' || v._pending || String(v.id).startsWith('temp_')) return false;
+    const t = diaDaVisita(v);
+    const kc = chaveTextoOC(v.cliente);
+    return !(visitas || []).some((x) => {
+        if (String(x.id) === String(v.id) || chaveTextoOC(x.cliente) !== kc) return false;
+        const lx = ladoOpenClose(x.tipoVisita);
+        if (!lx || lx.lado !== 'close' || lx.familia !== l.familia) return false;
+        const tx = diaDaVisita(x);
+        return t === null || (tx !== null && tx >= t);
+    });
+}
+
+// Open em aberto (últimos 90 dias, a mais recente) que uma Close nova deste
+// cliente fecharia — mesmo critério do Relatório de Manutenção no servidor.
+function openPendenteDoCliente(cliente, tipoClose, visitas) {
+    const alvo = ladoOpenClose(tipoClose);
+    const kc = chaveTextoOC(cliente);
+    if (!alvo || alvo.lado !== 'close' || !kc) return null;
+    const limite = Date.now() - 90 * 86400000;
+    return (visitas || [])
+        .filter((v) => {
+            if (chaveTextoOC(v.cliente) !== kc) return false;
+            const l = ladoOpenClose(v.tipoVisita);
+            if (!l || l.lado !== 'open' || l.familia !== alvo.familia) return false;
+            const t = diaDaVisita(v);
+            return t !== null && t >= limite && openEmAberto(v, visitas);
+        })
+        .sort((a, b) => diaDaVisita(b) - diaDaVisita(a))[0] || null;
+}
+
+// Nome do Close que fecha esta Open (o servidor decide o definitivo; este
+// é o que a tela mostra antes e o que fica no aparelho se estiver offline).
+function tipoCloseDe(tipoOpen) {
+    const alvo = ladoOpenClose(tipoOpen);
+    const lista = ((state.formData && state.formData.tiposVisita) || []).map((t) => t.tipo);
+    const oficial = lista.find((t) => {
+        const l = ladoOpenClose(t);
+        return l && alvo && l.lado === 'close' && l.familia === alvo.familia;
+    });
+    return oficial || String(tipoOpen || '').replace(/open/i, (w) => (w === 'OPEN' ? 'CLOSE' : w === 'open' ? 'close' : 'Close'));
+}
+
+const hojeEAgora = () => {
+    const d = new Date();
+    const p2 = (n) => String(n).padStart(2, '0');
+    return { data: `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()}`, horario: `${p2(d.getHours())}:${p2(d.getMinutes())}` };
+};
+
+// Grava na lista em memória e nos dois caches (90 dias e histórico) os
+// campos que mudaram numa visita, nas duas formas que convivem lá (linha
+// crua do servidor e objeto normalizado) — sem trocar o item inteiro, pra
+// não perder colunas que a resposta não traz (vínculos, sinalização).
+const CAMPOS_VISITA_PLANILHA = {
+    prospeccao: 'Prospecção', vendedorGerente: 'Vendedor/Gerente', dataVisita: 'Data da Visita', horario: 'Horário',
+    cliente: 'Cliente', contato: 'Contato', cidade: 'Cidade', areaAtuacao: 'Área de Atuação',
+    potencialCliente: 'Potencial do Cliente', tipoVisita: 'Tipo da Visita', gerencia: 'Gerência',
+    veiculo: 'Qual o Veículo?', observacao: 'Observação', teveDespesas: 'TeveDespesas', valorDespesas: 'ValorDespesas'
+};
+function patchVisitaLocal(id, campos, pendente = false) {
+    const patch = { id: String(id), _pending: pendente };
+    Object.entries(campos).forEach(([k, val]) => {
+        if (val === undefined || !(k in CAMPOS_VISITA_PLANILHA)) return;
+        patch[k] = val;
+        patch[CAMPOS_VISITA_PLANILHA[k]] = val;
+    });
+    if (campos.dataVisita) patch.dataVisitaInput = formatInputDateFromDisplay(campos.dataVisita) || campos.dataVisita;
+    if (Array.isArray(campos.fotos)) { patch.fotos = campos.fotos; patch.Fotos = campos.fotos.join(','); }
+    const eh = (x) => String(x.ID || x.id) === String(id);
+    state.visits = (state.visits || []).map((x) => (eh(x) ? { ...x, ...patch } : x));
+    patchCaches(['visits', 'visits_all'], eh, patch);
+}
+
+// Botão "🔒 Fechar" (lista e detalhe). Devolve true quando a visita mudou
+// (no servidor ou na fila offline), pra quem chamou redesenhar.
+async function fecharOpenComBotao(v) {
+    const tipoClose = tipoCloseDe(v.tipoVisita);
+    const resposta = await confirmar({
+        titulo: 'Fechar esta Open?',
+        texto: `A visita "${v.tipoVisita}" de ${v.cliente || 'cliente'}${v.dataVisita ? `, aberta em ${v.dataVisita},` : ''} vira "${tipoClose}" com a data de hoje. Continua sendo uma visita só, e a observação guarda quando ela foi aberta.`,
+        botao: '🔒 Fechar',
+        perigo: false,
+        campo: { rotulo: 'Comentário (opcional)', placeholder: 'Ex.: técnico trocou a peça' }
+    });
+    if (!resposta) return false;
+    const { data, horario } = hojeEAgora();
+    const nota = resposta.valor || '';
+    const res = await attemptOrQueue('fecharVisitaOpen', { id: v.id, dataFechamento: data, horario, nota, user: state.currentUser }, { entity: 'visits', tempId: v.id })
+        .catch((e) => ({ status: 'error', message: e.message }));
+    if (res && res.status === 'success') {
+        const n = normalizeVisit(res.visit || {});
+        patchVisitaLocal(v.id, { tipoVisita: n.tipoVisita, dataVisita: n.dataVisita, horario: n.horario, observacao: n.observacao });
+        showToast(res.jaFechada ? 'Essa visita já estava fechada.' : `Open fechada: agora é "${n.tipoVisita}" de ${n.dataVisita}.`);
+        return true;
+    }
+    if (res && res.status === 'queued') {
+        const linha = `${data} - 🔒 Fechada (Close)${v.dataVisita ? ` (aberta em ${v.dataVisita})` : ''}.`;
+        const observacao = [linha, nota ? `${data} - ${nota}` : '', String(v.observacao || '').trim()].filter(Boolean).join('\n');
+        patchVisitaLocal(v.id, { tipoVisita: tipoClose, dataVisita: data, horario, observacao }, true);
+        showToast('Sem conexão — a Open será fechada quando a conexão voltar.');
+        return true;
+    }
+    showToast((res && res.message) || 'Não foi possível fechar a visita.', true);
+    return false;
+}
+
+// Nova Visita "Close" pra um cliente com Open em aberto: pergunta se fecha
+// a Open em vez de criar outra. Resolve 'fechar', 'nova' ou null (cancelou).
+function escolherFecharOpen(open, tipoClose) {
+    return new Promise((resolve) => {
+        const overlay = document.createElement('div');
+        overlay.className = 'modal-overlay';
+        overlay.innerHTML = `
+            <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="fo-titulo" style="text-align:left">
+                <h3 id="fo-titulo" style="margin-top:0">Fechar a Open deste cliente?</h3>
+                <p class="helper-text" style="text-align:left;margin:0 0 0.75rem">${escapeHtml(open.cliente || 'Este cliente')} tem uma visita "${escapeHtml(open.tipoVisita)}" aberta em ${escapeHtml(open.dataVisita || '-')}. Em vez de criar outra visita, ela pode virar "${escapeHtml(tipoClose)}" com os dados que você preencheu agora, e fica uma visita só.</p>
+                <div style="display:flex;gap:0.5rem;justify-content:flex-end;flex-wrap:wrap">
+                    <button type="button" class="secondary-button" id="fo-cancelar">Cancelar</button>
+                    <button type="button" class="secondary-button" id="fo-nova">Criar visita nova</button>
+                    <button type="button" class="primary-button" id="fo-fechar">🔒 Fechar a Open</button>
+                </div>
+            </div>`;
+        document.body.appendChild(overlay);
+        const onKey = (e) => { if (e.key === 'Escape') fim(null); };
+        const fim = (v) => { document.removeEventListener('keydown', onKey); overlay.remove(); resolve(v); };
+        document.addEventListener('keydown', onKey);
+        overlay.addEventListener('click', (e) => { if (e.target === overlay) fim(null); });
+        overlay.querySelector('#fo-cancelar').addEventListener('click', () => fim(null));
+        overlay.querySelector('#fo-nova').addEventListener('click', () => fim('nova'));
+        overlay.querySelector('#fo-fechar').addEventListener('click', () => fim('fechar'));
+        setTimeout(() => overlay.querySelector('#fo-fechar')?.focus(), 30);
+    });
+}
+
+// "Fechar a Open" escolhido na Nova Visita: a linha da Open recebe os dados
+// do formulário (updateVisit) e vira a Close. Dono continua o da Open (o
+// admin não "toma" a visita de outro vendedor por fechar). Despesas: cada
+// ida tem a sua, então numa visita só elas somam. Devolve a visita
+// normalizada, ou null se não deu.
+async function fecharOpenComFormulario(open, payload) {
+    const tipoClose = payload.tiposVisita[0];
+    const linha = `${payload.dataVisita} - 🔒 Fechada (Close)${open.dataVisita ? ` (aberta em ${open.dataVisita})` : ''}.`;
+    const notaForm = String(payload.observacao || '').trim();
+    const nota = notaForm && !/^\d{2}\/\d{2}\/\d{4}\s*-/.test(notaForm) ? `${payload.dataVisita} - ${notaForm}` : notaForm;
+    const observacao = [linha, nota, String(open.observacao || '').trim()].filter(Boolean).join('\n');
+    let { teveDespesas, valorDespesas } = payload;
+    if (teveDespesas !== undefined && open.teveDespesas === 'Sim') {
+        const soma = parseCurrencyBR(open.valorDespesas) + (teveDespesas === 'Sim' ? parseCurrencyBR(valorDespesas) : 0);
+        teveDespesas = 'Sim';
+        valorDespesas = formatCurrencyNumber(soma) || open.valorDespesas;
+    }
+    const up = {
+        ...payload,
+        id: open.id,
+        vendedorGerente: open.vendedorGerente,
+        gerencia: open.gerencia,
+        tipoVisita: tipoClose,
+        tiposVisita: [tipoClose],
+        observacao,
+        teveDespesas,
+        valorDespesas,
+        // Fotos novas somam às da Open (o servidor guarda no máximo 2).
+        fotos: payload.fotos !== undefined ? [...(open.fotos || []), ...payload.fotos] : undefined,
+        // Edição não mexe no check-in nem notifica ninguém.
+        latitude: undefined,
+        longitude: undefined,
+        notificarUsuarios: undefined
+    };
+    const res = await attemptOrQueue('updateVisit', up, { entity: 'visits', tempId: open.id })
+        .catch((e) => ({ status: 'error', message: e.message }));
+    const campos = {
+        prospeccao: up.prospeccao, dataVisita: up.dataVisita, horario: up.horario, contato: up.contato, cidade: up.cidade,
+        areaAtuacao: up.areaAtuacao, potencialCliente: up.potencialCliente, tipoVisita: tipoClose, veiculo: up.veiculo,
+        observacao, teveDespesas, valorDespesas
+    };
+    if (res && res.status === 'success') {
+        const n = normalizeVisit(res.visit || {});
+        patchVisitaLocal(open.id, { ...campos, fotos: n.fotos });
+        if (res.avisoFotos) showToast(res.avisoFotos, true);
+        return normalizeVisit({ ...open, ...campos, fotos: n.fotos });
+    }
+    if (res && res.status === 'queued') {
+        patchVisitaLocal(open.id, campos, true);
+        return normalizeVisit({ ...open, ...campos, _pending: true });
+    }
+    showToast((res && res.message) || 'Não foi possível fechar a Open. Tente de novo.', true);
+    return null;
 }
 
 // Quebra o texto acumulado de Observação (uma linha "DD/MM/AAAA - texto"
@@ -587,6 +831,7 @@ export function fillVisitsContent(container, visits) {
                                 <div class="visit-agenda-menu-wrap">
                                     <button class="visit-agenda-toggle visit-more-btn" type="button" data-agenda-toggle="${escapeHtml(visit.id)}" title="Mais ações" aria-label="Mais ações da visita" aria-haspopup="true">⋯</button>
                                     <div class="visit-agenda-menu" role="menu">
+                                        ${openEmAberto(visit, normalizedVisits) ? `<button type="button" role="menuitem" data-fechar-open="${escapeHtml(visit.id)}">🔒 Fechar (virar Close)</button>` : ''}
                                         ${state.canCreateProposalFunil ? `<button type="button" role="menuitem" class="visit-sinalizar-btn${visit.sinalizadaVinculo ? ' is-flagged' : ''}" data-sinalizar-id="${escapeHtml(visit.id)}">${visit.sinalizadaVinculo ? '🚩 Remover sinalização' : '🚩 Sinalizar cliente'}</button>` : ''}
                                         ${visit.observacao ? `<button type="button" role="menuitem" data-obs-id="${escapeHtml(visit.id)}">🗒️ Ver observação</button>` : ''}
                                         <button type="button" role="menuitem" data-share-id="${escapeHtml(visit.id)}">🔗 Compartilhar</button>
@@ -720,6 +965,17 @@ export function fillVisitsContent(container, visits) {
                 btn.closest('.visit-agenda-menu')?.classList.remove('is-open');
                 const v = normalizedVisits.find((x) => String(x.id) === String(btn.dataset.agendaRetorno));
                 if (v) await showScheduleReturnModal(v);
+            });
+        });
+        visitsListContainer.querySelectorAll('[data-fechar-open]').forEach((btn) => {
+            btn.addEventListener('click', async (e) => {
+                e.stopPropagation();
+                const v = normalizedVisits.find((x) => String(x.id) === String(btn.dataset.fecharOpen));
+                if (!v || !(await fecharOpenComBotao(v))) return;
+                // A pessoa pode ter saído da lista enquanto o fechamento rodava.
+                if (!document.body.contains(visitsListContainer)) return;
+                normalizedVisits = (state.visits || []).map(normalizeVisit).sort((a, b) => compareVisitsByDateDesc(a, b));
+                renderFilteredVisits();
             });
         });
         visitsListContainer.querySelectorAll('[data-agenda-lembrete]').forEach((btn) => {
@@ -1183,6 +1439,7 @@ export function fillVisitsContent(container, visits) {
 
 
 export async function renderVisitsPage() {
+    const _navOk = navegacaoAtiva();
     ensureStyles('visits');
     // Edição rápida sempre começa desligada — o usuário liga clicando.
     try { localStorage.removeItem('visits_quick_edit'); } catch (e) {}
@@ -1259,6 +1516,7 @@ export async function renderVisitsPage() {
     }
 
     const result = await getVisits();
+    if (!_navOk()) return;
     state.visitsScope = result.scope || 'all';
     const visitsContent = document.getElementById('visits-content');
     if (!visitsContent) { return; }
@@ -1317,6 +1575,7 @@ function rotaDoDiaHtml(ags) {
 }
 
 export async function renderCalendarPage(options) {
+    const _navOk = navegacaoAtiva();
     ensureStyles('visits');
     const mainContent = document.getElementById('main-content');
     mainContent.innerHTML = skeletonList(5);
@@ -1326,21 +1585,26 @@ export async function renderCalendarPage(options) {
 
     if (!state.visits || state.visits.length === 0) {
         const r = await getVisits();
+        if (!_navOk()) return;
         if (r.status === 'success') { state.visits = r.visits || []; }
     }
     if (!state.proposals || state.proposals.length === 0) {
         const r = await getProposals();
+        if (!_navOk()) return;
         if (r.status === 'success') { state.proposals = r.proposals || []; }
     }
     if (!state.funil || state.funil.length === 0) {
         const r = await getFunil();
+        if (!_navOk()) return;
         if (r.status === 'success') { state.funil = r.funil || []; }
     }
     const agResult = await callAPI('getAgendamentos', { user: state.currentUser });
+    if (!_navOk()) return;
     state.agendamentos = agResult.status === 'success' ? (agResult.agendamentos || []) : [];
     // Pro botão "Notificar" nos cards de retorno já existente — mesma regra
     // de quem pode notificar quem usada na criação (Novo agendamento/Funil).
     const fdCalendar = await ensureFormData().then((r) => r.data).catch(() => null);
+    if (!_navOk()) return;
     const notifyOptionsAg = resolveNotifyOptions((fdCalendar && fdCalendar.vendedores) || [], state.currentUser);
 
     let visits         = state.visits.map(normalizeVisit);
@@ -2602,6 +2866,7 @@ function confirmDiscardVisitForm() {
     });
 }
 export async function renderVisitFormPage(visit = null, radarClienteId = null, routeContext = null, opcoes = {}) {
+    const _navOk = navegacaoAtiva();
     ensureStyles('visits');
     const mainContent = document.getElementById('main-content');
     const isEdit = Boolean(visit && (visit.ID || visit.id));
@@ -2624,6 +2889,7 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
     }
 
     const formDataResult = await ensureFormData();
+    if (!_navOk()) return;
     if (formDataResult.status !== 'success') {
         mainContent.innerHTML = `<p class="error-message">${escapeHtml(formDataResult.message || 'Nao foi possivel carregar o formulario.')}</p>`;
         return;
@@ -2810,6 +3076,18 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
                 <textarea id="observacao" rows="4" maxlength="1000" placeholder="Digite ou toque em 🎤 Ditar para falar os detalhes da visita">${escapeHtml(normalizedVisit ? normalizedVisit.observacao : '')}</textarea>
                 <div class="obs-char-counter" id="obs-char-counter">0/500</div>
             </div>
+            ${state.canFotosVisita ? `
+            <div class="form-group full-width" id="visit-fotos-field">
+                <label>Fotos <span class="field-helper-text" style="display:inline">(opcional, até ${MAX_FOTOS_VISITA})</span></label>
+                <div id="visit-fotos-grid" class="vf-fotos-grid"></div>
+                <div class="vf-foto-actions" id="visit-foto-actions">
+                    <label class="mini-button vf-foto-add" for="visit-foto-camera">📷 Câmera</label>
+                    <label class="mini-button vf-foto-add" for="visit-foto-galeria">🖼️ Galeria</label>
+                </div>
+                <input type="file" id="visit-foto-camera" accept="image/*" capture="environment" hidden>
+                <input type="file" id="visit-foto-galeria" accept="image/*" multiple hidden>
+                <p class="field-helper-text" id="visit-foto-hint">Sem sinal, a foto fica guardada no celular e sobe junto com a visita.</p>
+            </div>` : ''}
             ${!isEdit ? `
             <div class="form-group full-width">
                 <label for="visit-notificar-usuario">Notificar usuário(s) sobre esta visita <span class="field-helper-text" style="display:inline">(opcional)</span></label>
@@ -3134,6 +3412,63 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
         if (valorGroup) valorGroup.style.display = e.target.value === 'Sim' ? '' : 'none';
     }));
     wireCurrencyInput(document.getElementById('valor-despesas'));
+
+    // ── Fotos (até MAX_FOTOS_VISITA) ──────────────────────────────────
+    // fotosMantidas = ids do Drive que a visita já tinha (só na edição);
+    // fotosNovas = data URLs já comprimidas, ainda no aparelho. Vão no
+    // próprio payload da visita (ver handleCreateVisit/handleUpdateVisit),
+    // então sem sinal esperam na fila offline junto com ela.
+    const fotosMantidas = isEdit && normalizedVisit ? normalizedVisit.fotos.slice(0, MAX_FOTOS_VISITA) : [];
+    const fotosNovas = [];
+    let fotosMudaram = false;
+    const fotosGrid = document.getElementById('visit-fotos-grid');
+    const renderFotosForm = () => {
+        if (!fotosGrid) return;
+        const itens = [
+            ...fotosMantidas.map((id) => ({ src: fotoVisitaUrl(id, 'w400'), tipo: 'id', chave: id })),
+            ...fotosNovas.map((dataUrl, i) => ({ src: dataUrl, tipo: 'nova', chave: String(i) }))
+        ];
+        fotosGrid.innerHTML = itens.map((f) => `
+            <div class="vf-foto-thumb">
+                <img src="${escapeHtml(f.src)}" alt="Foto da visita" loading="lazy">
+                <button type="button" class="vf-foto-del" data-tipo="${f.tipo}" data-chave="${escapeHtml(f.chave)}" aria-label="Remover foto" title="Remover foto">✕</button>
+            </div>`).join('');
+        fotosGrid.querySelectorAll('.vf-foto-del').forEach((btn) => btn.addEventListener('click', () => {
+            if (btn.dataset.tipo === 'id') {
+                const i = fotosMantidas.indexOf(btn.dataset.chave);
+                if (i > -1) fotosMantidas.splice(i, 1);
+            } else {
+                fotosNovas.splice(Number(btn.dataset.chave), 1);
+            }
+            fotosMudaram = true;
+            state.formDirty = true;
+            renderFotosForm();
+        }));
+        const cheio = fotosMantidas.length + fotosNovas.length >= MAX_FOTOS_VISITA;
+        const acoes = document.getElementById('visit-foto-actions');
+        if (acoes) acoes.style.display = cheio ? 'none' : '';
+    };
+    renderFotosForm();
+    ['visit-foto-camera', 'visit-foto-galeria'].forEach((inputId) => {
+        const el = document.getElementById(inputId);
+        el?.addEventListener('change', async () => {
+            const files = Array.from(el.files || []);
+            el.value = '';
+            const vagas = MAX_FOTOS_VISITA - fotosMantidas.length - fotosNovas.length;
+            if (files.length > vagas) showToast(`Máximo de ${MAX_FOTOS_VISITA} fotos por visita.`, true);
+            for (const file of files.slice(0, Math.max(0, vagas))) {
+                try {
+                    fotosNovas.push(await compressImageFile(file, { maxDim: 1280, quality: 0.7 }));
+                    fotosMudaram = true;
+                    state.formDirty = true;
+                } catch (e) {
+                    showToast(e.message || 'Não foi possível usar essa foto.', true);
+                }
+            }
+            renderFotosForm();
+        });
+    });
+
     clienteSelect.addEventListener('change', () => fillClientData(clienteSelect.value));
     clienteSelect.addEventListener('input', () => fillClientData(clienteSelect.value));
     clienteInput.addEventListener('blur', () => {
@@ -3388,6 +3723,11 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
             teveDespesas: state.canLancarDespesas ? (document.querySelector('input[name="teveDespesas"]:checked')?.value || 'Nao') : undefined,
             valorDespesas: state.canLancarDespesas ? document.getElementById('valor-despesas')?.value.trim() : undefined,
             notificarUsuarios: isEdit ? undefined : selectedNotifyUsuarios,
+            // undefined = "não mexe nas fotos" (o servidor mantém as que já
+            // tinham); lista = ids que ficam + data URLs novas.
+            fotos: !state.canFotosVisita ? undefined
+                : isEdit ? (fotosMudaram ? [...fotosMantidas, ...fotosNovas] : undefined)
+                : (fotosNovas.length ? fotosNovas.slice() : undefined),
             user: state.currentUser
         };
 
@@ -3431,7 +3771,9 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
                 'Qual o Veículo?': payload.veiculo,
                 'Observação': payload.observacao,
                 'TeveDespesas': payload.teveDespesas ?? (idx >= 0 ? state.visits[idx].teveDespesas : ''),
-                'ValorDespesas': payload.valorDespesas ?? (idx >= 0 ? state.visits[idx].valorDespesas : '')
+                'ValorDespesas': payload.valorDespesas ?? (idx >= 0 ? state.visits[idx].valorDespesas : ''),
+                fotos: payload.fotos !== undefined ? fotosMantidas.slice() : (normalizedVisit ? normalizedVisit.fotos : []),
+                fotosPendentes: payload.fotos !== undefined ? fotosNovas.length : 0
             });
             if (idx >= 0) { state.visits[idx] = updatedVisit; saveCache('visits', state.visits); }
             state.currentVisit = updatedVisit;
@@ -3453,6 +3795,13 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
                         const real = normalizeVisit(res.visit || payload);
                         state.visits = state.visits.map(v => String(v.ID || v.id) === String(payload.id) ? real : v);
                         saveCache('visits', state.visits);
+                        if (res.avisoFotos) showToast(res.avisoFotos, true);
+                        // Foto nova acabou de subir: troca o "enviando" do
+                        // detalhe (aberto otimisticamente acima) pelas miniaturas.
+                        if (fotosNovas.length && state.currentPage === 'visit-detail'
+                            && String(state.currentVisit && state.currentVisit.id) === String(payload.id)) {
+                            renderVisitDetailPage(payload.id);
+                        }
                     } else if (res && res.status === 'queued') {
                         const pendingVisit = { ...updatedVisit, _pending: true };
                         state.visits = state.visits.map(v => String(v.ID || v.id) === String(payload.id) ? pendingVisit : v);
@@ -3472,8 +3821,37 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
             return;
         }
 
-        // Detecção de duplicata: mesmo cliente na mesma semana
-        if (payload.cliente) {
+        // Close pra um cliente com Open em aberto: oferece fechar a Open
+        // (vira esta visita) em vez de criar uma 2ª visita do mesmo chamado.
+        let escolheuVisitaNova = false;
+        if (payload.tiposVisita.length === 1 && payload.cliente) {
+            const open = openPendenteDoCliente(payload.cliente, payload.tiposVisita[0], listaEmMemoria('visits', 'visits').map(normalizeVisit));
+            if (open) {
+                const escolha = await escolherFecharOpen(open, payload.tiposVisita[0]);
+                if (!escolha) { resetSaveButtons(); return; }
+                escolheuVisitaNova = escolha === 'nova';
+                if (escolha === 'fechar') {
+                    const fechada = await fecharOpenComFormulario(open, payload);
+                    if (!fechada) { resetSaveButtons(); return; }
+                    salvarPreferencia('veiculo', payload.veiculo);
+                    state.formDirty = false;
+                    const _dkOpen = document.getElementById('visit-form')?._draftKey;
+                    if (_dkOpen) { try { localStorage.removeItem(_dkOpen); } catch (e) {} }
+                    const waConfigOpen = getWhatsappConfigForVisit(fechada.tipoVisita);
+                    if (waConfigOpen && waConfigOpen.obrigatorio) await showMandatoryWhatsappModal(waConfigOpen, fechada);
+                    showToast(fechada._pending
+                        ? 'Sem conexão — a Open será fechada quando a conexão voltar.'
+                        : `Open de ${open.dataVisita} fechada: ficou uma visita só.`);
+                    resetSaveButtons();
+                    await navigateTo('visit-detail', { id: open.id });
+                    return;
+                }
+            }
+        }
+
+        // Detecção de duplicata: mesmo cliente na mesma semana (quem acabou
+        // de escolher "Criar visita nova" acima já viu que tem outra).
+        if (payload.cliente && !escolheuVisitaNova) {
             const _vDate = parseDisplayDate(payload.dataVisita);
             if (_vDate) {
                 const _wkStart = new Date(_vDate.getTime());
@@ -3532,6 +3910,8 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
             if (_dk) { try { localStorage.removeItem(_dk); } catch(e) {} }
             if (result.status === 'queued') {
                 showToast('Sem conexão — a visita foi salva no aparelho e será enviada quando a conexão voltar.');
+            } else if (result.avisoFotos) {
+                showToast(result.avisoFotos, true);
             } else if (wantsAddAnother) {
                 showToast('Visita criada. Pronto para a próxima.');
             } else {
@@ -3574,6 +3954,7 @@ export async function renderVisitFormPage(visit = null, radarClienteId = null, r
 
 
 export async function renderVisitDetailPage(id) {
+    const _navOk = navegacaoAtiva();
     ensureStyles('visits');
     // Contexto novo da Agenda (clicou um card de lá agora) sempre vence e
     // fica guardado por Id; sem contexto novo, só mantém o que já tinha se
@@ -3596,6 +3977,7 @@ export async function renderVisitDetailPage(id) {
     }
 
     const result = await getVisitById(id);
+    if (!_navOk()) return;
     if (result.status !== 'success') {
         mainContent.innerHTML = `<p class="error-message">${escapeHtml(result.message || 'Visita não encontrada.')}</p>`;
         return;
@@ -3615,6 +3997,7 @@ export async function renderVisitDetailPage(id) {
     const showNav = navIdx >= 0 && navOrder.length > 1;
 
     const podeSinalizar = !!state.canCreateProposalFunil;
+    const openAberta = openEmAberto(visit, listaEmMemoria('visits', 'visits').map(normalizeVisit));
     const temMapa = !!(visit.latitude && visit.longitude);
     const despesasTxt = visit.teveDespesas === 'Sim' ? (formatCurrency(visit.valorDespesas) || 'Sim') : '';
     // Tudo que a visita tem — o que estiver vazio vai só pro "Mais detalhes".
@@ -3663,6 +4046,7 @@ export async function renderVisitDetailPage(id) {
             ].filter(Boolean),
             proximoHtml: proximoDaVisita(agsIniciais),
             acoesHtml: acoesHtml([
+                openAberta ? { id: 'fechar-open', label: 'Fechar Open', icone: '🔒', title: 'Vira Close com a data de hoje, sem criar outra visita' } : null,
                 { id: 'edit-visit', label: 'Editar', icone: actionIcon('edit', 15) },
                 { id: 'visit-agendar', label: 'Agendar retorno', icone: fieldIconSvg('calendar') },
                 { html: vinculoMenu },
@@ -3680,6 +4064,20 @@ export async function renderVisitDetailPage(id) {
             <div class="detail-row">
                 <span class="detail-label"><span class="detail-label-icon" aria-hidden="true">${actionIcon('pin', 13)}</span>Check-in</span>
                 <button type="button" class="mini-button" id="visit-map-link">Ver no mapa</button>
+            </div>` : ''}
+            ${visit.fotos.length ? `
+            <div class="detail-row detail-row-block">
+                <span class="detail-label"><span class="detail-label-icon" aria-hidden="true">📷</span>Fotos</span>
+                <div class="vf-fotos-grid vf-fotos-view">${visit.fotos.map((fotoId, i) => `
+                    <button type="button" class="vf-foto-thumb" data-vf-foto="${i}" aria-label="Ver foto ${i + 1}">
+                        <img src="${escapeHtml(fotoVisitaUrl(fotoId, 'w400'))}" alt="Foto ${i + 1} da visita" loading="lazy">
+                    </button>`).join('')}
+                </div>
+            </div>` : ''}
+            ${visit.fotosPendentes ? `
+            <div class="detail-row">
+                <span class="detail-label"><span class="detail-label-icon" aria-hidden="true">📷</span>Fotos</span>
+                <strong class="detail-value">${visit.fotosPendentes} foto(s) ${visit._pending ? 'aguardando conexão' : 'sendo enviada(s)…'}</strong>
             </div>` : ''}
             ${maisDetalhesHtml({ id: visit.id, campos: camposVisita })}
         </div>
@@ -3706,7 +4104,7 @@ export async function renderVisitDetailPage(id) {
     function agendarRetorno() {
         abrirAgendarRetorno({ cliente: visit.cliente, cidade: visit.cidade, vendedor: visit.vendedorGerente, visitaOrigemId: visit.id }, () => redesenharRetorno(state.agendamentos));
     }
-    carregarAgendamentos((ags) => { if (state.currentPage === 'visit-detail') redesenharRetorno(ags); });
+    carregarAgendamentos((ags) => { if (state.currentPage === 'visit-detail' && String(state.currentVisit?.id) === String(visit.id)) redesenharRetorno(ags); });
     ligarMenus(mainContent);
     ligarComuns(mainContent, { navigateTo, agendar: agendarRetorno });
     document.getElementById('visit-agendar')?.addEventListener('click', agendarRetorno);
@@ -3719,8 +4117,17 @@ export async function renderVisitDetailPage(id) {
         }); }
         else { navigateTo('visits'); }
     });
+    mainContent.querySelectorAll('[data-vf-foto]').forEach((b) => b.addEventListener('click', () => abrirFotoVisita(visit.fotos, Number(b.dataset.vfFoto))));
     document.getElementById('visit-nav-prev')?.addEventListener('click', () => { if (navPrevId) navigateTo('visit-detail', { id: navPrevId }); });
     document.getElementById('visit-nav-next')?.addEventListener('click', () => { if (navNextId) navigateTo('visit-detail', { id: navNextId }); });
+    document.getElementById('fechar-open')?.addEventListener('click', async (event) => {
+        const btn = event.currentTarget;
+        btn.disabled = true;
+        const mudou = await fecharOpenComBotao(visit);
+        if (!_navOk()) return;
+        if (mudou) renderVisitDetailPage(visit.id);
+        else btn.disabled = false;
+    });
     document.getElementById('edit-visit').addEventListener('click', () => {
         // Edita no lugar, sem navegar pra outra "tela" — sem isso o usuário
         // sente que saiu do detalhe da visita pra um formulário separado.
@@ -3974,10 +4381,13 @@ export async function createVisit(payload) {
                 'Qual o Veículo?': payload.veiculo,
                 'Observação': payload.observacao,
                 'TeveDespesas': payload.teveDespesas || '',
-                'ValorDespesas': payload.valorDespesas || ''
+                'ValorDespesas': payload.valorDespesas || '',
+                // Só a contagem — a foto em si (data URL) nunca vai pro cache
+                // da lista, só pra fila offline junto do payload.
+                fotosPendentes: Array.isArray(payload.fotos) ? payload.fotos.length : 0
             })
         };
-        state.visits = [optimisticVisit, ...(state.visits || [])];
+        state.visits = [optimisticVisit, ...listaEmMemoria('visits', 'visits')];
         saveCache('visits', state.visits);
 
         const result = await attemptOrQueue('createVisit', payload, { entity: 'visits', tempId });

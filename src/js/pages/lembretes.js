@@ -1,5 +1,5 @@
 import { confirmar } from '../utils/detailLayout.js';
-import { state } from '../app.js';
+import { state, navegacaoAtiva } from '../app.js';
 import { callAPI, saveCache, loadCache, ensureFormData } from '../api.js';
 import { escapeHtml, resolveNotifyOptions, multiCheckFilterFieldHtml, fieldIconSvg, formatDateForInput, formatDateForDisplay, normalizeVisit, visitTypeIcon } from '../utils/format.js';
 import { showToast, setSaving, loadingState, addScrollTop, wireMultiCheckFilter, shareWhatsApp } from '../utils/dom.js';
@@ -173,6 +173,7 @@ export async function getLembretesAdmin() {
 }
 
 export async function renderLembretesPage() {
+    const _navOk = navegacaoAtiva();
     ensureStyles('visits');
     const mainContent = document.getElementById('main-content');
     const cached = loadCache('lembretesAdmin');
@@ -191,6 +192,7 @@ export async function renderLembretesPage() {
     }
     mainContent.innerHTML = loadingState('📌', 'Carregando lembretes...');
     const result = await getLembretesAdmin();
+    if (!_navOk()) return;
     if (result.status !== 'success') {
         mainContent.innerHTML = `<p class="error-message">${escapeHtml(result.message || 'Erro ao carregar lembretes.')}</p>`;
         return;

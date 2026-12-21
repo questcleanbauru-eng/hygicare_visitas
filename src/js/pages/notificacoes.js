@@ -1,5 +1,5 @@
 import { contarAtencao, desenharAtencao } from '../utils/inicioExtras.js';
-import { state, navigateTo } from '../app.js';
+import { state, navigateTo, navegacaoAtiva } from '../app.js';
 import { callAPI, ensureFormData, getDashboardData, saveCache } from '../api.js';
 import { escapeHtml, isAdminOrGerenteUser, getInitials, fieldIconSvg, parseDisplayDate } from '../utils/format.js';
 import { showToast, setSaving, skeletonList, addScrollTop, initializeSearchableInput } from '../utils/dom.js';
@@ -36,6 +36,7 @@ function kindCount(v, kind) {
 }
 
 export async function renderNotificacoesPage(options = {}) {
+    const _navOk = navegacaoAtiva();
     const main = document.getElementById('main-content');
     main.innerHTML = skeletonList(4);
     const isGestor = isAdminOrGerenteUser();
@@ -53,9 +54,11 @@ export async function renderNotificacoesPage(options = {}) {
         callAPI('getAgendamentos', { user: state.currentUser }).catch(() => null),
         callAPI('getLembretesAdmin', { user: state.currentUser }).catch(() => null)
     ]);
+    if (!_navOk()) return;
     const pendResult = isGestor
         ? await callAPI('getPendenciasPorVendedor', { user: state.currentUser }).catch(() => null)
         : null;
+    if (!_navOk()) return;
 
     if (!notifResult || notifResult.status !== 'success') {
         main.innerHTML = `<div class="empty-state"><span class="empty-state-icon">🔔</span><p>${escapeHtml((notifResult && notifResult.message) || 'Não foi possível carregar as notificações.')}</p>

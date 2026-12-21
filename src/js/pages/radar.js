@@ -1,4 +1,4 @@
-import { state, navigateTo } from '../app.js';
+import { state, navigateTo, navegacaoAtiva } from '../app.js';
 import { callAPI } from '../api.js';
 import { escapeHtml, parseDisplayDate, formatDateForDisplay } from '../utils/format.js';
 import { initializeSearchableInput, showToast, loadingState, setSaving, inlineLoading } from '../utils/dom.js';
@@ -186,6 +186,7 @@ function reservaAtivaDeOutro(cliente) {
 }
 
 export async function renderRadarPage(options) {
+    const _navOk = navegacaoAtiva();
     ensureStyles('radar');
     const mainContent = document.getElementById('main-content');
     // Permite abrir direto numa aba específica (ex.: KPI "Meus clientes" na
@@ -203,6 +204,7 @@ export async function renderRadarPage(options) {
         // não deveria impedir o vendedor de usar o Radar.
         callAPI('registrarAcessoRadar', { user: state.currentUser });
     }
+    if (!_navOk()) return;
     if (acessoCheck.status !== 'success') {
         mainContent.innerHTML = `
             <div class="page-header">
@@ -515,6 +517,7 @@ export async function renderRadarPage(options) {
     if (isAdmin) { bindImportTab(); bindConfigTab(); }
 
     await renderBuscarTab();
+    if (!_navOk()) return;
 
     if (activeRadarTab === 'historico') {
         historicoLoaded = true;
@@ -524,12 +527,15 @@ export async function renderRadarPage(options) {
     } else if (activeRadarTab === 'acessos') {
         acessosLoaded = true;
         await loadAcessos();
+        if (!_navOk()) return;
     } else if (activeRadarTab === 'panorama') {
         panoramaLoaded = true;
         await loadPanorama();
+        if (!_navOk()) return;
     } else if (activeRadarTab === 'cidades' && isAdmin) {
         cidadesAdminLoaded = true;
         await loadCidadesAdmin();
+        if (!_navOk()) return;
     }
 }
 
@@ -664,12 +670,14 @@ function bindConfigTab() {
 // referência de mês salva não bate com o mês atual, o script ainda não
 // rodou desse mês — mostra 0 em vez do número (já zerado) do mês passado.
 async function renderGeoResumo(configData, el) {
+    const _navOk = navegacaoAtiva();
     const mesAtual = new Date().toISOString().slice(0, 7);
     const usado = configData.radar_geocoding_mes_referencia === mesAtual
         ? (configData.radar_geocoding_usado_mes || '0') : '0';
     const limite = configData.radar_geocoding_limite_mensal || '50';
 
     if (!todasEmpresas) await carregarTodasEmpresas();
+    if (!_navOk()) return;
     if (!document.body.contains(el)) return;
     const clientes = todasEmpresas;
     let comCoordenada = 0, semCoordenada = 0, pendente = 0;
@@ -690,9 +698,11 @@ async function renderGeoResumo(configData, el) {
 const DIAS_AVISO_RENOVACAO_RESERVA = 7;
 
 async function renderReservasExpirando() {
+    const _navOk = navegacaoAtiva();
     const wrap = document.getElementById('radar-reservas-expirando-wrap');
     if (!wrap) return;
     if (!todasEmpresas) await carregarTodasEmpresas();
+    if (!_navOk()) return;
     // A tela pode ter mudado de aba enquanto essa promise resolvia.
     if (!document.getElementById('radar-reservas-expirando-wrap')) return;
     const email = String(state.currentUser?.email || '').trim().toLowerCase();
@@ -1210,12 +1220,14 @@ function showScoreLegendModal() {
 // status/segmento) — é simples e evita estado preso de uma instância
 // Leaflet presa a um container recriado.
 async function renderEmpresaMapa(clientes, onUpdated) {
+    const _navOk = navegacaoAtiva();
     const wrap = document.getElementById('radar-empresa-map-wrap');
     if (!wrap) return;
 
     // Import dinâmico — só baixa/roda o peso do Leaflet quando o mapa por
     // empresa realmente vai renderizar (ver comentário no topo do arquivo).
     const [{ default: L }] = await Promise.all([import('leaflet'), import('leaflet.markercluster')]);
+    if (!_navOk()) return;
     if (!document.getElementById('radar-empresa-map-wrap')) return;
 
     if (empresaMapInstance) {
@@ -1436,12 +1448,14 @@ function loadHistorico() {
 }
 
 async function renderHistoricoResults() {
+    const _navOk = navegacaoAtiva();
     const resultsEl = document.getElementById('radar-historico-results');
     if (!resultsEl) return;
 
     if (historicoScopeAll && !todasEmpresas) {
         resultsEl.innerHTML = loadingState('📡', 'Carregando todas as cidades...');
         await carregarTodasEmpresas();
+        if (!_navOk()) return;
         // A tela pode ter mudado de aba enquanto essa promise resolvia.
         if (!document.getElementById('radar-historico-results')) return;
     }

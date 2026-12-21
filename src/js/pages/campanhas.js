@@ -1,5 +1,5 @@
 import { confirmar } from '../utils/detailLayout.js';
-import { state, navigateTo } from '../app.js';
+import { state, navigateTo, navegacaoAtiva } from '../app.js';
 import { callAPI, ensureFormData, attemptOrQueue } from '../api.js';
 import {
     escapeHtml, isAdminOrGerenteUser, datedNoteHeader, withDatedNoteHeader, stripEmptyDatedLine, selectNoteHint, formatCurrency,
@@ -661,10 +661,12 @@ export async function openGerarCampanhaModal(tipo, itemIds, selectedItems, itemR
 
 // ── Tela do vendedor: preencher a campanha ─────────────────────────────
 export async function renderCampanhaPreencherPage(id) {
+    const _navOk = navegacaoAtiva();
     ensureStyles('proposals');
     const main = document.getElementById('main-content');
     main.innerHTML = skeletonList(4);
     const r = await callAPI('getCampanha', { id, user: state.currentUser }).catch((e) => ({ status: 'error', message: e.message }));
+    if (!_navOk()) return;
     if (!r || r.status !== 'success') {
         main.innerHTML = `<div class="empty-state"><span class="empty-state-icon">🔗</span><p>${escapeHtml((r && r.message) || 'Não foi possível abrir a campanha.')}</p>
             <button type="button" class="primary-btn" id="camp-home">Ir para o início</button></div>`;
@@ -834,8 +836,10 @@ export async function renderCampanhaPreencherPage(id) {
 // (cliente, cidade...) que o admin escreveu, e confirmar CRIA a Visita de
 // verdade (ver handleResponderCampanhaItem, tipo 'visita').
 async function renderCampanhaVisitaPreencher(main, camp, itens) {
+    const _navOk = navegacaoAtiva();
     const primeiroNome = String(camp.vendedorDestino || '').trim().split(' ')[0] || 'tudo bem';
     const fd = await ensureFormData().then((rr) => rr.data).catch(() => null);
+    if (!_navOk()) return;
     const cidades = (fd && fd.cidades) || [];
     const areas = (fd && fd.areasAtuacao) || [];
     const tipos = (fd && fd.tiposVisita) || [];
@@ -1034,17 +1038,20 @@ function dateInputToBr(iso) {
 
 // ── Tela do admin: acompanhar campanhas ────────────────────────────────
 export async function renderCampanhasPage() {
+    const _navOk = navegacaoAtiva();
     ensureStyles('proposals');
     const main = document.getElementById('main-content');
     if (!isAdminOrGerenteUser()) { main.innerHTML = '<p class="error-message">Acesso restrito.</p>'; return; }
     main.innerHTML = skeletonList(4);
     const r = await callAPI('getCampanhas', { user: state.currentUser }).catch(() => null);
+    if (!_navOk()) return;
     const campanhas = (r && r.status === 'success') ? r.campanhas : [];
     // Pro link copiado/mandado por WhatsApp levar &n=<login> junto (login do
     // vendedor destino pré-preenchido na tela de login) — mesmo dado que as
     // telas de criação de campanha já usam, só que aqui a campanha já existe
     // (vendedorDestino vem do registro salvo, não de um <select> na hora).
     const fdCamp = await ensureFormData().then((rr) => rr.data).catch(() => null);
+    if (!_navOk()) return;
     const loginNomeByVendedor = new Map(((fdCamp && fdCamp.vendedores) || []).filter((v) => v.nome).map((v) => [v.nome, v.nomeLogin || v.nome]));
     // Campanha apagada em outra visita não fica mais na lista — tira do
     // conjunto marcado pra não sobrar id fantasma no contador/toolbar.

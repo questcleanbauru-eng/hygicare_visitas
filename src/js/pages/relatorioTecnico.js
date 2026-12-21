@@ -1,5 +1,5 @@
 import { confirmar } from '../utils/detailLayout.js';
-import { state, navigateTo } from '../app.js';
+import { state, navigateTo, navegacaoAtiva } from '../app.js';
 import { callAPI, saveCache, loadCache, ensureFormData, attemptOrQueue } from '../api.js';
 import { escapeHtml, isAdminOrGerenteUser, titleCase, clienteSearchItem, findClienteByNome } from '../utils/format.js';
 import {
@@ -188,6 +188,7 @@ function normalize(item) {
 
 // ── Lista ───────────────────────────────────────────────────────────────
 export async function renderRelatorioTecnicoPage() {
+    const _navOk = navegacaoAtiva();
     ensureRtStyles();
     const mainContent = document.getElementById('main-content');
 
@@ -204,13 +205,17 @@ export async function renderRelatorioTecnicoPage() {
         if (r.status === 'success') {
             state.relatoriosTecnicos = r.relatorios || [];
             saveCache('relatoriosTecnicos', state.relatoriosTecnicos);
+        }
+        // Saiu da tela enquanto buscava: só guarda o cache, não desenha.
+        if (!_navOk()) return;
+        if (r.status === 'success') {
             const el = document.getElementById('main-content');
             if (el) fillList(el, state.relatoriosTecnicos);
         } else if (!cached) {
             mainContent.innerHTML = `<p class="error-message">${escapeHtml(r.message || 'Não foi possível carregar.')}</p>`;
         }
     } catch (e) {
-        if (!cached) mainContent.innerHTML = `<p class="error-message">Não foi possível carregar os relatórios.</p>`;
+        if (!cached && _navOk()) mainContent.innerHTML = `<p class="error-message">Não foi possível carregar os relatórios.</p>`;
     }
 }
 
@@ -383,11 +388,13 @@ function reportHtml(m, logoEmpresa) {
 }
 
 export async function renderRelatorioTecnicoDetailPage(id) {
+    const _navOk = navegacaoAtiva();
     ensureRtStyles();
     const mainContent = document.getElementById('main-content');
     mainContent.innerHTML = skeletonDetail();
 
     const result = await getRelatorioTecnicoById(id).catch(() => null);
+    if (!_navOk()) return;
     if (!result || result.status !== 'success') {
         mainContent.innerHTML = `<p class="error-message">Relatório não encontrado.</p>`;
         return;
@@ -395,6 +402,7 @@ export async function renderRelatorioTecnicoDetailPage(id) {
     const m = normalize(result.relatorio);
     state.currentRelatorioTecnico = m;
     const fd = await ensureFormData().catch(() => null);
+    if (!_navOk()) return;
     const logoEmpresa = (fd && fd.data && fd.data.logoEmpresa) || '';
 
     mainContent.innerHTML = `
@@ -606,6 +614,7 @@ function tabelaRowHtml(r = {}) {
 }
 
 export async function renderRelatorioTecnicoFormPage(record, options) {
+    const _navOk = navegacaoAtiva();
     ensureRtStyles();
     const mainContent = document.getElementById('main-content');
     mainContent.innerHTML = skeletonDetail();
@@ -613,6 +622,7 @@ export async function renderRelatorioTecnicoFormPage(record, options) {
     const isEdit = !!record;
     const m = normalize(record || {});
     const fd = await ensureFormData();
+    if (!_navOk()) return;
     const clientes = (fd && fd.data && fd.data.clientes) || [];
     // Variante "SPSP - Paulo": decidida na criação (options.tipoRelatorio) e
     // travada dali pra frente pelo próprio registro (mesmo padrão já usado

@@ -1,6 +1,6 @@
 import { comemorarGanhamos, destacarQuandoAparecer } from '../utils/efeitos.js';
-import { state, navigateTo, goBackOrTo, voltarParaDetalhe } from '../app.js';
-import { callAPI, saveCache, loadCache, ensureFormData, getSyncTimestamp, setSyncTimestamp, mergeById, attemptOrQueue } from '../api.js';
+import { state, navigateTo, goBackOrTo, voltarParaDetalhe, navegacaoAtiva } from '../app.js';
+import { callAPI, saveCache, loadCache, ensureFormData, getSyncTimestamp, setSyncTimestamp, mergeById, attemptOrQueue, listaEmMemoria } from '../api.js';
 import {
     escapeHtml, isAdminOrGerenteUser, getDateRangeForPeriod, parseDisplayDate, parseInputDate,
     formatMonthKey, normalizeProposal, normalizeVisit, proposalStatusClass, formatDateForDisplay, titleCase, proposalStatusIconSvg, filterLabelHtml,
@@ -1147,6 +1147,7 @@ function marcarNaoDupNoCache(chaves, id, ehOItem, listaState) {
 const PROPOSALS_PAGE_SIZE = 50;
 
 export async function renderProposalsPage() {
+    const _navOk = navegacaoAtiva();
     ensureStyles('proposals');
     ensureStyles('visits'); // cartão de filtros compacto (vf2-*)
     // Edição rápida sempre começa desligada — o usuário liga clicando.
@@ -1188,6 +1189,7 @@ export async function renderProposalsPage() {
     }
     mainContent.innerHTML = loadingState('📄', 'Carregando suas propostas...');
     const result = await getProposals(loadAll ? 0 : undefined);
+    if (!_navOk()) return;
     state.proposalsScope = result.scope || 'all';
     if (result.status !== 'success') {
         mainContent.innerHTML = `<p class="error-message">${escapeHtml(result.message || 'Erro ao carregar propostas.')}</p>`;
@@ -1309,6 +1311,7 @@ function openLinkVisitaModal(proposal, onLinked) {
 }
 
 export async function renderProposalDetailPage(id) {
+    const _navOk = navegacaoAtiva();
     ensureStyles('proposals');
     ensureStyles('visits'); // menu ⋯ (ag-more-wrap) dos detalhes
     // Contexto novo da Agenda (clicou um card de lá agora) sempre vence e
@@ -1333,6 +1336,7 @@ export async function renderProposalDetailPage(id) {
     }
 
     const result = await getProposalById(id);
+    if (!_navOk()) return;
     if (result.status !== 'success') {
         mainContent.innerHTML = `<p class="error-message">${escapeHtml(result.message || 'Proposta não encontrada.')}</p>`;
         return;
@@ -1345,6 +1349,7 @@ export async function renderProposalDetailPage(id) {
     // (Funil vinculado) vale pra qualquer um ver/usar, é diferente de poder
     // criar oportunidade nova.
     await ensureFunilForDedup();
+    if (!_navOk()) return;
     const funilDoCliente = funilItemForProposta(proposal.cliente, proposal.foco);
     const funilAlerta = funilEmAlerta(funilDoCliente);
     const funilStatusTxt = escapeHtml(String((funilDoCliente && (funilDoCliente.status || funilDoCliente.Status)) || ''));
@@ -1359,6 +1364,7 @@ export async function renderProposalDetailPage(id) {
     // Visitas vinculadas manualmente (ver openLinkVisitaModal) — mesmo
     // padrão de Visita↔Funil, quem guarda o vínculo é a própria Visita.
     await ensureVisitsForDedup();
+    if (!_navOk()) return;
     const visitasLinkadas = (state.visits || [])
         .filter((v) => String(v.propostaVinculada || v.PropostaVinculada || '') === String(proposal.id))
         .map((v) => normalizeVisit(v))
@@ -1754,6 +1760,7 @@ function statusOptionsHtml(atual) {
 }
 
 export async function renderProposalFormPage(proposal) {
+    const _navOk = navegacaoAtiva();
     ensureStyles('proposals');
     const normalized = normalizeProposal(proposal || state.currentProposal);
     const mainContent = document.getElementById('main-content');
@@ -1763,6 +1770,7 @@ export async function renderProposalFormPage(proposal) {
     let potenciais = [];
     if (isAdminUser) {
         const fdResult = await ensureFormData();
+        if (!_navOk()) return;
         cidades = (fdResult.data && fdResult.data.cidades) || [];
         potenciais = (fdResult.data && fdResult.data.potenciaisCliente) || [];
     }
@@ -1946,6 +1954,7 @@ export async function renderProposalFormPage(proposal) {
 
 
 export async function renderProposalCreatePage() {
+    const _navOk = navegacaoAtiva();
     ensureStyles('proposals');
     const mainContent = document.getElementById('main-content');
     if (!state.formData) {
@@ -1966,6 +1975,7 @@ export async function renderProposalCreatePage() {
     }
 
     const fdResult = await ensureFormData();
+    if (!_navOk()) return;
     const cidades = (fdResult.data && fdResult.data.cidades) || [];
     const potenciais = (fdResult.data && fdResult.data.potenciaisCliente) || [];
     const clientes = (fdResult.data && fdResult.data.clientes) || [];
@@ -2113,7 +2123,7 @@ export async function renderProposalCreatePage() {
             'Atualização': nowPDisplay,
             'Atualizar/OBS': obsVal
         });
-        state.proposals = [optimisticProposal, ...(state.proposals || [])];
+        state.proposals = [optimisticProposal, ...listaEmMemoria('proposals', 'proposals')];
         saveCache('proposals', state.proposals);
 
         showToast('Proposta criada com sucesso.');

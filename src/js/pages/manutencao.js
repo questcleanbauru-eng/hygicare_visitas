@@ -1,5 +1,5 @@
 import { confirmar } from '../utils/detailLayout.js';
-import { state, navigateTo } from '../app.js';
+import { state, navigateTo, navegacaoAtiva } from '../app.js';
 import { atalhosVisitasHtml, wireAtalhosVisitas } from '../utils/recentes.js';
 import { callAPI, saveCache, loadCache, ensureFormData, attemptOrQueue } from '../api.js';
 import { escapeHtml, isAdminOrGerenteUser, normalizeManutencao, titleCase, clienteSearchItem, findClienteByNome, multiCheckFilterFieldHtml, fieldIconSvg } from '../utils/format.js';
@@ -805,6 +805,7 @@ function pickModeloFromMatches(matches) {
 }
 
 export async function renderManutencaoPage() {
+    const _navOk = navegacaoAtiva();
     ensureManutencaoStyles();
     const mainContent = document.getElementById('main-content');
 
@@ -835,6 +836,7 @@ export async function renderManutencaoPage() {
 
     mainContent.innerHTML = skeletonList(5);
     const [result, tecnicos] = await Promise.all([getManutencoes(), getRelatoriosTecnicosLite()]);
+    if (!_navOk()) return;
     if (result.status !== 'success') {
         mainContent.innerHTML = `<p class="error-message">${escapeHtml(result.message || 'Erro ao carregar relatórios.')}</p>`;
         return;
@@ -1080,6 +1082,7 @@ function renderCartaDetailPage(mainContent, m) {
 }
 
 export async function renderManutencaoDetailPage(id) {
+    const _navOk = navegacaoAtiva();
     ensureManutencaoStyles();
     const mainContent = document.getElementById('main-content');
     if (!state.manutencoes.find((m) => String(m.Id || m.id) === String(id))) {
@@ -1090,6 +1093,7 @@ export async function renderManutencaoDetailPage(id) {
     document.getElementById('page-scroll-top')?.remove();
 
     const [result, fdResult] = await Promise.all([getManutencaoById(id), ensureFormData()]);
+    if (!_navOk()) return;
     if (result.status !== 'success') {
         mainContent.innerHTML = `<p class="error-message">${escapeHtml(result.message || 'Relatório não encontrado.')}</p>`;
         return;
@@ -1518,6 +1522,7 @@ function cartaProdutoRowHtml(linha) {
 // vez de espremer mais um branch no formulário genérico abaixo, que já tem
 // Aferição/Geral/BIOPET entrelaçados.
 async function renderCartaFormPage(record, options) {
+    const _navOk = navegacaoAtiva();
     ensureManutencaoStyles();
     const mainContent = document.getElementById('main-content');
     const isEdit = Boolean(record && (record.Id || record.id));
@@ -1541,6 +1546,7 @@ async function renderCartaFormPage(record, options) {
         ensureFormData(),
         callAPI('getManutencaoModelos', { user: state.currentUser }).catch(() => null)
     ]);
+    if (!_navOk()) return;
     const clientes = (fdResult.data && fdResult.data.clientes) || [];
     const salvos = ((modelosResult && modelosResult.status === 'success' ? modelosResult.modelos : []) || [])
         .filter((mo) => mo.tipoRelatorio === 'carta')
@@ -1847,6 +1853,7 @@ async function renderCartaFormPage(record, options) {
 }
 
 export async function renderManutencaoFormPage(record, options) {
+    const _navOk = navegacaoAtiva();
     ensureManutencaoStyles();
     const mainContent = document.getElementById('main-content');
     const isEdit = Boolean(record && (record.Id || record.id));
@@ -1906,12 +1913,36 @@ export async function renderManutencaoFormPage(record, options) {
         ensureFormData(),
         callAPI('getManutencaoModelos', { user: state.currentUser })
     ]);
+    if (!_navOk()) return;
     const cidades = (fdResult.data && fdResult.data.cidades) || [];
     const clientes = (fdResult.data && fdResult.data.clientes) || [];
     // Modelos de Carta de Visita moram na mesma planilha, mas não têm tabela
     // de itens — não fazem sentido no "Carregar modelo" daqui.
     const modelos = ((modelosResult.status === 'success' ? modelosResult.modelos : []) || [])
         .filter((mo) => mo.tipoRelatorio !== 'carta');
+
+    // Opções do campo Técnico (só o admin escolhe): técnicos sem login (Admin
+    // → Listas → Técnicos) no topo, depois os usuários cadastrados. O nome
+    // escolhido vira o "Vendedor/Gerente" da visita automática — por isso
+    // o salvar troca o texto digitado pela grafia oficial e avisa quando o
+    // nome não está em lista nenhuma (senão nasce um "vendedor" novo nos
+    // filtros, como "Sergio Marques" ao lado de "SERGIO MARQUES JUNIOR").
+    const chaveNome = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const nomesTecnico = [];
+    {
+        const vistos = new Set();
+        const tecnicosLista = (fdResult.data && fdResult.data.tecnicos) || [];
+        const usuariosLista = ((fdResult.data && fdResult.data.vendedores) || []).map((v) => v.nome);
+        [...tecnicosLista, ...usuariosLista].forEach((n) => {
+            const nome = String(n || '').trim();
+            const k = chaveNome(nome);
+            if (!nome || vistos.has(k)) return;
+            vistos.add(k);
+            nomesTecnico.push(nome);
+        });
+    }
+    const tecnicosFixados = nomesTecnico.filter((n) => ((fdResult.data && fdResult.data.tecnicos) || []).some((t) => chaveNome(t) === chaveNome(n)));
+    const nomeTecnicoOficial = (s) => nomesTecnico.find((n) => chaveNome(n) === chaveNome(s)) || null;
 
     const itensIniciais = isEdit
         ? safeParseJson(m.itensTabela, [])
@@ -1946,7 +1977,12 @@ export async function renderManutencaoFormPage(record, options) {
             </div>
             <div class="form-group">
                 <label for="mnt-tecnico">Técnico</label>
-                <input type="text" id="mnt-tecnico" value="${escapeHtml(m.tecnico || state.currentUser?.name || '')}" ${isAdmin ? '' : 'readonly'}>
+                ${isAdmin ? `
+                <div class="searchable-select">
+                    <input type="text" id="mnt-tecnico" value="${escapeHtml(m.tecnico || state.currentUser?.name || '')}" placeholder="Escolha o técnico" autocomplete="off">
+                    <div class="searchable-select-menu" id="mnt-tecnico-menu"></div>
+                </div>` : `
+                <input type="text" id="mnt-tecnico" value="${escapeHtml(m.tecnico || state.currentUser?.name || '')}" readonly>`}
             </div>
 
             ${isBiopet ? `
@@ -2025,7 +2061,7 @@ export async function renderManutencaoFormPage(record, options) {
             <div class="form-group full-width">
                 <label style="display:flex;align-items:center;gap:0.6rem;font-size:0.87rem;font-weight:500;cursor:pointer">
                     <input type="checkbox" id="mnt-gerar-visita" style="width:auto;accent-color:var(--primary)" checked>
-                    Registrar visita também (tipo "Manutenção")
+                    Registrar visita também (Close Manutenção — se o cliente tiver uma Open em aberto, ela é fechada em vez de criar outra)
                 </label>
             </div>`}
 
@@ -2138,6 +2174,18 @@ export async function renderManutencaoFormPage(record, options) {
         menu: document.getElementById('mnt-cidade-menu'),
         items: cidades
     });
+    if (isAdmin) {
+        // allowFreeText: técnico de fora das listas ainda pode ser digitado —
+        // o salvar avisa antes (ver checagem no submit).
+        initializeSearchableInput({
+            input: document.getElementById('mnt-tecnico'),
+            menu: document.getElementById('mnt-tecnico-menu'),
+            items: nomesTecnico,
+            allowFreeText: true,
+            pinned: tecnicosFixados,
+            pinnedLabel: 'Técnicos'
+        });
+    }
 
     // Relatório Geral não tem a Tabela de Aferição — esses elementos nem
     // existem no DOM (ver form-group condicionado a isGeral acima), então
@@ -2272,8 +2320,32 @@ export async function renderManutencaoFormPage(record, options) {
             return;
         }
         const cidadeVal = document.getElementById('mnt-cidade').value.trim();
-        const tecnicoVal = document.getElementById('mnt-tecnico').value.trim();
+        let tecnicoVal = document.getElementById('mnt-tecnico').value.trim();
         const observacaoVal = document.getElementById('mnt-observacao').value.trim();
+
+        // Técnico (só o admin muda): digitou um nome que existe com outra
+        // grafia ("saulo rosa") → grava a da lista. Fora de todas as listas →
+        // confirma antes. Numa edição que não mexeu no técnico (registro
+        // antigo com nome solto, ex.: "Saulo/ Osnir"), não incomoda.
+        if (isAdmin && tecnicoVal) {
+            const oficial = nomeTecnicoOficial(tecnicoVal);
+            if (oficial) {
+                tecnicoVal = oficial;
+            } else if (!isEdit || chaveNome(tecnicoVal) !== chaveNome(m.tecnico)) {
+                const vaiGerarVisita = !isEdit && !!document.getElementById('mnt-gerar-visita')?.checked;
+                const ok = await confirmar({
+                    titulo: 'Técnico fora da lista',
+                    texto: `"${tecnicoVal}" não está na lista de técnicos nem de usuários. Ele vai aparecer como um nome separado no filtro de Técnico${vaiGerarVisita ? ' e no filtro de Vendedor das Visitas' : ''}. Para escolher um nome da lista, toque em Cancelar. Para incluir um técnico novo, use Admin → Listas → Técnicos.`,
+                    botao: 'Salvar assim mesmo',
+                    perigo: false
+                });
+                if (!ok) {
+                    setSaving(false, button);
+                    document.getElementById('mnt-tecnico')?.focus();
+                    return;
+                }
+            }
+        }
 
         // Gera uma Visita "Manutenção" junto do relatório (checkbox marcado
         // por padrão, só na criação). Best-effort: se a visita falhar — ex.:
@@ -2305,6 +2377,11 @@ export async function renderManutencaoFormPage(record, options) {
                 veiculo: 'Particular',
                 observacao: `Visita gerada automaticamente pelo Relatório de Manutenção${reportId ? ' Nº ' + reportId : ''}.`,
                 clienteId: (match && match.id) || '',
+                // Cliente com uma "Open Manutenção" em aberto: o servidor
+                // fecha ela (vira Close, com esta data) em vez de criar uma
+                // 2ª visita do mesmo chamado. Sem Open pendente, cria como antes.
+                fecharOpenPendente: true,
+                fecharOpenMotivo: `Fechada pelo Relatório de Manutenção${reportId ? ' Nº ' + formatDocNumber(reportId) : ''}`,
                 user: state.currentUser
             };
             try {
@@ -2312,6 +2389,9 @@ export async function renderManutencaoFormPage(record, options) {
                 if (r && (r.status === 'success' || r.status === 'queued')) {
                     saveCache('visits', null);
                     saveCache('visits_all', null);
+                    if (r.fechouOpen) {
+                        showToast(`Relatório salvo. A Open Manutenção${r.fechouOpen.dataAbertura ? ` de ${r.fechouOpen.dataAbertura}` : ''} deste cliente foi fechada (não criou outra visita).`);
+                    }
                 } else {
                     showToast('Relatório salvo. A visita automática não foi registrada: ' + ((r && r.message) || 'erro desconhecido') + '.', true);
                 }

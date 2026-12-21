@@ -1169,3 +1169,49 @@
 .ct2-periodos .radio-pill:has(input:checked) small { color: inherit; opacity: 0.8; }
 #ct2-periodo-custom[hidden] { display: none; }
 .ct2-btn-perigo { background: var(--danger) !important; border-color: var(--danger) !important; }
+
+/* ── Fotos da visita (até 2, Drive) — ver MAX_FOTOS_VISITA em visits.js.
+   Mesmo visual das fotos da Manutenção (manutencao.css). */
+.vf-fotos-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(96px, 120px));
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+}
+.vf-fotos-grid:empty { display: none; }
+.vf-foto-thumb {
+    position: relative;
+    aspect-ratio: 1 / 1;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+    background: #f1f5f9;
+    display: block;
+    padding: 0;
+}
+button.vf-foto-thumb { cursor: zoom-in; }
+.vf-foto-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.vf-foto-del {
+    position: absolute; top: 2px; right: 2px;
+    width: 28px; height: 28px; padding: 0;
+    border: none; border-radius: 999px;
+    background: rgba(15, 23, 42, 0.72); color: #fff;
+    font-size: 0.8rem; line-height: 28px; cursor: pointer;
+}
+.vf-foto-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.vf-foto-add { display: inline-block; cursor: pointer; }
+.vf-fotos-view { margin: 0.35rem 0 0; width: 100%; }
+
+.vf-lightbox {
+    position: fixed; inset: 0; z-index: 2000;
+    background: rgba(15, 23, 42, 0.92);
+    display: flex; align-items: center; justify-content: center;
+    padding: 1rem;
+}
+.vf-lightbox img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px; }
+.vf-lightbox-fechar, .vf-lightbox-prox {
+    position: absolute; border: none; cursor: pointer;
+    background: rgba(255, 255, 255, 0.16); color: #fff; border-radius: 999px;
+}
+.vf-lightbox-fechar { top: 0.75rem; right: 0.75rem; width: 40px; height: 40px; font-size: 1.1rem; }
+.vf-lightbox-prox { bottom: 1rem; right: 1rem; padding: 0.55rem 0.9rem; font-size: 0.9rem; font-weight: 600; }

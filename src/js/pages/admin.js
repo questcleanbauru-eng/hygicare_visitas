@@ -1,5 +1,5 @@
 import { confirmar } from '../utils/detailLayout.js';
-import { state, navigateTo } from '../app.js';
+import { state, navigateTo, navegacaoAtiva } from '../app.js';
 import { callAPI, saveCache, loadCache, ensureFormData, clearFormDataCache } from '../api.js';
 import { escapeHtml, titleCase, getInitials, profileClass, clienteSearchItem, fieldIconSvg } from '../utils/format.js';
 import { showToast, loadingState, renderSimpleOptions, showRefreshIndicator, hideRefreshIndicator, setSaving, initializeSearchableInput, inlineLoading } from '../utils/dom.js';
@@ -55,6 +55,10 @@ function renderPermFieldsHtml(perms) {
             <label>Relatório especial (Carta de Visita)</label>
             <select class="uif-perm-rel-especial">${opt(perms.permRelatorioEspecial)}</select>
         </div>
+        <div class="uif-field">
+            <label title="Padrão = só o admin">Fotos na visita (até 2)</label>
+            <select class="uif-perm-fotos-visita">${opt(perms.permFotosVisita)}</select>
+        </div>
     `;
 }
 
@@ -66,7 +70,8 @@ function readPermFieldsValue(scope) {
         permAcessoRadar: map[scope.querySelector('.uif-perm-radar').value] ?? '',
         permVerTodasVisitas: map[scope.querySelector('.uif-perm-vistodas').value] ?? '',
         permDespesas: map[scope.querySelector('.uif-perm-despesas').value] ?? '',
-        permRelatorioEspecial: map[scope.querySelector('.uif-perm-rel-especial').value] ?? ''
+        permRelatorioEspecial: map[scope.querySelector('.uif-perm-rel-especial').value] ?? '',
+        permFotosVisita: map[scope.querySelector('.uif-perm-fotos-visita').value] ?? ''
     };
 }
 
@@ -146,6 +151,7 @@ async function resizeImageToDataUrl(file, maxDim) {
 }
 
 export async function renderAdminPage(options = {}) {
+    const _navOk = navegacaoAtiva();
     ensureStyles('admin');
     const mainContent = document.getElementById('main-content');
 
@@ -174,7 +180,7 @@ export async function renderAdminPage(options = {}) {
     if (cachedData) { hideRefreshIndicator(); }
 
     if (result.status !== 'success') {
-        if (!cachedData) {
+        if (!cachedData && _navOk()) {
             mainContent.innerHTML = `<p class="error-message">${escapeHtml(result.message || 'Erro ao carregar a area admin.')}</p>`;
         }
         return;
@@ -188,7 +194,7 @@ export async function renderAdminPage(options = {}) {
     // editUserEmail só é aplicado aqui (dados frescos), nunca no render com
     // cache acima — senão a reconstrução da tabela logo em seguida dispara
     // o auto-open de novo e abre o modal duplicado.
-    if (state.currentPage === 'admin' && document.getElementById('main-content') === mainContent) {
+    if (_navOk() && state.currentPage === 'admin') {
         fillAdminContent(mainContent, result.data, emailConfig, options);
     }
 }
@@ -313,6 +319,7 @@ function fillAdminContent(mainContent, data, emailConfig, options = {}) {
                 ${renderLookupEditor('Aplicações', 'aplicacoes', data.lookups.aplicacoes || [])}
                 ${renderLookupEditor('Equipamentos', 'equipamentos', data.lookups.equipamentos || [])}
                 ${renderLookupEditor('Tipos de Visita', 'tiposVisita', data.lookups.tiposVisita || [])}
+                ${renderLookupEditor('Técnicos (Manutenção)', 'tecnicos', data.lookups.tecnicos || [])}
             </div>
 
             <div class="admin-section adm-extra" style="margin-top:1.25rem">
@@ -1016,7 +1023,8 @@ export function bindAdminEvents(data) {
                 permAcessoRadar: user.permAcessoRadar || user.PermAcessoRadar || '',
                 permVerTodasVisitas: user.permVerTodasVisitas || user.PermVerTodasVisitas || '',
                 permDespesas: user.permDespesas || user.PermDespesas || '',
-                permRelatorioEspecial: user.permRelatorioEspecial || user.PermRelatorioEspecial || ''
+                permRelatorioEspecial: user.permRelatorioEspecial || user.PermRelatorioEspecial || '',
+                permFotosVisita: user.permFotosVisita || user.PermFotosVisita || ''
             };
             const pc = profileClass(perfil);
 

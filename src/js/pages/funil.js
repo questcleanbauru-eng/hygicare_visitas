@@ -1,8 +1,8 @@
 import { titleCase } from '../utils/format.js';
 import { comemorarGanhamos } from '../utils/efeitos.js';
 import { datePickerHtml, ligarDatePicker } from '../utils/datePicker.js';
-import { state, navigateTo, goBackOrTo, voltarParaDetalhe } from '../app.js';
-import { callAPI, saveCache, loadCache, ensureFormData, getSyncTimestamp, setSyncTimestamp, mergeById, attemptOrQueue } from '../api.js';
+import { state, navigateTo, goBackOrTo, voltarParaDetalhe, navegacaoAtiva } from '../app.js';
+import { callAPI, saveCache, loadCache, ensureFormData, getSyncTimestamp, setSyncTimestamp, mergeById, attemptOrQueue, listaEmMemoria } from '../api.js';
 import {
     escapeHtml, isAdminOrGerenteUser, getDateRangeForPeriod, parseDisplayDate, formatMonthKey,
     calculateDaysFromDisplayDate, formatDateForDisplay, formatDateForInput, formatDateFromDisplay, formatInputDateFromDisplay,
@@ -871,7 +871,7 @@ export function fillFunilContent(mainContent, funil) {
                 comentarios: f.comentarios, funilDiversey: f.funilDiversey, user: state.currentUser
             }).catch((e) => ({ status: 'error', message: e.message }));
             if (r?.status === 'success' && r.funil) {
-                state.funil = [r.funil, ...(state.funil || [])]; saveCache('funil', state.funil);
+                state.funil = [r.funil, ...listaEmMemoria('funil', 'funil')]; saveCache('funil', state.funil);
                 showToast('Oportunidade duplicada.'); navigateTo('funil-edit', { funil: r.funil });
             } else { showToast(r?.message || 'Não foi possível duplicar.', true); setSaving(false, btn); }
         });
@@ -1165,16 +1165,74 @@ export function fillFunilContent(mainContent, funil) {
         updateYearSelect();
     });
 
-    document.getElementById('funil-excel-btn')?.addEventListener('click', () => {
+    // Excel: todos os campos da oportunidade + o cadastro do cliente (aba
+    // Clientes, via formData), cruzado pelo nome do mesmo jeito que o resto
+    // do app (findClienteByNome: Nome Fantasia, depois Razão Social). CNPJ
+    // fica de fora de propósito — o backend nunca o devolve pra tela.
+    document.getElementById('funil-excel-btn')?.addEventListener('click', async () => {
         if (!lastFilteredFunil.length) { showToast('Nenhuma oportunidade para os filtros selecionados.', true); return; }
+        const lista = lastFilteredFunil.slice();
+        let clientes = [];
+        try {
+            const fd = await ensureFormData();
+            clientes = (fd && fd.data && fd.data.clientes) || [];
+        } catch (e) { /* sem cadastro, exporta só a oportunidade */ }
+        const dataBR = (v) => { const d = parseDisplayDate(v); return d ? d.toLocaleDateString('pt-BR') : (v || ''); };
+        const hoje = new Date(); hoje.setHours(12, 0, 0, 0);
+        const linhas = lista.map((f) => {
+            const c = findClienteByNome(clientes, f.cliente) || {};
+            const ultima = parseDisplayDate(f.atualizacao || f.data);
+            return {
+                ...f,
+                data: dataBR(f.data),
+                atualizacao: dataBR(f.atualizacao),
+                conclusao: dataBR(f.conclusao),
+                diasSemAtualizar: ultima ? Math.max(0, Math.round((hoje - ultima) / 86400000)) : '',
+                cadRazao: c.nome || '',
+                cadFantasia: c.nomeFantasia || '',
+                cadContato: c.contato || '',
+                cadTelefone: c.telefone || '',
+                cadEmail: c.email || '',
+                cadCidade: c.cidade || '',
+                cadArea: c.areaAtuacao || '',
+                cadPotencial: c.potencialCliente || '',
+                cadVendedores: c.vendedores || '',
+                cadGerencia: c.gerencia || '',
+                cadEncontrado: c.nome || c.nomeFantasia ? 'Sim' : 'Não'
+            };
+        });
         const stamp = new Date().toISOString().slice(0, 10);
-        downloadXLSX(lastFilteredFunil, `funil-${stamp}.xlsx`, [
+        downloadXLSX(linhas, `funil-${stamp}.xlsx`, [
             { key: 'data', label: 'Data', type: 'date' },
+            { key: 'atualizacao', label: 'Última Atualização', type: 'date' },
+            { key: 'diasSemAtualizar', label: 'Dias sem Atualizar', type: 'number' },
+            { key: 'status', label: 'Status' },
+            { key: 'ativo', label: 'Ativo' },
             { key: 'vendedor', label: 'Nome do Vendedor' },
+            { key: 'gerencia', label: 'Gerência' },
             { key: 'cliente', label: 'Nome do Cliente' },
+            { key: 'cidade', label: 'Cidade' },
             { key: 'foco', label: 'Foco' },
+            { key: 'atuacao', label: 'Área de Atuação' },
             { key: 'aplicacao', label: 'Aplicação' },
-            { key: 'comentarios', label: 'Observação' }
+            { key: 'equipamentos', label: 'Equipamentos' },
+            { key: 'vlMensal', label: 'Valor Mensal', type: 'currency' },
+            { key: 'conclusao', label: 'Conclusão Prevista', type: 'date' },
+            { key: 'funilDiversey', label: 'Funil Diversey' },
+            { key: 'motivoPerda', label: 'Motivo da Perda' },
+            { key: 'infImportantes', label: 'Informações Importantes' },
+            { key: 'comentarios', label: 'Observação' },
+            { key: 'cadEncontrado', label: 'Cliente no Cadastro?' },
+            { key: 'cadRazao', label: 'Razão Social (cadastro)' },
+            { key: 'cadFantasia', label: 'Nome Fantasia (cadastro)' },
+            { key: 'cadContato', label: 'Contato' },
+            { key: 'cadTelefone', label: 'Telefone' },
+            { key: 'cadEmail', label: 'E-mail' },
+            { key: 'cadCidade', label: 'Cidade (cadastro)' },
+            { key: 'cadArea', label: 'Área de Atuação (cadastro)' },
+            { key: 'cadPotencial', label: 'Potencial do Cliente' },
+            { key: 'cadVendedores', label: 'Vendedores (cadastro)' },
+            { key: 'cadGerencia', label: 'Gerência (cadastro)' }
         ], 'Funil');
     });
 
@@ -1567,6 +1625,7 @@ function openFunilInlineStatusEditor(pill, funilId, currentStatus) {
 const FUNIL_PAGE_SIZE = 50;
 
 export async function renderFunilPage() {
+    const _navOk = navegacaoAtiva();
     ensureStyles('funil');
     ensureStyles('visits'); // cartão de filtros compacto (vf2-*)
     // Edição rápida sempre começa desligada — o usuário liga clicando.
@@ -1606,6 +1665,7 @@ export async function renderFunilPage() {
     mainContent.innerHTML = loadingState('📊', 'Carregando o funil de vendas...');
 
     const result = await getFunil(loadAll ? 0 : undefined);
+    if (!_navOk()) return;
     state.funilScope = result.scope || 'all';
     if (result.status !== 'success') {
         mainContent.innerHTML = `
@@ -1640,6 +1700,7 @@ export async function renderFunilPage() {
 
 
 export async function renderFunilCreatePage() {
+    const _navOk = navegacaoAtiva();
     ensureStyles('funil');
     const mainContent = document.getElementById('main-content');
     if (!state.formData) {
@@ -1660,6 +1721,7 @@ export async function renderFunilCreatePage() {
     }
 
     const fdResult = await ensureFormData();
+    if (!_navOk()) return;
     const cidades = (fdResult.data && fdResult.data.cidades) || [];
     const potenciais = (fdResult.data && fdResult.data.potenciaisCliente) || [];
     const areas = (fdResult.data && fdResult.data.areasAtuacao) || [];
@@ -1890,7 +1952,7 @@ export async function renderFunilCreatePage() {
             vendedor: state.currentUser.name, gerencia: state.currentUser.gerencia,
             ...funilPayload
         };
-        state.funil = [optimisticFunil, ...(state.funil || [])];
+        state.funil = [optimisticFunil, ...listaEmMemoria('funil', 'funil')];
         saveCache('funil', state.funil);
 
         showToast('Funil criado com sucesso.');
@@ -1933,6 +1995,7 @@ export async function renderFunilCreatePage() {
 
 
 export async function renderFunilDetailPage(id, _revalidated) {
+    const _navOk = navegacaoAtiva();
     ensureStyles('funil');
     ensureStyles('visits'); // menu ⋯ (ag-more-wrap) dos detalhes
     if (state.agendaReturnTo) {
@@ -1953,6 +2016,7 @@ export async function renderFunilDetailPage(id, _revalidated) {
     const result = existing
         ? { status: 'success', funil: existing }
         : await getFunilById(id);
+    if (!_navOk()) return;
 
     if (result.status !== 'success') {
         mainContent.innerHTML = `<p class="error-message">${escapeHtml(result.message || 'Registro não encontrado.')}</p>`;
@@ -1966,7 +2030,9 @@ export async function renderFunilDetailPage(id, _revalidated) {
     // guarda o vínculo é a própria Proposta/Visita (funilVinculado); aqui só
     // filtra quem aponta pra cá.
     await ensurePropostasForDedup();
+    if (!_navOk()) return;
     await ensureVisitsForDedup();
+    if (!_navOk()) return;
     const propostasLinkadas = (state.proposals || [])
         .filter((p) => String(p.funilVinculado || p.FunilVinculado || '') === String(f.id))
         .map((p) => normalizeProposal(p));
@@ -1981,7 +2047,9 @@ export async function renderFunilDetailPage(id, _revalidated) {
     if (existing && !_revalidated) {
         callAPI('getFunilById', { id, user: state.currentUser }).then((fresh) => {
             if (!fresh || fresh.status !== 'success' || !fresh.funil) return;
-            if (state.currentPage !== 'funil-detail') return;
+            // _navOk: a pessoa pode ter ido pra OUTRA oportunidade (Anterior/
+            // Próxima) antes da resposta chegar — não redesenha a antiga.
+            if (state.currentPage !== 'funil-detail' || !_navOk()) return;
             if (JSON.stringify(fresh.funil) === JSON.stringify(f)) return;
             const i = (state.funil || []).findIndex((x) => String(x.id) === String(id));
             if (i >= 0) { state.funil[i] = fresh.funil; saveCache('funil', state.funil); }
@@ -2206,7 +2274,7 @@ export async function renderFunilDetailPage(id, _revalidated) {
             user: state.currentUser
         }).catch((e) => ({ status: 'error', message: e.message }));
         if (r && r.status === 'success' && r.funil) {
-            state.funil = [r.funil, ...(state.funil || [])];
+            state.funil = [r.funil, ...listaEmMemoria('funil', 'funil')];
             saveCache('funil', state.funil);
             showToast('Oportunidade duplicada — agora é só ajustar o que muda (ex.: Aplicação).');
             navigateTo('funil-edit', { funil: r.funil });
@@ -2399,6 +2467,7 @@ function showAgendarRetornoFunilModal(f) {
 
 
 export async function renderFunilFormPage(funil) {
+    const _navOk = navegacaoAtiva();
     ensureStyles('funil');
     const f = funil || state.currentFunil;
     const mainContent = document.getElementById('main-content');
@@ -2412,6 +2481,7 @@ export async function renderFunilFormPage(funil) {
     let vendedoresList = [];
     if (isAdminUser) {
         const fdResult = await ensureFormData();
+        if (!_navOk()) return;
         cidades = (fdResult.data && fdResult.data.cidades) || [];
         potenciais = (fdResult.data && fdResult.data.potenciaisCliente) || [];
         areas = (fdResult.data && fdResult.data.areasAtuacao) || [];
