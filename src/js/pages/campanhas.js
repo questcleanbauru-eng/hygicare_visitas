@@ -660,12 +660,33 @@ export async function openGerarCampanhaModal(tipo, itemIds, selectedItems, itemR
 }
 
 // ── Tela do vendedor: preencher a campanha ─────────────────────────────
-export async function renderCampanhaPreencherPage(id) {
+// ── "Ver como o vendedor vê" (Admin → Campanhas) ─────────────────────────
+// Mesma tela do link, só leitura: sem o botão de salvar/preencher e com os
+// campos travados. Abrir o link de verdade e tocar em "Salvar" gravava a
+// resposta (o servidor deixa admin/criador responder), então conferir a
+// listagem tinha esse risco. A faixa no topo avisa e leva de volta — esta
+// tela não tem menu nem cabeçalho (é a tela única do vendedor).
+function aplicarSomenteLeitura(main, camp) {
+    if (!main || !main.isConnected) return;
+    main.querySelectorAll('.camp-save').forEach((b) => b.remove());
+    main.querySelectorAll('.camp-card input, .camp-card textarea, .camp-card select, .camp-card .qe-status-btn')
+        .forEach((el) => { el.disabled = true; });
+    if (main.querySelector('.camp-preview-banner')) return;
+    const banner = document.createElement('div');
+    banner.className = 'camp-preview-banner';
+    banner.innerHTML = `
+        <p><strong>👁️ Modo visualização</strong> — é assim que ${escapeHtml(camp.vendedorDestino || 'o vendedor')} vê esta campanha. Nada pode ser salvo daqui.</p>
+        <button type="button" class="secondary-button" data-camp-preview-voltar>← Voltar para Campanhas</button>`;
+    banner.querySelector('[data-camp-preview-voltar]').addEventListener('click', () => navigateTo('campanhas'));
+    main.prepend(banner);
+}
+
+export async function renderCampanhaPreencherPage(id, { visualizar = false } = {}) {
     const _navOk = navegacaoAtiva();
     ensureStyles('proposals');
     const main = document.getElementById('main-content');
     main.innerHTML = skeletonList(4);
-    const r = await callAPI('getCampanha', { id, user: state.currentUser }).catch((e) => ({ status: 'error', message: e.message }));
+    const r = await callAPI('getCampanha', { id, user: state.currentUser, ...(visualizar ? { visualizar: true } : {}) }).catch((e) => ({ status: 'error', message: e.message }));
     if (!_navOk()) return;
     if (!r || r.status !== 'success') {
         main.innerHTML = `<div class="empty-state"><span class="empty-state-icon">🔗</span><p>${escapeHtml((r && r.message) || 'Não foi possível abrir a campanha.')}</p>
@@ -674,8 +695,16 @@ export async function renderCampanhaPreencherPage(id) {
         return;
     }
     const camp = r.campanha;
-    if (camp.tipo === 'visita') { return renderCampanhaVisitaPreencher(main, camp, r.itens); }
-    if (camp.tipo === 'manutencao' || camp.tipo === 'relatoriotecnico') { return renderCampanhaManutencaoPreencher(main, camp, r.itens); }
+    if (camp.tipo === 'visita') {
+        await renderCampanhaVisitaPreencher(main, camp, r.itens);
+        if (visualizar && _navOk()) aplicarSomenteLeitura(main, camp);
+        return;
+    }
+    if (camp.tipo === 'manutencao' || camp.tipo === 'relatoriotecnico') {
+        await renderCampanhaManutencaoPreencher(main, camp, r.itens);
+        if (visualizar && _navOk()) aplicarSomenteLeitura(main, camp);
+        return;
+    }
     const statuses = camp.tipo === 'funil' ? FUNIL_STATUS : PROP_STATUS;
     const primeiroNome = String(camp.vendedorDestino || '').trim().split(' ')[0] || 'tudo bem';
 
@@ -733,6 +762,7 @@ export async function renderCampanhaPreencherPage(id) {
             <div class="camp-cards">${itens.map((it, idx) => cardHtml(it, idx)).join('')}</div>
         `;
         itens.forEach((it, idx) => wireCard(it, idx, itens));
+        if (visualizar) aplicarSomenteLeitura(main, camp);
         addScrollTop();
     };
 
@@ -1121,6 +1151,10 @@ export async function renderCampanhasPage() {
         if (!c) return;
         shareWhatsApp(campanhaMensagem(c, loginNomeParaCampanha(el.dataset.campWa)));
     }));
+    main.querySelectorAll('[data-camp-ver]').forEach((el) => el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        navigateTo('campanha-preencher', { id: el.dataset.campVer, visualizar: true });
+    }));
     main.querySelectorAll('[data-camp-details]').forEach((btn) => btn.addEventListener('click', async (e) => {
         e.stopPropagation();
         const id = btn.dataset.campDetails;
@@ -1330,6 +1364,7 @@ function campanhaRow(c, selectMode) {
         <p class="helper-text camp-admin-count">${c.respondidos} de ${c.total} atualizados</p>
         <div class="camp-admin-actions">
             <button type="button" class="text-link" data-camp-details="${escapeHtml(c.id)}">Ver clientes</button>
+            <button type="button" class="text-link" data-camp-ver="${escapeHtml(c.id)}" title="Abre a tela do link do jeito que o vendedor vê, sem poder salvar">👁️ Ver como o vendedor vê</button>
             ${c.status !== 'concluida' ? `
             <button type="button" class="text-link" data-camp-copy="${escapeHtml(c.id)}">Copiar link</button>
             <button type="button" class="mini-button mini-button-whatsapp" data-camp-wa="${escapeHtml(c.id)}">WhatsApp</button>

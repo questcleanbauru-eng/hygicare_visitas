@@ -382,3 +382,8 @@
 .camp-modal #camp-sel-list { flex: 1; min-height: 0; max-height: none; }
 .camp-modal .form-actions { flex-shrink: 0; margin-top: 0.75rem; padding-top: 0.5rem; border-top: 1px solid var(--border); }
 .camp-modal select, .camp-modal input[type="date"] { min-height: 42px; }
+
+/* "Ver como o vendedor vê" (Admin → Campanhas): faixa do modo só leitura */
+.camp-preview-banner { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; margin: 0 0 1rem; padding: 0.75rem 1rem; border: 1px solid var(--warning, #d97706); border-radius: var(--radius-card, 14px); background: var(--warning-bg, #fffbeb); }
+.camp-preview-banner p { margin: 0; font-size: 0.9rem; color: var(--text); }
+.camp-preview-banner .secondary-button { white-space: nowrap; }

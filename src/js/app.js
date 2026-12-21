@@ -632,7 +632,7 @@ export async function navigateTo(page, options = {}, _fromPop = false, _recarga 
             await (await carregar(import('./pages/campanhas.js'))).renderCampanhasPage();
             break;
         case 'campanha-preencher':
-            await (await carregar(import('./pages/campanhas.js'))).renderCampanhaPreencherPage(options.id);
+            await (await carregar(import('./pages/campanhas.js'))).renderCampanhaPreencherPage(options.id, { visualizar: !!options.visualizar });
             break;
         case 'comodatos':
             await (await carregar(import('./pages/comodatos.js'))).renderComodatosAdminPage();
