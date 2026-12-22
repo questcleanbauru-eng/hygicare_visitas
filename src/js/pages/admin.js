@@ -59,6 +59,10 @@ function renderPermFieldsHtml(perms) {
             <label title="Padrão = só o admin">Fotos na visita (até 2)</label>
             <select class="uif-perm-fotos-visita">${opt(perms.permFotosVisita)}</select>
         </div>
+        <div class="uif-field">
+            <label title="Padrão = só o admin">Lançar várias visitas</label>
+            <select class="uif-perm-varias-visitas">${opt(perms.permVariasVisitas)}</select>
+        </div>
     `;
 }
 
@@ -71,7 +75,8 @@ function readPermFieldsValue(scope) {
         permVerTodasVisitas: map[scope.querySelector('.uif-perm-vistodas').value] ?? '',
         permDespesas: map[scope.querySelector('.uif-perm-despesas').value] ?? '',
         permRelatorioEspecial: map[scope.querySelector('.uif-perm-rel-especial').value] ?? '',
-        permFotosVisita: map[scope.querySelector('.uif-perm-fotos-visita').value] ?? ''
+        permFotosVisita: map[scope.querySelector('.uif-perm-fotos-visita').value] ?? '',
+        permVariasVisitas: map[scope.querySelector('.uif-perm-varias-visitas')?.value] ?? ''
     };
 }
 
@@ -1024,7 +1029,8 @@ export function bindAdminEvents(data) {
                 permVerTodasVisitas: user.permVerTodasVisitas || user.PermVerTodasVisitas || '',
                 permDespesas: user.permDespesas || user.PermDespesas || '',
                 permRelatorioEspecial: user.permRelatorioEspecial || user.PermRelatorioEspecial || '',
-                permFotosVisita: user.permFotosVisita || user.PermFotosVisita || ''
+                permFotosVisita: user.permFotosVisita || user.PermFotosVisita || '',
+                permVariasVisitas: user.permVariasVisitas || user.PermVariasVisitas || ''
             };
             const pc = profileClass(perfil);
 

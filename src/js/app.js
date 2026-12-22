@@ -15,7 +15,7 @@ import { initEfeitos, direcaoDaTela } from './utils/efeitos.js';
 // telas escondidas). Página sem entrada aqui (Início, detalhe de cliente,
 // Radar, Admin…) nunca é bloqueada por essa lista.
 const PAGE_TO_NAV_ID = {
-    visits: 'visits', 'visit-detail': 'visits', 'visit-new': 'visits', 'visit-edit': 'visits',
+    visits: 'visits', 'visit-detail': 'visits', 'visit-new': 'visits', 'visit-edit': 'visits', 'visits-lote': 'visits',
     calendar: 'calendar',
     proposals: 'proposals', 'proposal-detail': 'proposals', 'proposal-new': 'proposals', 'proposal-edit': 'proposals',
     funil: 'funil', 'funil-detail': 'funil', 'funil-new': 'funil', 'funil-edit': 'funil',
@@ -61,6 +61,7 @@ export const state = {
     canLancarDespesas: false,
     canRelatorioEspecial: false,
     canFotosVisita: false,
+    canVariasVisitas: false,
     canAccessRadar: false
 };
 
@@ -366,7 +367,7 @@ export function initTabVisibilitySync() {
 
 const NAV_SUPERADA = { navegacaoSuperada: true };
 
-export const _FORM_PAGES = new Set(['visit-new','visit-edit','proposal-new','proposal-edit','funil-new','funil-edit','contrato-new','contrato-edit','manutencao-new','manutencao-edit','relatorio-tecnico-new','relatorio-tecnico-edit']);
+export const _FORM_PAGES = new Set(['visit-new','visit-edit','visits-lote','proposal-new','proposal-edit','funil-new','funil-edit','contrato-new','contrato-edit','manutencao-new','manutencao-edit','relatorio-tecnico-new','relatorio-tecnico-edit']);
 
 
 // Tela que deu erro ao abrir: mostra o aviso no lugar dela (com tentar de
@@ -531,6 +532,9 @@ export async function navigateTo(page, options = {}, _fromPop = false, _recarga 
             break;
         case 'calendar':
             await (await carregar(import('./pages/visits.js'))).renderCalendarPage(options);
+            break;
+        case 'visits-lote':
+            await (await carregar(import('./pages/variasVisitas.js'))).renderVariasVisitasPage();
             break;
         case 'visit-new':
             await (await carregar(import('./pages/visits.js'))).renderVisitFormPage(options.prefill || null, options.radarClienteId || null, options.routeContext || null, { prospeccaoInicial: options.prospeccaoInicial || '' });

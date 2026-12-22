@@ -1029,3 +1029,24 @@
 .sinal-card-txt b { color: var(--warning); font-weight: 700; }
 .sinal-card-sub { color: var(--text-muted); }
 .sinal-card-ver { font-size: 0.74rem; font-weight: 600; color: var(--primary); white-space: nowrap; }
+
+/* Lançar várias visitas (só para quem tem a liberação) */
+.lv-inicio-btn { display: flex; align-items: center; justify-content: center; gap: 0.45rem; width: 100%; margin: -0.45rem 0 0.9rem; padding: 0.6rem 0.8rem; border: 1.5px dashed #93c5fd; border-radius: 14px; background: #f8fbff; color: #1d4ed8; font: inherit; font-weight: 800; font-size: 0.92rem; cursor: pointer; }
+.lv-inicio-btn span { font-weight: 500; font-size: 0.78rem; color: #3b5bdb; }
+.lv-inicio-btn:hover { background: #eff6ff; }
+@media (max-width: 519px) { .lv-inicio-btn span { display: none; } }
+.lv-apres { text-align: center; max-width: 380px; }
+.lv-apres-novo { display: inline-block; background: #dbeafe; color: #1d4ed8; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; border-radius: 99px; padding: 0.25rem 0.7rem; }
+.lv-apres-ic { width: 64px; height: 64px; margin: 0.8rem auto 0.5rem; border-radius: 20px; background: linear-gradient(135deg, #2563eb, #60a5fa); color: #fff; font-size: 2rem; display: flex; align-items: center; justify-content: center; box-shadow: 0 10px 24px rgba(37, 99, 235, 0.35); animation: lv-apres-pula 0.5s cubic-bezier(0.2, 1.5, 0.4, 1) both; }
+@keyframes lv-apres-pula { from { transform: scale(0.5); opacity: 0; } to { transform: none; opacity: 1; } }
+.lv-apres h3 { margin: 0 0 0.7rem; font-size: 1.1rem; line-height: 1.3; }
+.lv-apres-lista { list-style: none; padding: 0; margin: 0 0 0.7rem; text-align: left; font-size: 0.88rem; color: #334155; display: flex; flex-direction: column; gap: 0.35rem; }
+.lv-apres-lista b { color: #1d4ed8; }
+.lv-apres-onde { font-size: 0.82rem; color: #64748b; margin: 0 0 0.9rem; }
+.lv-apres .primary-button, .lv-apres .secondary-button { width: 100%; margin-top: 0.4rem; }
+.lv-inicio-btn.lv-destaque { animation: lv-destaque 1.2s ease 2; }
+@keyframes lv-destaque { 0%, 100% { box-shadow: none; } 50% { box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.25); } }
+.lv-apres-rapido { background: #fffbeb; border: 1px solid #fde68a; color: #78350f; border-radius: 12px; padding: 0.6rem 0.75rem; font-size: 0.82rem; line-height: 1.45; text-align: left; margin: 0 0 0.7rem; }
+.lv-apres-txt { font-size: 0.9rem; color: #334155; margin: -0.3rem 0 0.7rem; }
+.lv-apres-nao { display: flex; align-items: center; justify-content: center; gap: 0.45rem; font-size: 0.82rem; color: #64748b; margin: 0 0 0.6rem; cursor: pointer; }
+.lv-apres-nao input { width: 16px; height: 16px; }

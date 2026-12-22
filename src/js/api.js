@@ -458,6 +458,7 @@ export async function getDashboardData() {
                 state.canLancarDespesas = !!r.data.canLancarDespesas;
                 state.canRelatorioEspecial = !!r.data.canRelatorioEspecial;
                 state.canFotosVisita = !!r.data.canFotosVisita;
+                state.canVariasVisitas = !!r.data.canVariasVisitas;
                 setCanAccessRadar(!!r.data.canAccessRadar);
                 setTelasBloqueadas(r.data.telasBloqueadas);
             }
@@ -471,6 +472,7 @@ export async function getDashboardData() {
         state.canLancarDespesas = !!cached.canLancarDespesas;
         state.canRelatorioEspecial = !!cached.canRelatorioEspecial;
         state.canFotosVisita = !!cached.canFotosVisita;
+        state.canVariasVisitas = !!cached.canVariasVisitas;
         setCanAccessRadar(!!cached.canAccessRadar);
         setTelasBloqueadas(cached.telasBloqueadas);
         showRefreshIndicator();

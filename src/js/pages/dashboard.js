@@ -544,7 +544,8 @@ export function fillDashboard(mainContent, data, user) {
                     <span>Cliente novo</span>
                 </span>
             </button>
-        </div>`;
+        </div>
+        ${state.canVariasVisitas ? `<button type="button" class="lv-inicio-btn" id="seudia-varias-visitas">⚡ Lançamento rápido <span>várias visitas de uma vez</span></button>` : ''}`;
 
     const clientesPrincipaisHtml = `
         ${(data.clientesPrincipaisPendentes && data.clientesPrincipaisPendentes.length > 0) ? `
@@ -679,6 +680,8 @@ export function fillDashboard(mainContent, data, user) {
     // normal já visível); "Nova prospecção" abre com Prospecção = Sim.
     document.getElementById('seudia-registrar-visita')?.addEventListener('click', () => navigateTo('visit-new', { prospeccaoInicial: 'Nao' }));
     document.getElementById('seudia-nova-prospeccao')?.addEventListener('click', () => navigateTo('visit-new', { prospeccaoInicial: 'Sim' }));
+    document.getElementById('seudia-varias-visitas')?.addEventListener('click', () => avisoLancamentoRapido());
+    apresentarVariasVisitas(user);
     document.getElementById('seudia-vencidas')?.addEventListener('click', () => navigateTo('calendar', { filter: 'retornos', abrirAtrasados: true }));
     document.getElementById('seudia-retornos')?.addEventListener('click', () => openInicioSheet({
         titulo: 'Próximos retornos',
@@ -1037,3 +1040,79 @@ export function renderVisitsBarChart(visitsByDay, meta, weeklyTotal) {
     return `<div class="chart-bars">${bars}</div>${metaLine}${progressBar}`;
 }
 
+
+
+// Antes de abrir o lançamento rápido: lembra que é o lançamento simples e
+// que o detalhado (fotos, despesas…) continua sendo o Registrar visita.
+// Dá pra marcar "Não mostrar mais" (fica no aparelho).
+function avisoLancamentoRapido() {
+    const chave = 'lv_aviso_off_' + String((state.currentUser && (state.currentUser.email || state.currentUser.name)) || '').trim().toLowerCase();
+    if (localStorage.getItem(chave)) { navigateTo('visits-lote'); return; }
+    const ov = document.createElement('div');
+    ov.className = 'modal-overlay lv-apres-overlay';
+    ov.innerHTML = `
+        <div class="modal-card lv-apres" role="dialog" aria-modal="true" aria-labelledby="lv-aviso-t">
+            <div class="lv-apres-ic" aria-hidden="true">⚡</div>
+            <h3 id="lv-aviso-t">Lançamento rápido</h3>
+            <p class="lv-apres-txt">Para lançar várias visitas de uma vez, só com <b>cliente, tipo e observação</b> — clientes já cadastrados.</p>
+            <p class="lv-apres-rapido">Para um lançamento <b>detalhado</b> — com fotos, despesas, contato ou avisar alguém da equipe — use <b>Registrar visita</b>, uma a uma.</p>
+            <label class="lv-apres-nao"><input type="checkbox" class="lv-apres-ck"> Não mostrar mais este aviso</label>
+            <button type="button" class="primary-button" data-lv-aviso="rapido">Continuar no lançamento rápido</button>
+            <button type="button" class="secondary-button" data-lv-aviso="detalhado">Prefiro o detalhado (Registrar visita)</button>
+        </div>`;
+    document.body.appendChild(ov);
+    ov.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-lv-aviso]');
+        if (e.target === ov) { ov.remove(); return; }
+        if (!b) return;
+        if (ov.querySelector('.lv-apres-ck').checked) localStorage.setItem(chave, '1');
+        ov.remove();
+        if (b.dataset.lvAviso === 'rapido') navigateTo('visits-lote');
+        else navigateTo('visit-new', { prospeccaoInicial: 'Nao' });
+    });
+}
+
+// Quando o admin libera "Lançar várias visitas" para um vendedor, a tela é
+// apresentada uma única vez — no primeiro acesso dele depois da liberação.
+// (Fica marcado no aparelho; admin já tem a tela por padrão e não vê.)
+function apresentarVariasVisitas(user) {
+    try {
+        if (!state.canVariasVisitas) return;
+        if (String((user && user.profile) || '').trim().toLowerCase() === 'admin') return;
+        const chave = 'lv_apresentado_' + String((user && (user.email || user.name)) || '').trim().toLowerCase();
+        if (localStorage.getItem(chave)) return;
+        if (document.querySelector('.lv-apres-overlay')) return;
+        setTimeout(() => {
+            if (state.currentPage !== 'dashboard' || document.querySelector('.lv-apres-overlay')) return;
+            localStorage.setItem(chave, new Date().toISOString());
+            const nome = String((user && user.name) || '').trim().split(/\s+/)[0] || '';
+            const nomeBonito = nome ? nome[0].toUpperCase() + nome.slice(1).toLowerCase() : '';
+            const ov = document.createElement('div');
+            ov.className = 'modal-overlay lv-apres-overlay';
+            ov.innerHTML = `
+                <div class="modal-card lv-apres" role="dialog" aria-modal="true" aria-labelledby="lv-apres-t">
+                    <span class="lv-apres-novo">Novidade liberada para você</span>
+                    <div class="lv-apres-ic" aria-hidden="true">⚡</div>
+                    <h3 id="lv-apres-t">${nomeBonito ? nomeBonito + ', chegou' : 'Chegou'} o Lançamento rápido</h3>
+                    <p class="lv-apres-txt">Lance várias visitas de uma vez.</p>
+                    <ul class="lv-apres-lista">
+                        <li><b>1.</b> Escolha a data (hoje ou ontem)</li>
+                        <li><b>2.</b> Em cada visita: cliente, tipo e observação</li>
+                        <li><b>3.</b> Toque em <b>＋ Adicionar mais 1 visita</b> para o próximo cliente</li>
+                        <li><b>4.</b> Retorno marcado? Já dá para concluir e agendar o próximo ali mesmo</li>
+                    </ul>
+                    <p class="lv-apres-rapido">É um <b>lançamento rápido</b>. Para um lançamento <b>detalhado</b> — com fotos, despesas, contato ou avisar alguém — continue usando <b>Registrar visita</b>, uma a uma.</p>
+                    <p class="lv-apres-onde">Fica no Início, no botão <b>⚡ Lançamento rápido</b>, abaixo de Registrar visita.</p>
+                    <button type="button" class="primary-button" data-lv-apres="ir">⚡ Experimentar agora</button>
+                    <button type="button" class="secondary-button" data-lv-apres="depois">Depois</button>
+                </div>`;
+            document.body.appendChild(ov);
+            const fechar = () => ov.remove();
+            ov.addEventListener('click', (e) => {
+                const b = e.target.closest('[data-lv-apres]');
+                if (e.target === ov || (b && b.dataset.lvApres === 'depois')) { fechar(); document.getElementById('seudia-varias-visitas')?.classList.add('lv-destaque'); return; }
+                if (b && b.dataset.lvApres === 'ir') { fechar(); navigateTo('visits-lote'); }
+            });
+        }, 1200);
+    } catch (e) { /* nunca atrapalha o Início */ }
+}
