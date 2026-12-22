@@ -719,6 +719,12 @@ export function fillFunilContent(mainContent, funil) {
                         <div class="qe-v2-stat-value">R$ <input type="text" id="qe-vl-mensal" value="${escapeHtml(f.vlMensal || '')}" placeholder="0,00"></div>
                     </div>
                     <div class="qe-v2-stat">
+                        <span>Início</span>
+                        <div class="qe-v2-stat-value">
+                            <input type="date" id="qe-data" value="${escapeHtml(formatInputDateFromDisplay(f.data) || '')}" aria-label="Data de início">
+                        </div>
+                    </div>
+                    <div class="qe-v2-stat">
                         <span>Conclusão</span>
                         <div class="qe-v2-stat-value">
                             <input type="date" id="qe-conclusao" value="${escapeHtml(formatInputDateFromDisplay(f.conclusao) || '')}">
@@ -806,6 +812,9 @@ export function fillFunilContent(mainContent, funil) {
 
         let selStatus = f.status || 'IDENTIFICAR';
         let selDiversey = f.funilDiversey === 'Sim';
+        // Data de início como o campo mostrou ao abrir — só vai pro servidor
+        // se mudar (e nunca vazia), pra não reescrever a coluna Data à toa.
+        const dataInicioOriginal = panel.querySelector('#qe-data')?.value || '';
         let isDirty = false;
         const saveBtn = panel.querySelector('#qe-save');
         const markDirty = () => {
@@ -965,6 +974,7 @@ export function fillFunilContent(mainContent, funil) {
             const equipamentos = panel.querySelector('#qe-equipamentos')?.value.trim();
             const vlMensal = panel.querySelector('#qe-vl-mensal')?.value.trim();
             const conclusaoValue = panel.querySelector('#qe-conclusao')?.value || '';
+            const dataInicio = panel.querySelector('#qe-data')?.value || '';
             const infImportantes = panel.querySelector('#qe-inf')?.value.trim();
             const funilDiversey = selDiversey ? 'Sim' : 'Nao';
             showToast('Salvo.');
@@ -978,7 +988,8 @@ export function fillFunilContent(mainContent, funil) {
             applyFunilQuickPatch(f, {
                 status: selStatus, comentarios: coment, motivoPerda: motivo,
                 cliente, cidade, vendedor, gerencia: gerenciaValue, foco, atuacao, aplicacao, equipamentos,
-                vlMensal, conclusao: conclusaoValue, infImportantes, funilDiversey
+                vlMensal, conclusao: conclusaoValue, infImportantes, funilDiversey,
+                data: dataInicio && dataInicio !== dataInicioOriginal ? dataInicio : undefined
             }, () => {
                 funilData = state.funil;
                 renderFiltered();
