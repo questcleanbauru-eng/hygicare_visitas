@@ -183,10 +183,9 @@ export function fillProposalsContent(mainContent, proposals) {
                         </select>
                     </div>
                     ${isAdmGer ? multiCheckFilterFieldHtml('Vendedor', 'pf-vendor') : ''}
-                    ${multiCheckFilterFieldHtml('Cidade', 'pf-cidade', 'Todas')}
                     ${scopeFilterFieldHtml({ scopeSelectId: 'proposal-scope-select', loadDias: state.loadDias, scopeAll: state.proposalsScope === 'all' })}
                 </div>
-                <button type="button" class="text-link vf2-more-btn" id="proposal-filters-more" aria-expanded="false" aria-controls="proposal-filters-more-panel">+ Mais filtros (foco, datas, prazo...)</button>
+                <button type="button" class="text-link vf2-more-btn" id="proposal-filters-more" aria-expanded="false" aria-controls="proposal-filters-more-panel">+ Mais filtros (cidade, foco, datas...)</button>
                 <div class="visits-filter-grid vf2-more" id="proposal-filters-more-panel" hidden>
                     <p class="vf2-more-sub">Tempo</p>
                     ${yearFilterFieldHtml('proposal-year-select')}
@@ -215,6 +214,7 @@ export function fillProposalsContent(mainContent, proposals) {
                         <input type="date" id="pf-prazo-to">
                     </div>
                     <p class="vf2-more-sub">Proposta</p>
+                    ${multiCheckFilterFieldHtml('Cidade', 'pf-cidade', 'Todas')}
                     ${multiCheckFilterFieldHtml('Foco', 'pf-foco', 'Todos')}
                     <div class="form-group">
                         <label for="pf-dup">${filterLabelHtml('Duplicidade')}</label>
@@ -236,11 +236,11 @@ export function fillProposalsContent(mainContent, proposals) {
     // Filtros no mesmo padrão compacto da tela de Visitas (ver
     // utils/compactFilter.js): principais à vista, resto em "Mais filtros",
     // chips dos ativos com ✕.
-    const PROPOSAL_MORE_IDS = ['pf-period', 'pf-date-from', 'pf-date-to', 'pf-prazo-from', 'pf-prazo-to', 'pf-foco', 'pf-dup'];
+    const PROPOSAL_MORE_IDS = ['pf-period', 'pf-date-from', 'pf-date-to', 'pf-prazo-from', 'pf-prazo-to', 'pf-cidade', 'pf-foco', 'pf-dup'];
     wireCompactFilter({
         toggleId: 'proposal-filter-toggle', panelId: 'proposal-filter-panel',
         moreBtnId: 'proposal-filters-more', morePanelId: 'proposal-filters-more-panel',
-        moreLabel: '+ Mais filtros (foco, datas, prazo...)', openKey: 'proposalFiltersOpen', moreOpenKey: 'proposalMoreFiltersOpen',
+        moreLabel: '+ Mais filtros (cidade, foco, datas...)', openKey: 'proposalFiltersOpen', moreOpenKey: 'proposalMoreFiltersOpen',
         moreIds: PROPOSAL_MORE_IDS
     });
     const PROPOSAL_FILTER_LABELS = {

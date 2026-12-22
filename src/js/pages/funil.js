@@ -239,10 +239,9 @@ export function fillFunilContent(mainContent, funil) {
                         </select>
                     </div>
                     ${isAdmGer ? multiCheckFilterFieldHtml('Vendedor', 'funil-filter-vendor') : ''}
-                    ${multiCheckFilterFieldHtml('Cidade', 'funil-filter-cidade', 'Todas')}
                     ${scopeFilterFieldHtml({ scopeSelectId: 'funil-scope-select', loadDias: state.loadDias, scopeAll: state.funilScope === 'all' })}
                 </div>
-                <button type="button" class="text-link vf2-more-btn" id="funil-filters-more" aria-expanded="false" aria-controls="funil-filters-more-panel">+ Mais filtros (foco, aplicação, ativo...)</button>
+                <button type="button" class="text-link vf2-more-btn" id="funil-filters-more" aria-expanded="false" aria-controls="funil-filters-more-panel">+ Mais filtros (cidade, foco, aplicação...)</button>
                 <div class="visits-filter-grid vf2-more" id="funil-filters-more-panel" hidden>
                     <p class="vf2-more-sub">Tempo</p>
                     ${yearFilterFieldHtml('funil-year-select')}
@@ -255,6 +254,7 @@ export function fillFunilContent(mainContent, funil) {
                         </select>
                     </div>
                     <p class="vf2-more-sub">Oportunidade</p>
+                    ${multiCheckFilterFieldHtml('Cidade', 'funil-filter-cidade', 'Todas')}
                     ${multiCheckFilterFieldHtml('Foco', 'funil-filter-foco', 'Todos')}
                     ${multiCheckFilterFieldHtml('Área de Atuação', 'funil-filter-atuacao', 'Todas')}
                     ${multiCheckFilterFieldHtml('Aplicação', 'funil-filter-aplicacao', 'Todas')}
@@ -303,12 +303,12 @@ export function fillFunilContent(mainContent, funil) {
     // Filtros no mesmo padrão compacto da tela de Visitas (ver
     // utils/compactFilter.js): principais à vista, resto em "Mais filtros",
     // chips dos ativos com ✕.
-    const FUNIL_MORE_IDS = ['funil-filter-period', 'funil-filter-foco', 'funil-filter-atuacao', 'funil-filter-aplicacao',
+    const FUNIL_MORE_IDS = ['funil-filter-period', 'funil-filter-cidade', 'funil-filter-foco', 'funil-filter-atuacao', 'funil-filter-aplicacao',
         'funil-filter-motivo', 'funil-filter-ativo', 'funil-filter-diversey', 'funil-filter-dup', 'funil-filter-vl'];
     wireCompactFilter({
         toggleId: 'funil-filter-toggle', panelId: 'funil-filter-panel',
         moreBtnId: 'funil-filters-more', morePanelId: 'funil-filters-more-panel',
-        moreLabel: '+ Mais filtros (foco, aplicação, ativo...)', openKey: 'funilFiltersOpen', moreOpenKey: 'funilMoreFiltersOpen',
+        moreLabel: '+ Mais filtros (cidade, foco, aplicação...)', openKey: 'funilFiltersOpen', moreOpenKey: 'funilMoreFiltersOpen',
         moreIds: FUNIL_MORE_IDS
     });
     const FUNIL_FILTER_LABELS = {
