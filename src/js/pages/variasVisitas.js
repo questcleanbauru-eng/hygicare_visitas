@@ -10,13 +10,13 @@
 import { state, navigateTo } from '../app.js';
 import { ensureFormData, attemptOrQueue, saveCache } from '../api.js';
 import { escapeHtml, clienteSearchItem, findClienteByNome, clienteNomeParaGravar } from '../utils/format.js';
-import { initializeSearchableInput, showToast, setSaving } from '../utils/dom.js';
+import { initializeSearchableInput, showToast, setSaving, openExternal } from '../utils/dom.js';
 import { ensureStyles, renderBreadcrumb } from '../utils/ui.js';
 import { clientesRecentes, tiposMaisUsados } from '../utils/recentes.js';
 import { carregarAgendamentos, normCliente } from '../utils/detailLayout.js';
 import { listaCarregada } from '../utils/inicioExtras.js';
 import { efeitoVisitaRegistrada } from '../utils/efeitos.js';
-import { getWhatsappConfigForVisit, showMandatoryWhatsappModal } from './visits.js';
+import { getWhatsappConfigForVisit, buildWhatsappMessage } from './visits.js';
 
 const pad = (n) => String(n).padStart(2, '0');
 const isoLocal = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -482,12 +482,58 @@ async function salvarTudo() {
         showToast('Nenhuma visita foi salva. ' + resultado.erros[0], true);
         return;
     }
-    // Tipos de visita com compartilhamento obrigatório: abre o envio pelo
-    // WhatsApp de cada uma, em sequência — igual à Nova Visita.
-    for (const item of resultado.compartilhar) {
-        try { await showMandatoryWhatsappModal(item.wa, item.visita); } catch (e) { /* segue pras próximas */ }
-    }
+    // Compartilhamento obrigatório: junta numa mensagem só as visitas do
+    // mesmo tipo (normalmente vão pro mesmo grupo) e mostra o andamento
+    // "1 de 2" quando há tipos diferentes (grupos diferentes).
+    await compartilharObrigatorios(resultado.compartilhar);
     mostrarConcluido(resultado);
+}
+
+async function compartilharObrigatorios(lista) {
+    if (!lista || !lista.length) return;
+    const grupos = [];
+    for (const item of lista) {
+        let g = grupos.find((x) => x.tipo === item.visita.tipoVisita);
+        if (!g) { g = { tipo: item.visita.tipoVisita, wa: item.wa, visitas: [] }; grupos.push(g); }
+        g.visitas.push(item.visita);
+    }
+    const ehAdmin = String(state.currentUser?.profile || '').trim().toLowerCase() === 'admin';
+    for (let i = 0; i < grupos.length; i++) {
+        const g = grupos[i];
+        const msg = g.visitas.map((v) => buildWhatsappMessage(g.wa.mensagemPadrao, v)).join('\n\n— — —\n\n');
+        const url = `https://wa.me/?text=${encodeURIComponent(msg)}`;
+        const ultimo = i === grupos.length - 1;
+        await new Promise((resolve) => {
+            const ov = document.createElement('div');
+            ov.className = 'modal-overlay';
+            ov.innerHTML = `
+                <div class="modal-card lv-wa-modal">
+                    <div style="font-size:2rem;margin-bottom:0.5rem">📱</div>
+                    ${grupos.length > 1 ? `<span class="lv-wa-passo">Compartilhamento ${i + 1} de ${grupos.length}</span>` : ''}
+                    <h3>Compartilhamento obrigatório</h3>
+                    <p>${g.visitas.length > 1
+                        ? `As <b>${g.visitas.length} visitas</b> do tipo <b>${escapeHtml(g.tipo)}</b> vão juntas, numa mensagem só:`
+                        : `A visita do tipo <b>${escapeHtml(g.tipo)}</b> precisa ser compartilhada:`}</p>
+                    <ul class="lv-wa-clientes">${g.visitas.map((v) => `<li>✓ ${escapeHtml(v.cliente)}</li>`).join('')}</ul>
+                    <p class="helper-text" style="margin-top:0">Direcione esta mensagem ao grupo correto (manutenção, comercial, etc.) antes de enviar.</p>
+                    <button type="button" class="primary-button" data-wa="abrir">Abrir WhatsApp</button>
+                    ${ehAdmin ? `<button type="button" class="secondary-button" data-wa="copiar">Copiar texto</button>` : ''}
+                    <button type="button" class="secondary-button" data-wa="feito">${ultimo ? 'Já compartilhei — Concluir' : `Já compartilhei — Próximo (${i + 2} de ${grupos.length})`}</button>
+                </div>`;
+            document.body.appendChild(ov);
+            ov.addEventListener('click', (e) => {
+                const b = e.target.closest('[data-wa]');
+                if (!b) return;
+                if (b.dataset.wa === 'abrir') openExternal(url);
+                else if (b.dataset.wa === 'copiar') navigator.clipboard?.writeText(msg).then(() => showToast('Texto copiado.'));
+                else {
+                    ov.remove();
+                    if (!ultimo) showToast(`✓ ${i + 1}º compartilhamento feito — falta${grupos.length - i - 1 > 1 ? 'm' : ''} ${grupos.length - i - 1}.`);
+                    resolve();
+                }
+            });
+        });
+    }
 }
 
 function mostrarConcluido(res) {
