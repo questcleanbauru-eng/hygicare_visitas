@@ -13,9 +13,10 @@ import { escapeHtml, clienteSearchItem, findClienteByNome, clienteNomeParaGravar
 import { initializeSearchableInput, showToast, setSaving } from '../utils/dom.js';
 import { ensureStyles, renderBreadcrumb } from '../utils/ui.js';
 import { clientesRecentes, tiposMaisUsados } from '../utils/recentes.js';
-import { carregarAgendamentos, mesmoCliente } from '../utils/detailLayout.js';
+import { carregarAgendamentos, normCliente } from '../utils/detailLayout.js';
 import { listaCarregada } from '../utils/inicioExtras.js';
 import { efeitoVisitaRegistrada } from '../utils/efeitos.js';
+import { getWhatsappConfigForVisit, showMandatoryWhatsappModal } from './visits.js';
 
 const pad = (n) => String(n).padStart(2, '0');
 const isoLocal = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -34,17 +35,31 @@ let _agendamentos = [];
 function novaVisita() { return { uid: ++_seq, cliente: '', tipo: '', obs: '', concluirAg: true, agId: null, retorno: '' }; }
 
 // Retorno pendente do cliente até a data das visitas (atrasado ou do dia).
-function retornoPendente(nomeCliente) {
-    if (!nomeCliente) return null;
+// Índice por nome normalizado, montado uma vez por data/lista — antes a
+// busca comparava cada cliente da carteira com cada agendamento (lento com
+// carteira grande).
+let _indice = null;
+function indiceRetornos() {
+    if (_indice) return _indice;
     const limite = deIso(_dataIso) || hoje0();
     const meu = String(state.currentUser?.name || '').trim().toLowerCase();
-    return (_agendamentos || [])
-        .filter((a) => String(a.status || 'Pendente').trim().toLowerCase() === 'pendente')
-        .filter((a) => String(a.vendedor || '').trim().toLowerCase() === meu)
-        .filter((a) => mesmoCliente(a.cliente, nomeCliente))
-        .map((a) => ({ a, d: deBr(a.dataAgendada) }))
-        .filter((x) => x.d && x.d <= limite)
-        .sort((x, y) => y.d - x.d)[0] || null;
+    const m = new Map();
+    for (const a of (_agendamentos || [])) {
+        if (String(a.status || 'Pendente').trim().toLowerCase() !== 'pendente') continue;
+        if (String(a.vendedor || '').trim().toLowerCase() !== meu) continue;
+        const d = deBr(a.dataAgendada);
+        if (!d || d > limite) continue;
+        const k = normCliente(a.cliente);
+        if (!k) continue;
+        const atual = m.get(k);
+        if (!atual || d > atual.d) m.set(k, { a, d });
+    }
+    _indice = m;
+    return m;
+}
+function retornoPendente(nomeCliente) {
+    if (!nomeCliente) return null;
+    return indiceRetornos().get(normCliente(nomeCliente)) || null;
 }
 
 export async function renderVariasVisitasPage() {
@@ -64,7 +79,8 @@ export async function renderVariasVisitasPage() {
     _seq = 0;
     _visitas = [novaVisita()];
     _dataIso = isoLocal(hoje0());
-    _agendamentos = carregarAgendamentos((lista) => { _agendamentos = lista || []; atualizarRetornos(); }) || [];
+    _indice = null;
+    _agendamentos = carregarAgendamentos((lista) => { _agendamentos = lista || []; _indice = null; atualizarRetornos(); }) || [];
     state.formDirty = false;
     desenharTela();
 }
@@ -92,9 +108,10 @@ function desenharTela() {
             <button type="button" class="primary-button lv-salvar" id="lv-salvar"></button>
             <p class="lv-dica">Sem internet? Ficam guardadas e sobem sozinhas.</p>
         </div>`;
-    main.querySelector('#lv-data').addEventListener('change', (e) => { _dataIso = e.target.value || isoLocal(hoje0()); marcarChipsData(); atualizarRetornos(); });
+    main.querySelector('#lv-data').addEventListener('change', (e) => { _dataIso = e.target.value || isoLocal(hoje0()); _indice = null; marcarChipsData(); atualizarRetornos(); });
     main.querySelectorAll('[data-lv-dia]').forEach((b) => b.addEventListener('click', () => {
         _dataIso = isoLocal(maisDias(hoje0(), Number(b.dataset.lvDia)));
+        _indice = null;
         main.querySelector('#lv-data').value = _dataIso;
         marcarChipsData(); atualizarRetornos();
     }));
@@ -115,6 +132,41 @@ function desenharTela() {
     marcarChipsData();
     atualizarRodape();
     posicionarRodape();
+    ligarTeclado();
+}
+
+// Teclado do celular: o campo tocado sobe pra ficar visível (o do cliente
+// vai pro topo, pra lista de sugestões aparecer inteira) e o botão Salvar
+// some enquanto o teclado está aberto.
+function ligarTeclado() {
+    const main = document.querySelector('.lv');
+    if (!main || main._teclado) return;
+    main._teclado = true;
+    const topoLivre = () => (document.querySelector('header, .app-header, .top-bar')?.getBoundingClientRect().bottom || 60) + 12;
+    main.addEventListener('focusin', (e) => {
+        const el = e.target.closest('input, textarea, select');
+        if (!el || el.type === 'date' || el.type === 'checkbox') return;
+        const subir = () => {
+            const vv = window.visualViewport;
+            const alturaVisivel = vv ? vv.height : window.innerHeight;
+            const r = el.getBoundingClientRect();
+            if (el.classList.contains('lv-cliente')) {
+                window.scrollBy({ top: r.top - topoLivre(), behavior: 'smooth' });
+            } else if (r.bottom > alturaVisivel - 16 || r.top < topoLivre()) {
+                window.scrollBy({ top: r.top - Math.max(topoLivre(), (alturaVisivel - r.height) / 3), behavior: 'smooth' });
+            }
+        };
+        setTimeout(subir, 60); setTimeout(subir, 380);
+    });
+    const vv = window.visualViewport;
+    if (vv) {
+        const ajustar = () => {
+            const rod = document.querySelector('.lv-rodape');
+            if (!rod) { vv.removeEventListener('resize', ajustar); return; }
+            rod.classList.toggle('is-teclado', window.innerHeight - vv.height > 150);
+        };
+        vv.addEventListener('resize', ajustar);
+    }
 }
 
 // O botão Salvar fica logo acima da barra de baixo do app (que some ao
@@ -177,6 +229,7 @@ function blocoHtml(v, n) {
                     ${outros.length ? `<select class="lv-tipo-outro${outros.includes(v.tipo) ? ' is-on' : ''}" aria-label="Outro tipo"><option value="">Outro…</option>${outros.map((t) => `<option ${v.tipo === t ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('')}</select>` : ''}
                 </div>
             </div>
+            <p class="lv-wa" hidden>📲 Este tipo pede compartilhar no WhatsApp — ao salvar, o app abre o envio.</p>
             <div class="lv-f">
                 <div class="lv-obs-h"><label class="lv-label">Observação</label><button type="button" class="obs-dictate-btn lv-ditar" hidden>🎤 Ditar</button></div>
                 <textarea class="lv-obs lv-input" rows="2" maxlength="1000" placeholder="O que foi feito nessa visita?">${escapeHtml(v.obs)}</textarea>
@@ -186,14 +239,23 @@ function blocoHtml(v, n) {
         </section>`;
 }
 
+let _itensCache = null, _itensDe = null;
+function itensClientes() {
+    const lista = state.formData.clientes || [];
+    if (_itensCache && _itensDe === lista) return _itensCache;
+    _itensDe = lista;
+    _itensCache = lista.map((c) => clienteSearchItem(c));
+    return _itensCache;
+}
+
 function ligarBloco(v) {
     const bloco = document.querySelector(`[data-lv="${v.uid}"]`);
     if (!bloco) return;
     const input = bloco.querySelector('.lv-cliente');
     const clientes = (state.formData.clientes || []);
-    const itens = clientes.map((c) => clienteSearchItem(c));
+    const itens = itensClientes();
     // retornos de hoje primeiro, depois os recentes
-    const comRetorno = itens.map((it) => it.value).filter((nome) => retornoPendente(nome));
+    const comRetorno = itens.map((it) => it.value).filter((nome) => retornoPendente(nome)).slice(0, 5);
     initializeSearchableInput({
         input, menu: bloco.querySelector('.lv-cliente-menu'), items: itens,
         pinned: [...new Set([...comRetorno, ...clientesRecentes(itens.map((it) => it.value), 5)])].slice(0, 8),
@@ -213,6 +275,10 @@ function ligarBloco(v) {
         e.target.classList.toggle('is-on', !!v.tipo);
         bloco.querySelector('.lv-tipos').classList.remove('lv-erro');
     });
+    const avisoWa = () => { const c = v.tipo && getWhatsappConfigForVisit(v.tipo); bloco.querySelector('.lv-wa').hidden = !(c && c.obrigatorio); };
+    bloco.querySelectorAll('[data-lv-tipo]').forEach((b) => b.addEventListener('click', avisoWa));
+    bloco.querySelector('.lv-tipo-outro')?.addEventListener('change', avisoWa);
+    avisoWa();
     const obs = bloco.querySelector('.lv-obs');
     obs.addEventListener('input', () => { v.obs = obs.value; state.formDirty = true; });
     ligarDitado(bloco.querySelector('.lv-ditar'), obs);
@@ -346,7 +412,7 @@ async function salvarTudo() {
     const agora = new Date();
     const horario = `${pad(agora.getHours())}:${pad(agora.getMinutes())}`;
     const veiculo = veiculoPadrao();
-    const resultado = { ok: 0, fila: 0, erros: [], retornosConcluidos: 0, retornosNovos: 0 };
+    const resultado = { ok: 0, fila: 0, erros: [], retornosConcluidos: 0, retornosNovos: 0, compartilhar: [] };
 
     for (let i = 0; i < _visitas.length; i++) {
         const v = _visitas[i];
@@ -382,6 +448,13 @@ async function salvarTudo() {
         }
         if (r.status === 'queued') resultado.fila++; else resultado.ok++;
         const visitaId = r.visit && r.visit.ID;
+        const wa = getWhatsappConfigForVisit(v.tipo);
+        if (wa && wa.obrigatorio) {
+            resultado.compartilhar.push({ wa, visita: {
+                id: visitaId || '', cliente: payload.cliente, cidade: payload.cidade, observacao: payload.observacao,
+                tipoVisita: v.tipo, vendedorGerente: payload.vendedorGerente, dataVisita: payload.dataVisita, horario: payload.horario
+            } });
+        }
 
         if (v.agId && v.concluirAg) {
             try {
@@ -408,6 +481,11 @@ async function salvarTudo() {
     if (resultado.erros.length && !(resultado.ok + resultado.fila)) {
         showToast('Nenhuma visita foi salva. ' + resultado.erros[0], true);
         return;
+    }
+    // Tipos de visita com compartilhamento obrigatório: abre o envio pelo
+    // WhatsApp de cada uma, em sequência — igual à Nova Visita.
+    for (const item of resultado.compartilhar) {
+        try { await showMandatoryWhatsappModal(item.wa, item.visita); } catch (e) { /* segue pras próximas */ }
     }
     mostrarConcluido(resultado);
 }

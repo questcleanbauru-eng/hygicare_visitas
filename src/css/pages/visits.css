@@ -1269,3 +1269,6 @@ button.vf-foto-thumb { cursor: zoom-in; }
 .lv-vazio-ic { font-size: 2.4rem; }
 .lv-aviso { background: #eff6ff; border: 1px solid #bfdbfe; color: #1e3a8a; border-radius: 14px; padding: 0.7rem 0.85rem; font-size: 0.84rem; line-height: 1.45; margin: -0.2rem 0 0.8rem; }
 .lv-aviso-link { border: 0; background: none; padding: 0; font: inherit; font-weight: 800; color: #1d4ed8; text-decoration: underline; cursor: pointer; }
+.lv-rodape.is-teclado { display: none; }
+.lv .lv-cliente-menu { z-index: 40; box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18); border-radius: 12px; }
+.lv-wa { margin: -0.2rem 0 0.7rem; background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; border-radius: 10px; padding: 0.45rem 0.65rem; font-size: 0.8rem; }
