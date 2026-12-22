@@ -1,6 +1,6 @@
 import { state, navigateTo, navegacaoAtiva } from '../app.js';
 import { callAPI, saveCache, loadCache, ensureFormData, attemptOrQueue } from '../api.js';
-import { escapeHtml, isAdminOrGerenteUser, normalizeContrato, PERIODOS_CONFIRMACAO, periodoConfirmacaoLabel, formatInputDateFromDisplay, filterLabelHtml, multiCheckFilterFieldHtml, clienteSearchItem, findClienteByNome, fieldIconSvg } from '../utils/format.js';
+import { escapeHtml, isAdminOrGerenteUser, normalizeContrato, PERIODOS_CONFIRMACAO, periodoConfirmacaoLabel, formatInputDateFromDisplay, filterLabelHtml, multiCheckFilterFieldHtml, clienteSearchItem, findClienteByNome, fieldIconSvg, parseDisplayDate, formatDateForDisplay, lembreteConfirmacaoContrato as lembreteConfirmacaoContratoInfo } from '../utils/format.js';
 import {
     debounce, initializeSearchableInput, renderDetailRow, actionIcon, showToast,
     loadingState, skeletonDetail, addScrollTop, setSaving,
@@ -279,6 +279,23 @@ async function pausarContrato(c, onDone) {
     const r = await salvarContrato(c, { pausado: novo });
     if (r && (r.status === 'success' || r.status === 'queued')) { showToast(novo === 'Sim' ? 'Cobrança pausada.' : 'Cobrança retomada.'); onDone && onDone(); }
     else showToast((r && r.message) || 'Não foi possível salvar.', true);
+}
+
+// Botão "Confirmar que segue ativo": depois de confirmar, vira o selo
+// "✓ Confirmado em dd/mm" até o próximo pedido de confirmação (ou, sem
+// lembrete ligado, por 30 dias). Tocar no selo confirma de novo.
+function confirmarAtivoHtml(c) {
+    const ultima = parseDisplayDate(c.confirmadoAtivoEm);
+    const lembrete = lembreteConfirmacaoContratoInfo(c);
+    let precisa = !ultima;
+    if (!precisa && lembrete) precisa = !!lembrete.aguardando;
+    else if (!precisa) { const lim = new Date(ultima); lim.setDate(lim.getDate() + 30); precisa = Date.now() > lim.getTime(); }
+    if (precisa) return '<button type="button" class="mini-button" data-ct2-acao="confirmar-ativo">✓ Confirmar que segue ativo</button>';
+    const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+    const u = new Date(ultima); u.setHours(0, 0, 0, 0);
+    const quando = u.getTime() === hoje.getTime() ? 'hoje' : 'em ' + escapeHtml(String(c.confirmadoAtivoEm).slice(0, 5));
+    const prox = lembrete && lembrete.data ? ` · próxima em ${escapeHtml(formatDateForDisplay(lembrete.data).slice(0, 5))}` : '';
+    return `<button type="button" class="mini-button ct2-confirmado" data-ct2-acao="confirmar-ativo" title="Já confirmado. Toque para confirmar de novo.">✓ Confirmado ${quando}${prox}</button>`;
 }
 
 function textoWhatsAppContrato(c) {
@@ -1271,7 +1288,7 @@ export async function renderContratoDetailPage(id) {
         <div class="ct2-detalhe-acoes" data-ct2-id="${escapeHtml(contrato.id)}">
             <span class="status-tag ${SELO[tipoContrato(contrato)].cls}">${SELO[tipoContrato(contrato)].txt}</span>
             <span class="ct2-prazo">${escapeHtml(prazoRelativo(contrato))}</span>
-            ${!contrato.encerrado ? '<button type="button" class="mini-button" data-ct2-acao="confirmar-ativo">✓ Confirmar que segue ativo</button>' : ''}
+            ${!contrato.encerrado ? confirmarAtivoHtml(contrato) : ''}
             ${!contrato.encerrado ? `<button type="button" class="mini-button" data-ct2-acao="lembrete-confirmacao" title="Escolher de quanto em quanto tempo o vendedor confirma que o contrato segue ativo">${contrato.confirmacaoPeriodica === 'Sim' ? `🔔 Lembrete ${escapeHtml(periodoConfirmacaoLabel(contrato.confirmacaoIntervalo))}` : '🔔 Ativar lembrete'}</button>` : ''}
             <span class="ct2-detalhe-botoes">
                 ${contrato.encerrado

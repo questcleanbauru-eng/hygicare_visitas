@@ -1313,3 +1313,7 @@ button.vf-foto-thumb { cursor: zoom-in; }
 .lem-afazer small { display: block; font-size: 0.8rem; opacity: 0.85; margin-top: 0.1rem; }
 .lem-afazer-seta { margin-left: auto; font-size: 1.4rem; opacity: 0.6; }
 .pend-item[data-pend-kind="lembrete"] { cursor: pointer; }
+
+/* Contrato já confirmado como ativo */
+.mini-button.ct2-confirmado { background: #ecfdf5; color: #047857; border-color: #a7f3d0; font-weight: 700; }
+.mini-button.ct2-confirmado:hover { background: #d1fae5; }
