@@ -1274,3 +1274,33 @@ button.vf-foto-thumb { cursor: zoom-in; }
 .lv-wa { margin: -0.2rem 0 0.7rem; background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; border-radius: 10px; padding: 0.45rem 0.65rem; font-size: 0.8rem; }
 .lv-wa-passo { display: inline-block; background: #dcfce7; color: #166534; font-size: 0.75rem; font-weight: 800; border-radius: 99px; padding: 0.2rem 0.7rem; margin-bottom: 0.4rem; }
 .lv-wa-clientes { list-style: none; padding: 0; margin: 0 0 0.6rem; text-align: left; font-size: 0.9rem; font-weight: 600; color: #065f46; display: flex; flex-direction: column; gap: 0.2rem; background: #ecfdf5; border-radius: 10px; padding: 0.5rem 0.7rem; }
+
+/* ── Lembretes: resumo ao tocar no cartão ── */
+.lem-card[data-lembrete-id] { cursor: pointer; }
+.lem-resumo-fundo { position: fixed; inset: 0; z-index: 1200; display: flex; align-items: flex-end; justify-content: center; background: rgba(15, 23, 42, 0); transition: background 0.2s ease; }
+.lem-resumo-fundo.is-aberto { background: rgba(15, 23, 42, 0.5); }
+.lem-resumo { width: 100%; max-width: 520px; max-height: 85vh; overflow-y: auto; background: #fff; color: #0f172a; border-radius: 20px 20px 0 0; padding: 0.6rem 1.1rem calc(1.1rem + env(safe-area-inset-bottom)); box-shadow: 0 -12px 40px rgba(15, 23, 42, 0.25); transform: translateY(100%); transition: transform 0.25s cubic-bezier(0.2, 0.9, 0.3, 1); border-top: 4px solid transparent; }
+.lem-resumo-fundo.is-aberto .lem-resumo { transform: none; }
+.lem-resumo.lem-atrasado { border-top-color: #ef4444; }
+.lem-resumo.lem-hoje { border-top-color: #f59e0b; }
+.lem-res-alca { width: 40px; height: 4px; border-radius: 99px; background: #cbd5e1; margin: 0 auto 0.7rem; }
+.lem-res-topo { display: flex; align-items: center; justify-content: space-between; }
+.lem-res-fechar { border: 0; background: #f1f5f9; color: #475569; width: 34px; height: 34px; border-radius: 50%; font-size: 0.95rem; cursor: pointer; }
+.lem-res-titulo { color: #0f172a; margin: 0.7rem 0 0.9rem; font-size: 1.15rem; line-height: 1.35; white-space: pre-wrap; word-break: break-word; }
+.lem-res-info { display: flex; flex-direction: column; gap: 0.7rem; border-top: 1px solid #e2e8f0; padding-top: 0.85rem; }
+.lem-res-linha { display: flex; gap: 0.65rem; align-items: flex-start; font-size: 0.95rem; }
+.lem-res-ic { width: 1.6rem; text-align: center; font-size: 1.05rem; flex-shrink: 0; }
+.lem-res-linha small { display: block; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; margin-bottom: 0.1rem; }
+.lem-res-sub { color: #64748b; font-size: 0.85rem; }
+.lem-res-acoes { display: flex; flex-direction: column; gap: 0.45rem; margin-top: 1.1rem; }
+.lem-res-acao, .lem-res-perigo { display: flex; align-items: center; justify-content: center; gap: 0.45rem; min-height: 48px; border-radius: 12px; font: inherit; font-weight: 700; font-size: 0.95rem; cursor: pointer; border: 1px solid #e2e8f0; background: #f8fafc; color: #0f172a; }
+.lem-res-acao.is-principal { background: #16a34a; border-color: #16a34a; color: #fff; }
+.lem-res-acao svg { width: 18px; height: 18px; }
+.lem-res-perigo { background: #fff; color: #dc2626; border-color: #fecaca; min-height: 42px; font-size: 0.88rem; }
+.lem-res-acao + .lem-res-perigo { margin-top: 0.5rem; }
+@media (min-width: 700px) {
+  .lem-resumo-fundo { align-items: center; }
+  .lem-resumo { border-radius: 18px; transform: translateY(16px) scale(0.97); opacity: 0; transition: transform 0.2s ease, opacity 0.2s ease; }
+  .lem-resumo-fundo.is-aberto .lem-resumo { opacity: 1; }
+  .lem-res-alca { display: none; }
+}

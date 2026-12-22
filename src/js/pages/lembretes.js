@@ -827,9 +827,73 @@ function fillLembretesContent(mainContent, lembretes) {
     if (_buscaComFoco && buscaEl) { buscaEl.focus(); buscaEl.setSelectionRange(buscaEl.value.length, buscaEl.value.length); }
 }
 
+// Tocar no cartão (fora dos botões) abre o resumo completo do lembrete:
+// título inteiro (o cartão corta), datas, responsáveis, repetição, quem
+// criou — e as mesmas ações do cartão.
+function abrirResumoLembrete(card) {
+    const l = (state.lembretesAdmin || []).find((x) => String(x.id) === String(card.dataset.lembreteId));
+    if (!l) return;
+    document.querySelector('.lem-resumo-fundo')?.remove();
+    const pendente = l.status === 'Pendente';
+    const rel = pendente ? diasRelativos(l) : '';
+    const situacao = pendente ? situacaoPendente(l) : '';
+    const repete = l.recorrencia && l.recorrencia !== 'nenhuma';
+    let repeticao = '';
+    if (repete) {
+        const prox = pendente ? proximaOcorrencia(l) : null;
+        const proxTxt = prox && prox.proxima ? `Próxima: <strong>${escapeHtml(formatDateForDisplay(prox.proxima))}</strong>` : prox && prox.ultima ? '<strong>Última ocorrência</strong>' : '';
+        repeticao = `${recorrenciaBadgeHtml(l)} <span>${[proxTxt, 'Termina: ' + escapeHtml(terminoTexto(l))].filter(Boolean).join(' · ')}</span>`;
+    } else if (l.terminoTipo === 'data' && l.terminoData) {
+        repeticao = `${terminoBadgeHtml(l)} <span>${pendente ? 'Encerra sozinho nessa data' : 'Data de término'}</span>`;
+    }
+    const linha = (ic, rot, valor) => valor ? `<div class="lem-res-linha"><span class="lem-res-ic" aria-hidden="true">${ic}</span><div><small>${rot}</small><div>${valor}</div></div></div>` : '';
+    // Ações: as mesmas do cartão (clicam no botão original)
+    const acoes = [...card.querySelectorAll('.lem-actions button'), ...card.querySelectorAll('.visit-agenda-menu button')];
+    const fundo = document.createElement('div');
+    fundo.className = 'lem-resumo-fundo';
+    fundo.innerHTML = `
+        <div class="lem-resumo${situacao ? ' lem-' + situacao : ''}" role="dialog" aria-modal="true" aria-labelledby="lem-res-titulo">
+            <div class="lem-res-alca"></div>
+            <div class="lem-res-topo">
+                <span class="status-tag ${statusClass(l)}">${statusLabel(l)}</span>
+                <button type="button" class="lem-res-fechar" aria-label="Fechar">✕</button>
+            </div>
+            <h3 id="lem-res-titulo" class="lem-res-titulo">${escapeHtml(l.texto || '-')}</h3>
+            <div class="lem-res-info">
+                ${linha('📅', 'Data', `${escapeHtml(l.dataAlvo || '-')}${rel ? ` <span class="lem-rel">(${escapeHtml(rel)})</span>` : ''}`)}
+                ${linha('👤', (l.destinatarios || []).length > 1 ? 'Responsáveis' : 'Responsável', escapeHtml((l.destinatarios || []).join(', ') || '-'))}
+                ${repeticao ? linha('🔁', 'Repetição', repeticao) : ''}
+                ${linha('✍️', 'Criado por', (l.criadoPorNome || l.criadoPorEmail) ? `${escapeHtml(l.criadoPorNome || l.criadoPorEmail)}${l.criadoEm ? ` <span class="lem-res-sub">em ${escapeHtml(l.criadoEm)}</span>` : ''}` : '')}
+                ${!pendente && l.atualizadoEm ? linha('🕐', l.status === 'Concluido' ? 'Concluído em' : 'Atualizado em', escapeHtml(l.atualizadoEm)) : ''}
+            </div>
+            ${acoes.length ? `<div class="lem-res-acoes">${acoes.map((b, i) => `<button type="button" class="${b.classList.contains('ag-menu-danger') ? 'lem-res-perigo' : b.hasAttribute('data-lembrete-concluir') ? 'lem-res-acao is-principal' : 'lem-res-acao'}" data-i="${i}">${b.innerHTML}</button>`).join('')}</div>` : ''}
+        </div>`;
+    document.body.appendChild(fundo);
+    requestAnimationFrame(() => fundo.classList.add('is-aberto'));
+    const fechar = () => { fundo.classList.remove('is-aberto'); document.removeEventListener('keydown', tecla); setTimeout(() => fundo.remove(), 220); };
+    const tecla = (e) => { if (e.key === 'Escape') fechar(); };
+    document.addEventListener('keydown', tecla);
+    fundo.addEventListener('click', (e) => {
+        if (e.target === fundo || e.target.closest('.lem-res-fechar')) { fechar(); return; }
+        const b = e.target.closest('[data-i]');
+        if (!b) return;
+        const original = acoes[Number(b.dataset.i)];
+        fechar();
+        setTimeout(() => original && original.click(), 150);
+    });
+}
+
 // Ações dos cards (lista de pendentes e histórico) — mesmas de antes; só
 // Cancelar/Apagar foram pro menu "⋯" com nome mais claro.
 function bindCardActions(root, mainContent) {
+    if (!root._lemResumo) {
+        root._lemResumo = true;
+        root.addEventListener('click', (e) => {
+            const card = e.target.closest('.lem-card[data-lembrete-id]');
+            if (!card || e.target.closest('button, a, input, select, textarea, label, .visit-agenda-menu-wrap')) return;
+            abrirResumoLembrete(card);
+        });
+    }
     root.querySelectorAll('[data-lem-more]').forEach((b) => {
         const menu = b.nextElementSibling;
         b.addEventListener('click', (e) => {
