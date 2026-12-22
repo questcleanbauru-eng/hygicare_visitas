@@ -46,6 +46,8 @@ const ATENCAO_BADGE = '<span class="atencao-badge" role="img" aria-label="Precis
 // facilitar o acesso ao formulário de chamado da Tork, sem precisar
 // procurar o link em outro lugar.
 const CHAMADO_TORK_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSdzYfLytac9E2KIiFS0EmyzZi4SQOM3_F9zEkEp9IfbJqXnVw/viewform';
+// Mesmo tipo de atalho, pra pasta do Drive com as tabelas de vendas.
+const TABELA_VENDAS_URL = 'https://drive.google.com/drive/folders/1eMGIRcdNCERPgO7pyerByUewWtOByw_a?usp=sharing';
 function acessarExternalTileHtml({ url, label, desc, icon, cor }) {
     return `
         <button type="button" class="acessar-tile" data-external-url="${escapeHtml(url)}">
@@ -134,6 +136,7 @@ function renderAcessarSection(data, user) {
         tiles.push(acessarTileHtml({ nav: 'admin', label: 'Admin' }));
     }
     tiles.push(acessarExternalTileHtml({ url: CHAMADO_TORK_URL, label: 'Solicitar Equipamento Tork', desc: 'Nova solicitação', icon: fieldIconSvg('wrench'), cor: '#0f766e' }));
+    tiles.push(acessarExternalTileHtml({ url: TABELA_VENDAS_URL, label: 'Tabelas de Vendas', desc: 'Abrir no Drive', icon: fieldIconSvg('coin'), cor: '#1d4ed8' }));
 
     return `
         <div class="section-title-row" style="margin-top:0.2rem">
@@ -576,6 +579,7 @@ export function fillDashboard(mainContent, data, user) {
             ${state.canCreateProposalFunil ? '<button type="button" class="text-link" id="qa-new-funil">📊 Nova Oportunidade</button>' : ''}
             ${user.profile && String(user.profile).toLowerCase() === 'admin' ? '<button type="button" class="text-link" id="qa-resumo-diario">📋 Resumo de ontem</button>' : ''}
             <button type="button" class="text-link" id="qa-chamado-tork">🧻 Solicitar Equipamento Tork</button>
+            <button type="button" class="text-link" id="qa-tabela-vendas">💲 Tabelas de Vendas</button>
         </div>
     `;
 
@@ -701,6 +705,7 @@ export function fillDashboard(mainContent, data, user) {
     document.getElementById('qa-new-funil')?.addEventListener('click',    () => navigateTo('funil-new'));
     document.getElementById('qa-resumo-diario')?.addEventListener('click', () => showResumoDiarioModal());
     document.getElementById('qa-chamado-tork')?.addEventListener('click', () => openExternal(CHAMADO_TORK_URL));
+    document.getElementById('qa-tabela-vendas')?.addEventListener('click', () => openExternal(TABELA_VENDAS_URL));
     mainContent.querySelectorAll('.acessar-tile[data-nav]').forEach((el) => {
         el.addEventListener('click', () => {
             if (el.dataset.navAll) state.navLoadAll = el.dataset.navAll;
