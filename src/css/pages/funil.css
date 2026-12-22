@@ -107,6 +107,18 @@
     color: var(--text-muted);
     white-space: pre-line;
 }
+/* Edição rápida: comentário da proposta à vista, cortado em 3 linhas até
+   tocar em "ver tudo". */
+.funil-linked-proposta-obs.qe-obs-curta:not(.is-aberto) {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    overflow: hidden;
+}
+.funil-linked-proposta-obs.is-vazio { font-style: italic; opacity: 0.75; }
+.qe-obs-mais { font-size: 0.78rem; margin-top: 0.15rem; padding: 0; }
+.qe-obs-mais[hidden] { display: none; }
 
 /* .funil-link-card (Detalhe do Funil) herda padding:0 de .detail-card —
    sem isso, "Propostas/Visitas vinculadas" fica colado nas bordas do card,

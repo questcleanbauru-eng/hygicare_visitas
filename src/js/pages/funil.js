@@ -757,9 +757,11 @@ export function fillFunilContent(mainContent, funil) {
                         <div class="funil-linked-proposta-row">
                             <div class="funil-linked-proposta-main">
                                 <button type="button" class="section-link-button qe-linked-proposta-open" data-proposta-id="${escapeHtml(p.id)}">${escapeHtml(p.foco || 'Proposta')} · ${escapeHtml(p.vendedor || '-')} · ${escapeHtml(p.status || '-')}</button>
-                                ${p.obs ? `<button type="button" class="qe-v2-obs-toggle" title="Ver comentário" aria-label="Ver comentário">💬</button>` : ''}
                             </div>
-                            ${p.obs ? `<p class="funil-linked-proposta-obs" hidden>${escapeHtml(p.obs)}</p>` : ''}
+                            ${p.obs
+                                ? `<p class="funil-linked-proposta-obs qe-obs-curta">${escapeHtml(p.obs)}</p>
+                                   <button type="button" class="text-link qe-obs-mais" hidden>ver tudo</button>`
+                                : '<p class="funil-linked-proposta-obs is-vazio">Sem comentário na proposta.</p>'}
                         </div>
                     `).join('')}
                 </div>` : ''}
@@ -904,8 +906,20 @@ export function fillFunilContent(mainContent, funil) {
         panel.querySelectorAll('.qe-linked-visita-open').forEach((btn) => {
             btn.addEventListener('click', () => navigateTo('visit-detail', { id: btn.dataset.visitaId }));
         });
-        // "💬" mostra/esconde o comentário da proposta vinculada — some por
-        // padrão pra não empilhar texto de todas de uma vez (só o Foco/Status
+        // Comentário da proposta vinculada já à vista, cortado em 3 linhas
+        // (as anotações mais novas ficam no topo); "ver tudo" só aparece
+        // quando o texto passa disso, e abre/fecha o resto.
+        panel.querySelectorAll('.qe-obs-curta').forEach((obsEl) => {
+            const mais = obsEl.nextElementSibling;
+            if (!mais || !mais.classList.contains('qe-obs-mais')) return;
+            mais.hidden = obsEl.scrollHeight <= obsEl.clientHeight + 1;
+            mais.addEventListener('click', () => {
+                const aberto = obsEl.classList.toggle('is-aberto');
+                mais.textContent = aberto ? 'ver menos' : 'ver tudo';
+            });
+        });
+        // "💬" mostra/esconde a observação da visita vinculada — some por
+        // padrão pra não empilhar texto de todas de uma vez (só o tipo/data
         // de cada uma já ocupa uma linha curta).
         panel.querySelectorAll('.qe-v2-obs-toggle').forEach((btn) => {
             btn.addEventListener('click', () => {
