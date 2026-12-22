@@ -289,10 +289,19 @@ export async function renderNotificacoesPage(options = {}) {
             ${isGestor ? `<label class="pend-so-meus"><input type="checkbox" id="pend-so-meus" ${soMeus ? 'checked' : ''}> Só os meus</label>` : ''}
             ${alsoHtml}
             ${lista.length ? lista.map((i) => pendCardHtml(i, pendTab === 'vencidas')).join('') : `<div class="empty-state"><p>${vazio}</p></div>`}
-            <p class="helper-text pend-rodape">Criar e editar lembretes continua na tela <button type="button" class="text-link" data-pend-page="lembretes">Lembretes</button>.</p>`;
+            <button type="button" class="pend-gerenciar" data-pend-page="lembretes"><span>⚙️ <b>Gerenciar lembretes</b><small>Criar, editar, filtrar e ver o histórico</small></span><span aria-hidden="true">›</span></button>`;
         document.getElementById('pend-so-meus')?.addEventListener('change', (e) => { soMeus = e.target.checked; renderPendTabs(); });
         panel.querySelectorAll('[data-pend-page]').forEach((b) => b.addEventListener('click', () => navigateTo(b.dataset.pendPage)));
         panel.querySelectorAll('[data-pend-id]').forEach(wirePendCard);
+        panel.querySelectorAll('.pend-item[data-pend-kind="lembrete"]').forEach((card) => {
+            card.addEventListener('click', async (e) => {
+                if (e.target.closest('button, a, input, label, .pend-adiar-row')) return;
+                const l = ((lemResult && lemResult.lembretes) || []).find((x) => String(x.id) === card.dataset.pendId);
+                if (!l) return;
+                const { abrirResumoLembreteDe } = await import('./lembretes.js');
+                abrirResumoLembreteDe(l, [...card.querySelectorAll('[data-pend-concluir], [data-pend-adiar]')]);
+            });
+        });
     }
 
     function acharItem(card) {
@@ -362,7 +371,7 @@ export async function renderNotificacoesPage(options = {}) {
                 <span class="page-header-icon" style="background:${TILE_CORES.notificacoes}" aria-hidden="true">${NAV_ICON_SVG.notificacoes}</span>
                 <div>
                     <h2>Notificações</h2>
-                    <p class="page-subtitle">Central de pendências e avisos</p>
+                    <p class="page-subtitle">O que você tem a fazer: retornos e lembretes por data, e os avisos</p>
                 </div>
             </div>
             <div class="page-header-actions">
@@ -371,7 +380,8 @@ export async function renderNotificacoesPage(options = {}) {
             </div>
         </div>
 
-        <div class="pend-tabs" role="tablist" aria-label="Pendências" id="pend-tabs"></div>
+        <div class="pend-afazer-h"><b>📋 A fazer</b><span>Conclua ou adie aqui mesmo</span></div>
+        <div class="pend-tabs" role="tablist" aria-label="A fazer" id="pend-tabs"></div>
         ${pendFalhas.length ? `<p class="helper-text pend-falha">⚠️ Não foi possível carregar ${escapeHtml(pendFalhas.join(' e '))} agora — os números das abas podem estar incompletos. Puxe para atualizar.</p>` : ''}
         <div id="pend-panel" role="tabpanel"></div>
 

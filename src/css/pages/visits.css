@@ -1304,3 +1304,12 @@ button.vf-foto-thumb { cursor: zoom-in; }
   .lem-resumo-fundo.is-aberto .lem-resumo { opacity: 1; }
   .lem-res-alca { display: none; }
 }
+
+/* Lembretes ↔ Notificações */
+.lem-afazer { display: flex; align-items: center; gap: 0.7rem; width: 100%; text-align: left; margin: 0 0 0.9rem; padding: 0.75rem 0.9rem; border: 1px solid #fde68a; border-left: 4px solid #f59e0b; border-radius: 14px; background: #fffbeb; color: #78350f; font: inherit; cursor: pointer; }
+.lem-afazer.is-atrasado { border-color: #fecaca; border-left-color: #ef4444; background: #fef2f2; color: #7f1d1d; }
+.lem-afazer-ic { font-size: 1.35rem; }
+.lem-afazer b { display: block; font-size: 0.95rem; }
+.lem-afazer small { display: block; font-size: 0.8rem; opacity: 0.85; margin-top: 0.1rem; }
+.lem-afazer-seta { margin-left: auto; font-size: 1.4rem; opacity: 0.6; }
+.pend-item[data-pend-kind="lembrete"] { cursor: pointer; }

@@ -1,5 +1,5 @@
 import { confirmar } from '../utils/detailLayout.js';
-import { state, navegacaoAtiva } from '../app.js';
+import { state, navegacaoAtiva, navigateTo } from '../app.js';
 import { callAPI, saveCache, loadCache, ensureFormData } from '../api.js';
 import { escapeHtml, resolveNotifyOptions, multiCheckFilterFieldHtml, fieldIconSvg, formatDateForInput, formatDateForDisplay, normalizeVisit, visitTypeIcon } from '../utils/format.js';
 import { showToast, setSaving, loadingState, addScrollTop, wireMultiCheckFilter, shareWhatsApp } from '../utils/dom.js';
@@ -655,7 +655,7 @@ function fillLembretesContent(mainContent, lembretes) {
                 <span class="page-header-icon" style="background:${TILE_CORES.lembretes}" aria-hidden="true">${NAV_ICON_SVG.lembretes}</span>
                 <div>
                     <h2>Lembretes</h2>
-                    <p class="page-subtitle">Avisos recorrentes pro time administrativo, via WhatsApp</p>
+                    <p class="page-subtitle">Criar, organizar e acompanhar os lembretes da equipe</p>
                 </div>
             </div>
             ${isAdmin ? `
@@ -664,6 +664,7 @@ function fillLembretesContent(mainContent, lembretes) {
                 <button class="primary-btn" id="btn-new-lembrete" type="button">+ Novo Lembrete</button>
             </div>` : ''}
         </div>
+        ${atalhoAFazerHtml(lembretes)}
         ${vazio ? '' : painelHtml(contagem)}
         ${isAdmin ? `<div class="lem-tools">${resumoVisitasCardHtml()}${lembretesPorPessoaCardHtml(lembretes)}</div>` : ''}
         <div id="lem-contratos"></div>
@@ -687,6 +688,7 @@ function fillLembretesContent(mainContent, lembretes) {
     `;
 
     document.getElementById('btn-new-lembrete')?.addEventListener('click', () => openCreateLembreteModal());
+    document.getElementById('lem-ir-afazer')?.addEventListener('click', (e) => navigateTo('notificacoes', { tab: e.currentTarget.dataset.tab }));
     document.getElementById('btn-comunicado-geral')?.addEventListener('click', () => openComunicadoGeralModal());
     if (isAdmin) {
         wireResumoVisitasCard(mainContent);
@@ -827,12 +829,46 @@ function fillLembretesContent(mainContent, lembretes) {
     if (_buscaComFoco && buscaEl) { buscaEl.focus(); buscaEl.setSelectionRange(buscaEl.value.length, buscaEl.value.length); }
 }
 
+// Atalho pra Notificações → A fazer: lá ficam, juntos, os retornos e os
+// lembretes DA PESSOA que vencem hoje ou estão atrasados.
+function meusVencendo(lembretes) {
+    const eu = String(state.currentUser?.name || '').trim().toLowerCase();
+    const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+    let atrasados = 0, hojeN = 0;
+    (lembretes || []).forEach((l) => {
+        if (l.status !== 'Pendente') return;
+        if (!(l.destinatarios || []).some((d) => String(d).trim().toLowerCase() === eu)) return;
+        const m = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(String(l.dataAlvo || ''));
+        if (!m) return;
+        const d = new Date(+m[3], +m[2] - 1, +m[1]);
+        if (d < hoje) atrasados++; else if (d.getTime() === hoje.getTime()) hojeN++;
+    });
+    return { atrasados, hoje: hojeN };
+}
+function atalhoAFazerHtml(lembretes) {
+    const m = meusVencendo(lembretes);
+    const n = m.atrasados + m.hoje;
+    if (!n) return '';
+    const partes = [m.atrasados ? `${m.atrasados} atrasado${m.atrasados > 1 ? 's' : ''}` : '', m.hoje ? `${m.hoje} para hoje` : ''].filter(Boolean).join(' e ');
+    return `<button type="button" class="lem-afazer${m.atrasados ? ' is-atrasado' : ''}" id="lem-ir-afazer" data-tab="${m.atrasados ? 'vencidas' : 'hoje'}">
+        <span class="lem-afazer-ic" aria-hidden="true">⏰</span>
+        <span><b>Você tem ${partes}</b><small>Resolva junto com os retornos em Notificações › A fazer</small></span>
+        <span class="lem-afazer-seta" aria-hidden="true">›</span></button>`;
+}
+
 // Tocar no cartão (fora dos botões) abre o resumo completo do lembrete:
 // título inteiro (o cartão corta), datas, responsáveis, repetição, quem
 // criou — e as mesmas ações do cartão.
 function abrirResumoLembrete(card) {
     const l = (state.lembretesAdmin || []).find((x) => String(x.id) === String(card.dataset.lembreteId));
     if (!l) return;
+    abrirResumoLembreteDe(l, [...card.querySelectorAll('.lem-actions button'), ...card.querySelectorAll('.visit-agenda-menu button')]);
+}
+
+// Resumo do lembrete (também usado na Notificações). `acoes` são os botões
+// do cartão de origem: o resumo mostra cópias e, ao tocar, clica no original.
+export function abrirResumoLembreteDe(l, acoes) {
+    ensureStyles('visits');
     document.querySelector('.lem-resumo-fundo')?.remove();
     const pendente = l.status === 'Pendente';
     const rel = pendente ? diasRelativos(l) : '';
@@ -847,8 +883,6 @@ function abrirResumoLembrete(card) {
         repeticao = `${terminoBadgeHtml(l)} <span>${pendente ? 'Encerra sozinho nessa data' : 'Data de término'}</span>`;
     }
     const linha = (ic, rot, valor) => valor ? `<div class="lem-res-linha"><span class="lem-res-ic" aria-hidden="true">${ic}</span><div><small>${rot}</small><div>${valor}</div></div></div>` : '';
-    // Ações: as mesmas do cartão (clicam no botão original)
-    const acoes = [...card.querySelectorAll('.lem-actions button'), ...card.querySelectorAll('.visit-agenda-menu button')];
     const fundo = document.createElement('div');
     fundo.className = 'lem-resumo-fundo';
     fundo.innerHTML = `
@@ -866,7 +900,7 @@ function abrirResumoLembrete(card) {
                 ${linha('✍️', 'Criado por', (l.criadoPorNome || l.criadoPorEmail) ? `${escapeHtml(l.criadoPorNome || l.criadoPorEmail)}${l.criadoEm ? ` <span class="lem-res-sub">em ${escapeHtml(l.criadoEm)}</span>` : ''}` : '')}
                 ${!pendente && l.atualizadoEm ? linha('🕐', l.status === 'Concluido' ? 'Concluído em' : 'Atualizado em', escapeHtml(l.atualizadoEm)) : ''}
             </div>
-            ${acoes.length ? `<div class="lem-res-acoes">${acoes.map((b, i) => `<button type="button" class="${b.classList.contains('ag-menu-danger') ? 'lem-res-perigo' : b.hasAttribute('data-lembrete-concluir') ? 'lem-res-acao is-principal' : 'lem-res-acao'}" data-i="${i}">${b.innerHTML}</button>`).join('')}</div>` : ''}
+            ${acoes.length ? `<div class="lem-res-acoes">${acoes.map((b, i) => `<button type="button" class="${b.classList.contains('ag-menu-danger') ? 'lem-res-perigo' : (b.hasAttribute('data-lembrete-concluir') || b.hasAttribute('data-pend-concluir')) ? 'lem-res-acao is-principal' : 'lem-res-acao'}" data-i="${i}">${b.innerHTML}</button>`).join('')}</div>` : ''}
         </div>`;
     document.body.appendChild(fundo);
     requestAnimationFrame(() => fundo.classList.add('is-aberto'));

@@ -4053,3 +4053,12 @@ html[data-tema="escuro"] .ef-sequencia p { color: #fb923c; }
   .nov-fundo.is-aberto .nov-quadro { opacity: 1; }
   .nov-alca { display: none; }
 }
+
+/* Notificações: título "A fazer" e atalho para gerenciar lembretes */
+.pend-afazer-h { display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; margin: 0.4rem 0 0.5rem; }
+.pend-afazer-h b { font-size: 1.02rem; color: #0f172a; }
+.pend-afazer-h span { font-size: 0.82rem; color: #64748b; }
+.pend-gerenciar { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; width: 100%; margin-top: 0.9rem; padding: 0.75rem 0.9rem; border: 1px dashed #cbd5e1; border-radius: 14px; background: #f8fafc; color: #0f172a; font: inherit; text-align: left; cursor: pointer; }
+.pend-gerenciar b { font-size: 0.92rem; }
+.pend-gerenciar small { display: block; color: #64748b; font-size: 0.78rem; margin-top: 0.1rem; }
+.pend-gerenciar > span:last-child { font-size: 1.4rem; color: #94a3b8; }

@@ -13,6 +13,15 @@ import { podeVerTela } from './detailLayout.js';
 
 export const NOVIDADES = [
     {
+        id: '2026-12-22-a-fazer',
+        data: '22/12/2026',
+        icone: '📋',
+        titulo: 'Notificações › A fazer',
+        texto: 'Retornos e lembretes que vencem ficam juntos em Notificações › A fazer — toque num lembrete para ver o resumo e concluir. A tela Lembretes é para criar, editar e ver o histórico.',
+        botao: 'Ver A fazer',
+        acao: () => navigateTo('notificacoes')
+    },
+    {
         id: '2026-12-22-novidades',
         data: '22/12/2026',
         icone: '✨',
