@@ -531,6 +531,12 @@ export function filterLabelHtml(label) {
 // dom.js, pro wiring — o "Ano" nasce só com a opção "Todos" porque as
 // opções dependem dos dados já carregados na tela, preenchidas por lá).
 export function scopeYearFilterFieldsHtml({ scopeSelectId, yearSelectId, loadDias, scopeAll }) {
+    return scopeFilterFieldHtml({ scopeSelectId, loadDias, scopeAll }) + yearFilterFieldHtml(yearSelectId);
+}
+
+// Os dois campos separados, pra tela que quer o "Carregar últimos" à vista
+// (fileira principal) e o "Ano" em "Mais filtros" — Propostas e Funil.
+export function scopeFilterFieldHtml({ scopeSelectId, loadDias, scopeAll }) {
     const dias = Number(loadDias) || 90;
     const sel = (v) => (v === 'all' ? !!scopeAll : (!scopeAll && dias === Number(v))) ? ' selected' : '';
     return `
@@ -543,7 +549,11 @@ export function scopeYearFilterFieldsHtml({ scopeSelectId, yearSelectId, loadDia
                 <option value="365"${sel('365')}>1 ano</option>
                 <option value="all"${sel('all')}>Tudo</option>
             </select>
-        </div>
+        </div>`;
+}
+
+export function yearFilterFieldHtml(yearSelectId) {
+    return `
         <div class="form-group">
             <label for="${yearSelectId}">${filterLabelHtml('Ano')}</label>
             <select id="${yearSelectId}"><option value="">Todos</option></select>

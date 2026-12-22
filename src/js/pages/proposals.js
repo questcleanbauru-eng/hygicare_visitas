@@ -6,7 +6,7 @@ import {
     formatMonthKey, normalizeProposal, normalizeVisit, proposalStatusClass, formatDateForDisplay, titleCase, proposalStatusIconSvg, filterLabelHtml,
     formatInputDateFromDisplay, formatDateFromDisplay,
     datedNoteHeader, withDatedNoteHeader, stripEmptyDatedLine, selectNoteHint,
-    clienteSearchItem, findClienteByNome, multiCheckFilterFieldHtml, scopeYearFilterFieldsHtml,
+    clienteSearchItem, findClienteByNome, multiCheckFilterFieldHtml, scopeFilterFieldHtml, yearFilterFieldHtml,
     fieldIconSvg, formatCurrency, parseCurrencyBR
 } from '../utils/format.js';
 import {
@@ -184,11 +184,12 @@ export function fillProposalsContent(mainContent, proposals) {
                     </div>
                     ${isAdmGer ? multiCheckFilterFieldHtml('Vendedor', 'pf-vendor') : ''}
                     ${multiCheckFilterFieldHtml('Cidade', 'pf-cidade', 'Todas')}
+                    ${scopeFilterFieldHtml({ scopeSelectId: 'proposal-scope-select', loadDias: state.loadDias, scopeAll: state.proposalsScope === 'all' })}
                 </div>
                 <button type="button" class="text-link vf2-more-btn" id="proposal-filters-more" aria-expanded="false" aria-controls="proposal-filters-more-panel">+ Mais filtros (foco, datas, prazo...)</button>
                 <div class="visits-filter-grid vf2-more" id="proposal-filters-more-panel" hidden>
                     <p class="vf2-more-sub">Tempo</p>
-                    ${scopeYearFilterFieldsHtml({ scopeSelectId: 'proposal-scope-select', yearSelectId: 'proposal-year-select', loadDias: state.loadDias, scopeAll: state.proposalsScope === 'all' })}
+                    ${yearFilterFieldHtml('proposal-year-select')}
                     <div class="form-group">
                         <label for="pf-period">${filterLabelHtml('Período')}</label>
                         <select id="pf-period">

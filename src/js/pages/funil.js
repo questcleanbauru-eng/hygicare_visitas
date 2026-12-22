@@ -9,7 +9,7 @@ import {
     funilStatusIconSvg, filterLabelHtml, formatCurrency, parseCurrencyBR, wireCurrencyInput, normalizeProposal, normalizeVisit,
     datedNoteHeader, withDatedNoteHeader, stripEmptyDatedLine, selectNoteHint,
     clienteSearchItem, findClienteByNome, multiCheckFilterFieldHtml, resolveNotifyOptions,
-    scopeYearFilterFieldsHtml, fieldIconSvg
+    scopeFilterFieldHtml, yearFilterFieldHtml, fieldIconSvg
 } from '../utils/format.js';
 import {
     debounce, renderDetailRow, actionIcon, showToast, renderSimpleOptions,
@@ -240,11 +240,12 @@ export function fillFunilContent(mainContent, funil) {
                     </div>
                     ${isAdmGer ? multiCheckFilterFieldHtml('Vendedor', 'funil-filter-vendor') : ''}
                     ${multiCheckFilterFieldHtml('Cidade', 'funil-filter-cidade', 'Todas')}
+                    ${scopeFilterFieldHtml({ scopeSelectId: 'funil-scope-select', loadDias: state.loadDias, scopeAll: state.funilScope === 'all' })}
                 </div>
                 <button type="button" class="text-link vf2-more-btn" id="funil-filters-more" aria-expanded="false" aria-controls="funil-filters-more-panel">+ Mais filtros (foco, aplicação, ativo...)</button>
                 <div class="visits-filter-grid vf2-more" id="funil-filters-more-panel" hidden>
                     <p class="vf2-more-sub">Tempo</p>
-                    ${scopeYearFilterFieldsHtml({ scopeSelectId: 'funil-scope-select', yearSelectId: 'funil-year-select', loadDias: state.loadDias, scopeAll: state.funilScope === 'all' })}
+                    ${yearFilterFieldHtml('funil-year-select')}
                     <div class="form-group">
                         <label for="funil-filter-period">${filterLabelHtml('Período')}</label>
                         <select id="funil-filter-period">
