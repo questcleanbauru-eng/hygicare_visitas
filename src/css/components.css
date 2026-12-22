@@ -4024,3 +4024,32 @@ html[data-tema="escuro"] .ef-sequencia p { color: #fb923c; }
 .man-vazio { text-align: center; color: var(--text-muted); padding: 1.5rem 0; }
 .man-icone-prot { background: #16a34a; }
 .man-pagina .man-corpo { border-top: 0; padding-top: 0.2rem; }
+
+/* ── Novidades do app ── */
+.header-version-tag { cursor: pointer; }
+.nov-fundo { position: fixed; inset: 0; z-index: 1300; display: flex; align-items: flex-end; justify-content: center; background: rgba(15, 23, 42, 0); transition: background 0.2s ease; }
+.nov-fundo.is-aberto { background: rgba(15, 23, 42, 0.5); }
+.nov-quadro { width: 100%; max-width: 520px; max-height: 86vh; overflow-y: auto; background: #fff; color: #0f172a; border-radius: 20px 20px 0 0; padding: 0.6rem 1.1rem calc(1rem + env(safe-area-inset-bottom)); box-shadow: 0 -12px 40px rgba(15, 23, 42, 0.25); transform: translateY(100%); transition: transform 0.28s cubic-bezier(0.2, 0.9, 0.3, 1); }
+.nov-fundo.is-aberto .nov-quadro { transform: none; }
+.nov-alca { width: 40px; height: 4px; border-radius: 99px; background: #cbd5e1; margin: 0 auto 0.7rem; }
+.nov-topo { display: flex; align-items: center; justify-content: space-between; }
+.nov-selo { background: linear-gradient(135deg, #7c3aed, #2563eb); color: #fff; font-size: 0.74rem; font-weight: 800; border-radius: 99px; padding: 0.25rem 0.7rem; }
+.nov-fechar { border: 0; background: #f1f5f9; color: #475569; width: 34px; height: 34px; border-radius: 50%; cursor: pointer; }
+.nov-titulo { margin: 0.7rem 0 0.8rem; font-size: 1.12rem; color: #0f172a; }
+.nov-lista { display: flex; flex-direction: column; gap: 0.6rem; margin-bottom: 0.9rem; }
+.nov-item { display: flex; gap: 0.7rem; align-items: flex-start; border: 1px solid #e2e8f0; border-radius: 14px; padding: 0.75rem; background: #f8fafc; animation: nov-entra 0.35s ease-out both; }
+@keyframes nov-entra { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+.nov-ic { font-size: 1.5rem; line-height: 1; width: 2rem; text-align: center; flex-shrink: 0; }
+.nov-corpo { flex: 1; min-width: 0; }
+.nov-corpo b { display: block; font-size: 0.96rem; }
+.nov-corpo p { margin: 0.2rem 0 0.4rem; font-size: 0.86rem; color: #475569; line-height: 1.45; }
+.nov-rod { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.nov-rod small { color: #94a3b8; font-size: 0.74rem; }
+.nov-ir { border: 0; background: #e0e7ff; color: #3730a3; font: inherit; font-weight: 700; font-size: 0.8rem; border-radius: 99px; padding: 0.3rem 0.75rem; cursor: pointer; }
+.nov-ok { width: 100%; }
+@media (min-width: 700px) {
+  .nov-fundo { align-items: center; }
+  .nov-quadro { border-radius: 18px; transform: translateY(16px) scale(0.97); opacity: 0; transition: transform 0.2s ease, opacity 0.2s ease; }
+  .nov-fundo.is-aberto .nov-quadro { opacity: 1; }
+  .nov-alca { display: none; }
+}

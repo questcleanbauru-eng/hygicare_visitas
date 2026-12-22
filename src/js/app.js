@@ -10,6 +10,7 @@ import { renderDashboard, fillDashboard, loadVisitasSinalizadasCard } from './pa
 import { showToast } from './utils/dom.js';
 import { initBottomSheets } from './utils/sheet.js';
 import { initEfeitos, direcaoDaTela } from './utils/efeitos.js';
+import { ligarNovidades } from './utils/novidades.js';
 
 // Mapeia cada página pro id de nav controlável (Admin → editar usuário →
 // telas escondidas). Página sem entrada aqui (Início, detalhe de cliente,
@@ -510,6 +511,7 @@ export async function navigateTo(page, options = {}, _fromPop = false, _recarga 
         initSidebarTooltip();
         initBottomSheets();
         initEfeitos();
+        try { ligarNovidades(); } catch (e) { /* nunca atrapalha */ }
     }
 
     // O arquivo de cada tela é baixado sob demanda; se a pessoa tocar em

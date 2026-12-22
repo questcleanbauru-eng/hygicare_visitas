@@ -1,3 +1,4 @@
+import { mostrarNovidadesNovas } from '../utils/novidades.js';
 import { desenharCartoesAtencao, listaCarregada } from '../utils/inicioExtras.js';
 import { contarNumeros, mostrarSequencia } from '../utils/efeitos.js';
 import { state, navigateTo, navegacaoAtiva } from '../app.js';
@@ -686,6 +687,7 @@ export function fillDashboard(mainContent, data, user) {
     document.getElementById('seudia-nova-prospeccao')?.addEventListener('click', () => navigateTo('visit-new', { prospeccaoInicial: 'Sim' }));
     document.getElementById('seudia-varias-visitas')?.addEventListener('click', () => avisoLancamentoRapido());
     apresentarVariasVisitas(user);
+    mostrarNovidadesNovas();
     document.getElementById('seudia-vencidas')?.addEventListener('click', () => navigateTo('calendar', { filter: 'retornos', abrirAtrasados: true }));
     document.getElementById('seudia-retornos')?.addEventListener('click', () => openInicioSheet({
         titulo: 'Próximos retornos',
