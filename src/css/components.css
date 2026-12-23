@@ -4062,3 +4062,29 @@ html[data-tema="escuro"] .ef-sequencia p { color: #fb923c; }
 .pend-gerenciar b { font-size: 0.92rem; }
 .pend-gerenciar small { display: block; color: #64748b; font-size: 0.78rem; margin-top: 0.1rem; }
 .pend-gerenciar > span:last-child { font-size: 1.4rem; color: #94a3b8; }
+
+/* Detalhe do contrato — "Arquivos do contrato" em lista: ícone do tipo,
+   nome (até 2 linhas) e origem/data; a linha toda abre o arquivo. */
+.ct-arq-titulo { margin-bottom: 0.25rem; display: flex; align-items: center; gap: 0.4rem; }
+.ct-arq-count:not(:empty) { padding: 0 0.45rem; border-radius: var(--radius-pill); background: var(--surface-muted, #f1f5f9); color: var(--text-muted-strong); font-size: 0.72rem; font-weight: 700; }
+.ct-arq-lista { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-sm); overflow: hidden; }
+.ct-arq-item { display: flex; align-items: center; gap: 0.25rem; padding-right: 0.35rem; border-top: 1px solid var(--line); }
+.ct-arq-item:first-child { border-top: 0; }
+.ct-arq-item.is-principal { background: var(--warning-bg); }
+.ct-arq-abrir { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.65rem; padding: 0.6rem 0.7rem; background: none; border: 0; text-align: left; cursor: pointer; color: inherit; font: inherit; }
+.ct-arq-abrir:hover .ct-arq-nome { color: var(--primary); text-decoration: underline; }
+.ct-arq-ico { flex-shrink: 0; width: 2.3rem; height: 2.3rem; display: grid; place-items: center; border-radius: 8px; background: #e2e8f0; color: #475569; font-size: 0.62rem; font-weight: 800; letter-spacing: 0.02em; }
+.ct-arq-ico.is-pdf { background: #fee2e2; color: #b91c1c; }
+.ct-arq-ico.is-doc { background: #dbeafe; color: #1d4ed8; }
+.ct-arq-txt { min-width: 0; display: flex; flex-direction: column; gap: 0.1rem; }
+.ct-arq-nome { font-size: 0.88rem; font-weight: 600; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ct-arq-meta { font-size: 0.72rem; color: var(--text-muted); }
+.ct-arq-principal { color: var(--warning); font-weight: 700; }
+.ct-arq-btn { flex-shrink: 0; width: 2.4rem; height: 2.4rem; border: 0; border-radius: 8px; background: transparent; cursor: pointer; font-size: 1rem; }
+.ct-arq-btn:hover { background: var(--surface-muted, #f1f5f9); }
+.ct-arq-btn.is-del:hover { background: #fee2e2; }
+html.dark .ct-arq-ico, [data-theme="dark"] .ct-arq-ico { background: #334155; color: #cbd5e1; }
+html.dark .ct-arq-ico.is-pdf, [data-theme="dark"] .ct-arq-ico.is-pdf { background: rgba(239,68,68,.18); color: #fca5a5; }
+html.dark .ct-arq-ico.is-doc, [data-theme="dark"] .ct-arq-ico.is-doc { background: rgba(59,130,246,.18); color: #93c5fd; }
+.ct-arq-ajuda { margin: 0 0 0.6rem; text-align: left; }
+.card.detail-card:has(#ct-detail-anexos-list) { padding: 0.9rem 1rem; }

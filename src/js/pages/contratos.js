@@ -395,6 +395,61 @@ const ANEXO_MIME_RE = /^(application\/pdf|application\/msword|application\/vnd\.
 // array local, ou já persistir — ver renderContratoDetailPage).
 // `principalUrl` (string ou função) marca o item que é o contrato principal
 // hoje; `onPrincipal(i, item)` liga o botão "Tornar principal" nos outros.
+// Ícone do arquivo pela extensão do nome (PDF vermelho, Word azul, resto cinza).
+function tipoArquivoBadge(nome) {
+    const ext = (String(nome || '').match(/\.([a-z0-9]{2,5})$/i) || [])[1]?.toLowerCase() || '';
+    if (ext === 'pdf') return '<span class="ct-arq-ico is-pdf">PDF</span>';
+    if (ext === 'doc' || ext === 'docx') return '<span class="ct-arq-ico is-doc">DOC</span>';
+    if (ext && ext.length <= 4) return `<span class="ct-arq-ico">${escapeHtml(ext.toUpperCase())}</span>`;
+    return '<span class="ct-arq-ico">📄</span>';
+}
+
+// Versão em lista (tela de detalhe): todos os arquivos do contrato, o
+// principal primeiro; tocar na linha abre o arquivo, ⭐ e 🗑 ficam à direita.
+function renderAnexosLista(wrapEl, anexos, { onRemove, onPrincipal, principalUrl, principalNome, countEl } = {}) {
+    if (!wrapEl) return;
+    const principal = String(principalUrl || '').trim();
+    const linhas = anexos.map((a, i) => ({ a, i, ehPrincipal: !!principal && a.url === principal }));
+    if (principal && !linhas.some((l) => l.ehPrincipal)) linhas.unshift({ a: { nome: principalNome || 'Contrato principal', url: principal }, i: -1, ehPrincipal: true });
+    linhas.sort((x, y) => Number(y.ehPrincipal) - Number(x.ehPrincipal));
+    if (countEl) countEl.textContent = linhas.length ? String(linhas.length) : '';
+    wrapEl.innerHTML = linhas.length
+        ? `<ul class="ct-arq-lista">${linhas.map(({ a, i, ehPrincipal }) => {
+            const meta = [ehPrincipal ? `<b class="ct-arq-principal">⭐ ${a.nome && a.nome !== 'Contrato principal' ? 'Contrato principal' : 'Principal'}</b>` : '', a.origem ? escapeHtml(a.origem) : '', a.data ? escapeHtml(a.data) : ''].filter(Boolean).join(' · ');
+            return `
+            <li class="ct-arq-item${ehPrincipal ? ' is-principal' : ''}">
+                <button type="button" class="ct-arq-abrir" data-arq-url="${escapeHtml(a.url || '')}" title="Abrir arquivo">
+                    ${tipoArquivoBadge(a.nome)}
+                    <span class="ct-arq-txt"><span class="ct-arq-nome">${escapeHtml(a.nome || 'Anexo')}</span>${meta ? `<small class="ct-arq-meta">${meta}</small>` : ''}</span>
+                </button>
+                ${onPrincipal && !ehPrincipal ? `<button type="button" class="ct-arq-btn" data-anexo-principal="${i}" title="Tornar contrato principal" aria-label="Tornar contrato principal">⭐</button>` : ''}
+                ${onRemove && !ehPrincipal ? `<button type="button" class="ct-arq-btn is-del" data-anexo-del="${i}" title="Remover arquivo" aria-label="Remover arquivo">🗑</button>` : ''}
+            </li>`;
+        }).join('')}</ul>`
+        : `<p class="helper-text ct-anexos-empty">Nenhum arquivo anexado ainda.</p>`;
+    wrapEl.querySelectorAll('[data-arq-url]').forEach((btn) => {
+        btn.addEventListener('click', () => verAnexoContrato(btn.dataset.arqUrl));
+    });
+    wrapEl.querySelectorAll('[data-anexo-principal]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+            const i = Number(btn.dataset.anexoPrincipal);
+            const item = anexos[i];
+            if (!item || !onPrincipal) return;
+            if (!(await confirmar({ titulo: 'Tornar contrato principal?', texto: 'Ele passa a ser o arquivo que abre em "Ver contrato". O principal de hoje continua na lista.', botao: 'Tornar principal', resumo: item.nome || 'anexo' }))) return;
+            await onPrincipal(i, item, btn);
+        });
+    });
+    wrapEl.querySelectorAll('[data-anexo-del]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+            const i = Number(btn.dataset.anexoDel);
+            const item = anexos[i];
+            if (!item || !onRemove) return;
+            if (!(await confirmar({ titulo: 'Remover este arquivo?', texto: 'O arquivo sai do contrato.', botao: 'Remover', resumo: item.nome || 'anexo' }))) return;
+            await onRemove(i, item);
+        });
+    });
+}
+
 function renderAnexosBlock(wrapEl, anexos, { onRemove, onPrincipal, principalUrl } = {}) {
     if (!wrapEl) return;
     const principal = String((typeof principalUrl === 'function' ? principalUrl() : principalUrl) || '').trim();
@@ -1340,8 +1395,8 @@ export async function renderContratoDetailPage(id) {
             ${renderDetailRow('Obs', contrato.obs || '-')}
         </div>
         <div class="card detail-card">
-            <p class="detail-label" style="margin-bottom:0.25rem">Outros anexos</p>
-            <p class="helper-text" style="margin:0 0 0.5rem">Subiu um contrato novo? Toque em "⭐ Tornar principal" nele — vira o que abre em "Ver contrato".</p>
+            <p class="detail-label ct-arq-titulo">Arquivos do contrato <span class="ct-arq-count" id="ct-detail-anexos-count"></span></p>
+            <p class="helper-text ct-arq-ajuda">Toque no arquivo para abrir. Subiu um contrato novo? Toque na ⭐ dele para virar o principal.</p>
             <div id="ct-detail-anexos-list"></div>
             <label class="mini-button" for="ct-detail-anexos-file" style="cursor:pointer;margin-top:0.6rem;display:inline-block">📎 Adicionar anexo</label>
             <input type="file" id="ct-detail-anexos-file" accept="application/pdf,.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple hidden>
@@ -1388,8 +1443,10 @@ export async function renderContratoDetailPage(id) {
             showToast((r && r.message) || 'Não foi possível salvar o anexo.', true);
         }
     };
-    const renderDetailAnexos = () => renderAnexosBlock(detailAnexosWrap, detailAnexosList, {
+    const renderDetailAnexos = () => renderAnexosLista(detailAnexosWrap, detailAnexosList, {
         principalUrl: anexoUrl(contrato),
+        principalNome: nomePrincipal,
+        countEl: document.getElementById('ct-detail-anexos-count'),
         onRemove: async (i) => { detailAnexosList.splice(i, 1); renderDetailAnexos(); await persistDetailAnexos(); },
         onPrincipal: async (i, item, btn) => {
             const novaLista = detailAnexosList.slice();

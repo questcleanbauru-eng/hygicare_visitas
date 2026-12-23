@@ -13,6 +13,14 @@ import { podeVerTela } from './detailLayout.js';
 
 export const NOVIDADES = [
     {
+        id: '2026-12-23-arquivos-contrato',
+        data: '23/12/2026',
+        icone: '📎',
+        titulo: 'Arquivos do contrato em lista',
+        texto: 'No detalhe do contrato, todos os arquivos aparecem numa lista só, com o principal no topo. Toque no arquivo para abrir; a ⭐ torna um arquivo o contrato principal.',
+        quem: () => podeVerTela('contratos')
+    },
+    {
         id: '2026-12-22-a-fazer',
         data: '22/12/2026',
         icone: '📋',
